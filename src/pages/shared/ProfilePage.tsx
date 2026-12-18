@@ -40,7 +40,7 @@ export function ProfilePage() {
     await installPrompt.prompt();
     const res = await installPrompt.userChoice;
     if (res.outcome === 'accepted') {
-      toast.success('App Installed', 'Project Allotment Portal has been added to your device.');
+      toast.success('App Installed', 'Project Portal has been added to your device.');
       setInstallPrompt(null);
     }
   };
@@ -207,7 +207,7 @@ export function ProfilePage() {
           <div className="flex items-center gap-3.5">
             <img
               src="/app-icon.png"
-              alt="REC Project Portal Icon"
+              alt="Project Portal Icon"
               className="w-12 h-12 rounded-xl object-contain shrink-0"
             />
             <div>

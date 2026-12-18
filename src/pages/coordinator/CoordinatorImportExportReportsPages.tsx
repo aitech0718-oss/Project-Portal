@@ -70,7 +70,7 @@ export function CoordinatorReportsAnalyticsPage() {
           onClick={() =>
             exportPrintPdf(
               'Coordinator Academic Summary Report',
-              'Project Allotment Portal',
+              'Project Portal',
               ['Metric', 'Count'],
               Object.entries(counts).map(([k, v]) => [k.toUpperCase(), v])
             )

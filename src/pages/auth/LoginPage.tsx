@@ -66,7 +66,7 @@ export function LoginPage() {
         <div className="w-full flex items-center justify-center gap-4 mt-4">
           <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent via-[#E5C158] to-[#D4A738]" />
           <span className="font-headline text-title-md sm:text-headline-md text-light-primary tracking-tight whitespace-nowrap">
-            Project Allotment Portal
+            Project Portal
           </span>
           <div className="h-[1px] flex-1 bg-gradient-to-l from-transparent via-[#E5C158] to-[#D4A738]" />
         </div>
@@ -175,7 +175,7 @@ export function LoginPage() {
       <footer className="w-full max-w-xl mx-auto flex items-center justify-center gap-4 pb-2">
         <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#E5C158]" />
         <span className="font-body text-label-sm font-normal text-light-primary whitespace-nowrap">
-          Rajalakshmi Engineering College | Project Allotment Portal
+          Rajalakshmi Engineering College | Project Portal
         </span>
         <div className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#E5C158]" />
       </footer>

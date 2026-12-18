@@ -35,7 +35,7 @@ export function ResetPasswordPage() {
       <div className="w-full max-w-md bg-light-surface border border-light-outline-variant rounded-lg p-6 sm:p-8 shadow-ambient">
         <h1 className="font-headline text-headline-md text-light-on-surface">Update Password</h1>
         <p className="text-body-md text-light-on-surface-variant mt-1">
-          Choose a strong password for your Project Allotment Portal account.
+          Choose a strong password for your Project Portal account.
         </p>
 
         {done ? (

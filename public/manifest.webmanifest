@@ -1,6 +1,6 @@
 {
-  "name": "Rajalakshmi Engineering College - Project Allotment Portal",
-  "short_name": "REC Project Portal",
+  "name": "Project Portal",
+  "short_name": "Project Portal",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",
