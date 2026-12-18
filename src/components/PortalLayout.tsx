@@ -202,10 +202,11 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
     student: {
       items: [
         navItems.find((i) => i.to === '/student/dashboard') || navItems[0],
-        navItems.find((i) => i.to === '/student/my-project') || navItems[2],
-        navItems.find((i) => i.to === '/student/reviews') || navItems[3],
+        { ...(navItems.find((i) => i.to === '/student/team-details') || navItems[1]), label: 'Team' },
+        { ...(navItems.find((i) => i.to === '/student/reviews') || navItems[3]), label: 'Reviews' },
+        { ...(navItems.find((i) => i.to === '/student/my-project') || navItems[2]), label: 'Project' },
       ].filter(Boolean),
-      showMore: true,
+      showMore: false,
     },
     supervisor: {
       items: [

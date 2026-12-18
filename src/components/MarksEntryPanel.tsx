@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { Save, Lock, CheckCircle2, Award, Eye, Edit3, FileText } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
@@ -57,26 +57,33 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
 
   const effectiveRole: EvaluatorRole = (selectedTeamId && teamRoleMap?.[selectedTeamId]) || evaluatorRole;
   const todayStr = format(new Date(), 'yyyy-MM-dd');
-  const allowedTrack =
-    effectiveRole === 'supervisor'
-      ? ['supervisor', 'general']
-      : effectiveRole === 'internal_reviewer'
-        ? ['internal_reviewer', 'general']
-        : ['external_reviewer', 'general'];
+  const allowedTrack = useMemo(
+    () =>
+      effectiveRole === 'supervisor'
+        ? ['supervisor', 'general']
+        : effectiveRole === 'internal_reviewer'
+          ? ['internal_reviewer', 'general']
+          : ['external_reviewer', 'general'],
+    [effectiveRole]
+  );
 
-  const activeStages = Array.from(
-    new Set(
-      schedules
-        .filter((s) => {
-          if (!s.scheduled_date || s.status === 'cancelled') return false;
-          if (s.team_id && selectedTeamId && s.team_id !== selectedTeamId) return false;
-          if (s.review_type && !allowedTrack.includes(s.review_type)) return false;
-          const isDueOrActive = s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed';
-          return isDueOrActive;
-        })
-        .map((s) => s.stage)
-    )
-  ).sort((a, b) => a - b) as Array<0 | 1 | 2 | 3>;
+  const activeStages = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          schedules
+            .filter((s) => {
+              if (!s.scheduled_date || s.status === 'cancelled') return false;
+              if (s.team_id && selectedTeamId && s.team_id !== selectedTeamId) return false;
+              if (s.review_type && !allowedTrack.includes(s.review_type)) return false;
+              const isDueOrActive = s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed';
+              return isDueOrActive;
+            })
+            .map((s) => s.stage)
+        )
+      ).sort((a, b) => a - b) as Array<0 | 1 | 2 | 3>,
+    [schedules, selectedTeamId, allowedTrack, todayStr]
+  );
 
   useEffect(() => {
     if (activeStages.length > 0 && !activeStages.includes(stage)) {
@@ -125,13 +132,13 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
     } else {
       setExistingMark(null);
       const init: Record<string, number> = {};
-      criteria.forEach((c) => {
+      REVIEW_CRITERIA_MAP[stage].forEach((c) => {
         init[c.key] = 0;
       });
       setScores(init);
     }
     setRemark(remRow?.remark || '');
-  }, [selectedTeamId, stage, effectiveRole, criteria, allowedTrack]);
+  }, [selectedTeamId, stage, effectiveRole, allowedTrack]);
 
   useEffect(() => {
     setEditMode(false);
