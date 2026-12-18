@@ -51,11 +51,12 @@ export function SupervisorAttendancePage() {
     );
     setSchedules(schList);
 
-    if (list.length > 0) {
+    if (list.length > 0 && user) {
       const { data: attData } = await supabase
         .from('attendance')
         .select('*')
-        .in('team_id', list.map((t) => t.id));
+        .in('team_id', list.map((t) => t.id))
+        .eq('marked_by', user.id);
       setAllAttendance((attData || []) as AttendanceRecord[]);
     }
     setLoading(false);
@@ -78,13 +79,14 @@ export function SupervisorAttendancePage() {
   }, [teamSchedules, date]);
 
   const loadTeamData = useCallback(async () => {
-    if (!selectedTeamId) return;
+    if (!selectedTeamId || !user) return;
     const [mRes, hRes] = await Promise.all([
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', selectedTeamId),
       supabase
         .from('attendance')
         .select('*, student:students(*, profile:profiles(*))')
         .eq('team_id', selectedTeamId)
+        .eq('marked_by', user.id)
         .order('attendance_date', { ascending: false })
         .limit(30),
     ]);
@@ -99,7 +101,7 @@ export function SupervisorAttendancePage() {
       next[m.student_id] = existing?.status || 'present';
     });
     setStatuses(next);
-  }, [selectedTeamId, date]);
+  }, [selectedTeamId, date, user]);
 
   useEffect(() => {
     setEditMode(false);

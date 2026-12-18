@@ -24,8 +24,7 @@ export function ReviewsPage() {
   const [remarks, setRemarks] = useState<ReviewRemark[]>([]);
   const [settings, setSettings] = useState<AcademicSettings | null>(null);
 
-  const [activeStage, setActiveStage] = useState<0 | 1 | 2 | 3 | null>(null);
-  const [activeTrack, setActiveTrack] = useState<'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general'>('supervisor');
+  const [activeScheduleId, setActiveScheduleId] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -82,7 +81,10 @@ export function ReviewsPage() {
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (activeStage === null || !teamId || !user) return;
+    const currentSch = schedules.find((s) => s.id === activeScheduleId);
+    if (!currentSch || !teamId || !user) return;
+    const stageToSave = currentSch.stage;
+    const trackToSave = currentSch.review_type || 'supervisor';
     if (!readiness.ready) {
       toast.error('Locked', 'Team must be finalized with Supervisor & Reviewer allocated before uploading.');
       return;
@@ -96,17 +98,17 @@ export function ReviewsPage() {
       return;
     }
 
-    const existing = submissions.find((s) => s.stage === activeStage && (s.review_type || 'supervisor') === activeTrack);
+    const existing = submissions.find((s) => s.stage === stageToSave && (s.review_type || 'supervisor') === trackToSave);
     setUploading(true);
     try {
-      const uploaded = await uploadBucketFile('review-submissions', `${teamId}/${activeTrack}`, file);
+      const uploaded = await uploadBucketFile('review-submissions', `${teamId}/${trackToSave}`, file);
       const nextVersion = existing ? existing.version + 1 : 1;
 
       const { error } = await supabase.from('review_submissions').upsert(
         {
           team_id: teamId,
-          stage: activeStage,
-          review_type: activeTrack,
+          stage: stageToSave,
+          review_type: trackToSave,
           file_name: uploaded.fileName,
           file_path: uploaded.path,
           file_size_bytes: uploaded.size,
@@ -119,9 +121,9 @@ export function ReviewsPage() {
       );
       if (error) throw error;
 
-      toast.success('Review PDF Uploaded', `Stage ${activeStage} submission saved (v${nextVersion}).`);
+      toast.success('Review PDF Uploaded', `Stage ${stageToSave} submission saved (v${nextVersion}).`);
       setFile(null);
-      setActiveStage(null);
+      setActiveScheduleId(null);
       load();
     } catch (err) {
       toast.error('Upload Failed', err instanceof Error ? err.message : 'Could not upload PDF.');
@@ -143,17 +145,22 @@ export function ReviewsPage() {
 
   if (loading) return <LoadingState message="Loading review stages..." />;
 
-  const activeSch =
-    activeStage !== null
-      ? schedules.find((s) => s.stage === activeStage && (s.review_type || 'supervisor') === activeTrack) ||
-        schedules.find((s) => s.stage === activeStage)
-      : null;
+  const activeSch = activeScheduleId ? schedules.find((s) => s.id === activeScheduleId) || null : null;
+  const activeStage = activeSch ? activeSch.stage : null;
+  const activeTrack = activeSch?.review_type || 'supervisor';
   const activeSub =
     activeStage !== null
       ? submissions.find((s) => s.stage === activeStage && (s.review_type || 'supervisor') === activeTrack)
       : null;
   const activeMarks = activeStage !== null ? marks.filter((m) => m.stage === activeStage) : [];
-  const activeRemarks = activeStage !== null ? remarks.filter((r) => r.stage === activeStage) : [];
+  const activeRemarks =
+    activeStage !== null
+      ? remarks.filter(
+          (r) =>
+            r.stage === activeStage &&
+            (activeTrack === 'general' || r.author_role === activeTrack)
+        )
+      : [];
   const isVerificationCompleted =
     activeSch?.review_type === 'supervisor'
       ? activeMarks.some((m) => m.evaluator_role === 'supervisor')
@@ -225,8 +232,7 @@ export function ReviewsPage() {
                         key={sch.id}
                         type="button"
                         onClick={() => {
-                          setActiveStage(stage);
-                          setActiveTrack(schTrack);
+                          setActiveScheduleId(sch.id);
                           setFile(null);
                           setFileError(null);
                         }}
@@ -332,9 +338,9 @@ export function ReviewsPage() {
 
       {/* Clickable Review Detail + Upload Modal */}
       <Modal
-        open={activeStage !== null}
-        onClose={() => setActiveStage(null)}
-        title={activeStage !== null ? `Stage ${activeStage} — ${activeSch?.title || 'Review Details'}` : ''}
+        open={Boolean(activeSch)}
+        onClose={() => setActiveScheduleId(null)}
+        title={activeSch ? `Stage ${activeSch.stage} — ${activeSch.title}` : ''}
         subtitle={activeSch?.scheduled_date ? `Scheduled: ${format(new Date(activeSch.scheduled_date), 'dd MMM yyyy')} • ${activeSch.venue || 'TBA'}` : 'Not yet scheduled by panel'}
         size="lg"
       >
