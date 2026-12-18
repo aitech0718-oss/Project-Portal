@@ -1,0 +1,553 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { NavLink, useNavigate, useLocation, Outlet } from 'react-router-dom';
+import {
+  Menu,
+  X,
+  Bell,
+  Search,
+  LogOut,
+  User,
+  ChevronDown,
+  AlertCircle,
+  CheckCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
+  LayoutGrid,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { useAuth, getRoleHomePath } from '@/contexts/AuthContext';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import type { NotificationItem, PortalRole } from '@/types/database';
+import { Modal } from '@/components/ui/Modal';
+
+export interface NavItem {
+  label: string;
+  to: string;
+  icon: LucideIcon;
+  badge?: string;
+  group?: string;
+  matchPaths?: string[];
+}
+
+interface PortalLayoutProps {
+  role: PortalRole;
+  workspaceLabel: string;
+  navItems: NavItem[];
+}
+
+export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutProps) {
+  const { profile, roles, activeRole, switchRole, signOut, sessionExpired, clearSessionExpired, user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [notifMenuOpen, setNotifMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+
+  // Desktop Sidebar Minimize state persisted in localStorage (scroll-locked via sticky h-screen + overscroll-contain)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pap_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleCollapse = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pap_sidebar_collapsed', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const loadNotifications = useCallback(async () => {
+    if (!user) return;
+    const [{ data: notifs }, { data: reads }] = await Promise.all([
+      supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(15),
+      supabase.from('notification_reads').select('notification_id').eq('user_id', user.id),
+    ]);
+    const readSet = new Set(((reads || []) as Array<{ notification_id: string }>).map((r) => r.notification_id));
+    setNotifications(
+      ((notifs || []) as NotificationItem[]).map((n) => ({
+        ...n,
+        is_read: readSet.has(n.id),
+      }))
+    );
+  }, [user]);
+
+  useEffect(() => {
+    loadNotifications();
+  }, [loadNotifications]);
+
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+
+  const markAllRead = async () => {
+    if (!user) return;
+    const unread = notifications.filter((n) => !n.is_read);
+    if (!unread.length) return;
+    await supabase.from('notification_reads').upsert(
+      unread.map((n) => ({ notification_id: n.id, user_id: user.id })),
+      { onConflict: 'notification_id,user_id' }
+    );
+    loadNotifications();
+  };
+
+  const handleLogout = async () => {
+    await signOut();
+    navigate('/login');
+  };
+
+  const filteredNav = searchQuery.trim()
+    ? navItems.filter((item) => item.label.toLowerCase().includes(searchQuery.toLowerCase()))
+    : navItems;
+
+  // Mobile bottom navigation uses the first 3 primary role routes + "More" drawer trigger
+  const mobileBottomItems = navItems.slice(0, 3);
+
+  const SidebarContent = ({
+    onNavigate,
+    collapsed = false,
+    showControls = false,
+  }: {
+    onNavigate?: () => void;
+    collapsed?: boolean;
+    showControls?: boolean;
+  }) => (
+    <div className={`flex flex-col h-full justify-between ${collapsed ? 'p-2.5' : 'p-4'} bg-light-surface transition-all duration-150`}>
+      <div className="flex flex-col gap-4 min-h-0">
+        {/* Institutional Logo + Minimize Control */}
+        <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'} gap-2 px-1 py-1`}>
+          {collapsed ? (
+            <img
+              src="/assets/favicon.png"
+              alt="REC"
+              title="Rajalakshmi Engineering College"
+              className="w-9 h-9 object-contain mix-blend-multiply shrink-0"
+            />
+          ) : (
+            <div className="min-w-0 flex flex-col">
+              <img
+                src="/assets/rec-logo.png"
+                alt="Rajalakshmi Engineering College"
+                className="h-9 w-auto object-contain object-left mix-blend-multiply"
+              />
+              <span className="font-body text-label-md text-light-primary block truncate mt-1">{workspaceLabel}</span>
+            </div>
+          )}
+
+          {showControls && !collapsed && (
+            <button
+              type="button"
+              onClick={toggleCollapse}
+              title="Minimize sidebar"
+              aria-label="Minimize sidebar"
+              className="p-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container shrink-0"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {showControls && collapsed && (
+          <div className="flex items-center justify-center pb-1 border-b border-light-outline-variant/60">
+            <button
+              type="button"
+              onClick={toggleCollapse}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="p-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        <nav aria-label={`${workspaceLabel} navigation`} className="flex flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5">
+          {navItems.map((item, idx) => {
+            const Icon = item.icon;
+            const prevGroup = idx > 0 ? navItems[idx - 1].group : undefined;
+            const showGroup = !collapsed && item.group && item.group !== prevGroup;
+            return (
+              <React.Fragment key={item.to}>
+                {showGroup && (
+                  <p className={`px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#6B6370] ${idx === 0 ? 'pt-0' : ''}`}>
+                    {item.group}
+                  </p>
+                )}
+                <NavLink
+                  to={item.to}
+                  title={collapsed ? item.label : undefined}
+                  onClick={onNavigate}
+                  className={() => {
+                    const isActive =
+                      location.pathname === item.to ||
+                      (item.matchPaths?.some(
+                        (p) => location.pathname === p || location.pathname.startsWith(`${p}/`)
+                      ) ?? false);
+                    return `flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} gap-3 py-2 rounded-lg font-body text-label-md transition-colors duration-state-change ease-state-change ${
+                      isActive
+                        ? 'bg-light-primary text-light-on-primary shadow-sm'
+                        : 'text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface'
+                    }`;
+                  }}
+                >
+                  <span className={`flex items-center ${collapsed ? 'justify-center' : 'gap-3 min-w-0'}`}>
+                    <Icon className="w-[18px] h-[18px] shrink-0" />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  </span>
+                  {!collapsed && item.badge && (
+                    <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-light-primary-container text-light-on-primary-container">
+                      {item.badge}
+                    </span>
+                  )}
+                </NavLink>
+              </React.Fragment>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="pt-3 mt-3 border-t border-light-outline-variant flex flex-col gap-2">
+        {!collapsed && roles.length > 1 && (
+          <div className="px-1 flex flex-col gap-1.5">
+            <label className="text-label-sm text-light-on-surface-variant block">Active Workspace</label>
+            <button
+              type="button"
+              onClick={() => navigate('/select-role')}
+              className="w-full text-left text-label-md rounded-lg border border-light-primary/30 bg-light-primary-container/40 px-3 py-2 text-light-primary hover:bg-light-primary-container transition-colors flex items-center justify-between"
+            >
+              <span className="capitalize">{activeRole || role} Portal</span>
+              <span className="text-[11px] underline">Switch</span>
+            </button>
+          </div>
+        )}
+        <button
+          type="button"
+          title={collapsed ? 'Sign Out' : undefined}
+          onClick={handleLogout}
+          className={`flex items-center ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'} py-2.5 rounded text-light-error hover:bg-light-error-container/40 font-body text-label-md transition-colors w-full`}
+        >
+          <LogOut className="w-[18px] h-[18px] shrink-0" />
+          {!collapsed && <span>Sign Out</span>}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-light-surface-container-low">
+      {/* Desktop Persistent Sidebar (Fixed to viewport height - scroll-locked) */}
+      <aside
+        className={`hidden lg:flex ${
+          sidebarCollapsed ? 'lg:w-20' : 'lg:w-64'
+        } lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 border-r border-light-outline-variant bg-light-surface overflow-hidden transition-all duration-150`}
+      >
+        <div className="w-full h-full">
+          <SidebarContent collapsed={sidebarCollapsed} showControls />
+        </div>
+      </aside>
+
+      {/* Mobile Slide-in Navigation Drawer */}
+      {drawerOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden bg-light-on-background/50 flex"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDrawerOpen(false);
+          }}
+        >
+          <div className="w-72 max-w-[85vw] bg-light-surface h-full shadow-ambient flex flex-col relative">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              className="absolute top-3 right-3 p-2 rounded hover:bg-light-surface-container text-light-on-surface-variant"
+              aria-label="Close navigation drawer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <SidebarContent onNavigate={() => setDrawerOpen(false)} />
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className={`flex-1 flex flex-col min-w-0 ${sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'} transition-all duration-150`}>
+        {/* Top Bar (Mobile-first sticky header from stitch mobile UI) */}
+        <header className="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden w-10 h-10 -ml-1.5 rounded-md flex items-center justify-center text-light-on-surface hover:bg-light-surface-container"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="lg:hidden flex items-center gap-2 min-w-0">
+              <img
+                src="/assets/favicon.png"
+                alt="REC"
+                className="w-7 h-7 object-contain mix-blend-multiply shrink-0"
+              />
+              <div className="min-w-0">
+                <span className="font-headline text-label-lg text-light-on-surface block truncate">{workspaceLabel}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low text-body-md text-light-on-surface-variant hover:border-light-primary/50 w-64"
+            >
+              <Search className="w-4 h-4 text-light-outline" />
+              <span>Quick jump to page...</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="sm:hidden p-2 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high"
+              aria-label="Search pages"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            {/* Notifications Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifMenuOpen((v) => !v);
+                  setProfileMenuOpen(false);
+                }}
+                aria-label="Notifications"
+                className="relative w-9 h-9 rounded-full bg-light-surface-container flex items-center justify-center text-light-on-surface hover:bg-light-surface-container-high"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-light-primary" />
+                )}
+              </button>
+
+              {notifMenuOpen && (
+                <div className="absolute right-0 mt-2 w-80 max-w-[90vw] bg-light-surface border border-light-outline-variant rounded-md shadow-ambient z-40 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-light-outline-variant flex items-center justify-between">
+                    <span className="text-label-lg text-light-on-surface">Notifications</span>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllRead}
+                        className="inline-flex items-center gap-1 text-label-md text-light-primary hover:underline"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-light-outline-variant/60">
+                    {notifications.length === 0 ? (
+                      <p className="p-4 text-body-md text-light-on-surface-variant text-center">No notifications yet.</p>
+                    ) : (
+                      notifications.slice(0, 6).map((n) => (
+                        <div key={n.id} className={`px-4 py-3 ${n.is_read ? 'bg-light-surface' : 'bg-light-surface-container-low'}`}>
+                          <p className="text-label-md text-light-on-surface">{n.title}</p>
+                          <p className="text-body-md text-light-on-surface-variant line-clamp-2 mt-0.5">{n.message}</p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifMenuOpen(false);
+                      navigate(`/${role}/notifications`);
+                    }}
+                    className="w-full py-2.5 text-center text-label-md text-light-primary bg-light-surface-container-low border-t border-light-outline-variant hover:bg-light-surface-container"
+                  >
+                    View all notifications
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Profile Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileMenuOpen((v) => !v);
+                  setNotifMenuOpen(false);
+                }}
+                className="flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-full sm:rounded-md border border-light-outline-variant hover:bg-light-surface-container"
+              >
+                <div className="w-7 h-7 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center text-label-md">
+                  {(profile?.full_name || 'U').charAt(0).toUpperCase()}
+                </div>
+                <span className="hidden sm:block text-label-md text-light-on-surface max-w-[140px] truncate">
+                  {profile?.full_name || 'Portal User'}
+                </span>
+                <ChevronDown className="hidden sm:block w-4 h-4 text-light-on-surface-variant" />
+              </button>
+
+              {profileMenuOpen && (
+                <div className="absolute right-0 mt-2 w-56 bg-light-surface border border-light-outline-variant rounded-md shadow-ambient z-40 py-1">
+                  <div className="px-4 py-2.5 border-b border-light-outline-variant">
+                    <p className="text-label-lg text-light-on-surface truncate">{profile?.full_name || 'User'}</p>
+                    <p className="text-label-md text-light-on-surface-variant truncate">{profile?.email}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      navigate(`/${role}/profile`);
+                    }}
+                    className="w-full px-4 py-2 text-left text-body-md text-light-on-surface hover:bg-light-surface-container flex items-center gap-2.5"
+                  >
+                    <User className="w-4 h-4" />
+                    My Profile
+                  </button>
+                  {roles.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        navigate('/select-role');
+                      }}
+                      className="w-full px-4 py-2 text-left text-body-md text-light-primary hover:bg-light-surface-container flex items-center gap-2.5"
+                    >
+                      <LayoutGrid className="w-4 h-4" />
+                      Switch Workspace
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full px-4 py-2 text-left text-body-md text-light-error hover:bg-light-error-container/30 flex items-center gap-2.5"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Sign Out
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {!isSupabaseConfigured && (
+          <div className="bg-light-surface-container border-b border-light-outline-variant px-4 sm:px-6 py-2 flex items-center gap-2 text-light-on-surface-variant text-label-sm sm:text-label-md">
+            <AlertCircle className="w-4 h-4 text-light-primary shrink-0" />
+            <span>
+              Local Interactive Mode &mdash; Add <code className="font-mono">VITE_SUPABASE_URL</code> and{' '}
+              <code className="font-mono">VITE_SUPABASE_ANON_KEY</code> in <code className="font-mono">.env</code> to connect live Supabase PostgreSQL.
+            </span>
+          </div>
+        )}
+
+        <main className="flex-1 p-4 pb-24 sm:p-6 lg:pb-6 max-w-[1440px] w-full mx-auto">
+          <Outlet />
+        </main>
+      </div>
+
+      {/* Sticky Bottom Mobile Navigation (from stitch_project_allotment_authentication_portal--.zip) */}
+      <nav
+        aria-label="Mobile bottom navigation"
+        className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-light-surface border-t border-light-outline-variant px-2 py-1.5 grid grid-cols-4 gap-1"
+      >
+        {mobileBottomItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center py-1 rounded text-label-sm ${
+                  isActive ? 'text-light-primary' : 'text-light-on-surface-variant'
+                }`
+              }
+            >
+              <Icon className="w-5 h-5" />
+              <span className="truncate max-w-[72px] mt-0.5">{item.label.split(' ')[0]}</span>
+            </NavLink>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          className="flex flex-col items-center justify-center py-1 rounded text-label-sm text-light-on-surface-variant"
+        >
+          <LayoutGrid className="w-5 h-5" />
+          <span className="mt-0.5">More</span>
+        </button>
+      </nav>
+
+      {/* Global Quick Search Modal */}
+      <Modal open={searchOpen} onClose={() => setSearchOpen(false)} title="Quick Navigation" size="sm">
+        <div className="flex flex-col gap-3">
+          <input
+            type="text"
+            autoFocus
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search portal pages..."
+            className="w-full px-3.5 py-2.5 border border-light-outline-variant rounded text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary/30 focus:border-light-primary"
+          />
+          <div className="flex flex-col gap-1 max-h-72 overflow-y-auto">
+            {filteredNav.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => {
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                    navigate(item.to);
+                  }}
+                  className="flex items-center gap-3 px-3 py-2.5 rounded text-left hover:bg-light-surface-container text-body-md text-light-on-surface"
+                >
+                  <Icon className="w-4 h-4 text-light-primary" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Modal>
+
+      {/* Session Expired Dialog */}
+      <Modal
+        open={sessionExpired}
+        onClose={() => {
+          clearSessionExpired();
+          navigate('/login');
+        }}
+        title="Session Expired"
+        size="sm"
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              clearSessionExpired();
+              navigate('/login');
+            }}
+            className="px-4 py-2 rounded bg-light-primary text-light-on-primary text-label-lg"
+          >
+            Return to Login
+          </button>
+        }
+      >
+        <p className="text-body-md text-light-on-surface-variant">
+          Your institutional session has expired for security. Please sign in again to continue.
+        </p>
+      </Modal>
+    </div>
+  );
+}

@@ -1,0 +1,439 @@
+import React from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider } from '@/contexts/AuthContext';
+import { ToastProvider } from '@/contexts/ToastContext';
+import { ProtectedRoute } from '@/components/ProtectedRoute';
+import { PortalLayout } from '@/components/PortalLayout';
+import { TabbedHub } from '@/components/ui/TabbedHub';
+import { STUDENT_NAV, SUPERVISOR_NAV, REVIEWER_NAV, COORDINATOR_NAV } from '@/config/navigation';
+
+// Auth Pages
+import { LoginPage } from '@/pages/auth/LoginPage';
+import { RoleSelectorPage } from '@/pages/auth/RoleSelectorPage';
+import { ForgotPasswordPage } from '@/pages/auth/ForgotPasswordPage';
+import { ResetPasswordPage } from '@/pages/auth/ResetPasswordPage';
+import { UnauthorizedPage } from '@/pages/auth/UnauthorizedPage';
+
+// Shared Pages
+import { NotificationsPage } from '@/pages/shared/NotificationsPage';
+import { ProfilePage } from '@/pages/shared/ProfilePage';
+import { HelpSupportPage } from '@/pages/shared/HelpSupportPage';
+
+// Student Pages
+import { StudentDashboard } from '@/pages/student/StudentDashboard';
+import { MyProjectPage } from '@/pages/student/MyProjectPage';
+import { AvailableProjectsPage } from '@/pages/student/AvailableProjectsPage';
+import { TeamDetailsPage } from '@/pages/student/TeamDetailsPage';
+import { ReviewsPage } from '@/pages/student/ReviewsPage';
+import { SdgSubmissionPage } from '@/pages/student/SdgSubmissionPage';
+import { PublicationsPage } from '@/pages/student/PublicationsPage';
+import { TemplatesPage } from '@/pages/student/TemplatesPage';
+import { SupervisorInstructionsPage } from '@/pages/student/SupervisorInstructionsPage';
+import { ReviewRemarksPage } from '@/pages/student/ReviewRemarksPage';
+import { TeamTasksPage } from '@/pages/student/TeamTasksPage';
+import { MeetingsPage } from '@/pages/student/MeetingsPage';
+import { DiscussionPage } from '@/pages/student/DiscussionPage';
+
+// Supervisor Pages
+import { SupervisorDashboard } from '@/pages/supervisor/SupervisorDashboard';
+import {
+  SupervisorMyTeamsPage,
+  SupervisorTeamDetailsPage,
+  SupervisorTeamsWithoutProjectsPage,
+} from '@/pages/supervisor/SupervisorTeamsPages';
+import { SupervisorAttendancePage } from '@/pages/supervisor/SupervisorAttendancePage';
+import { SupervisorInstructionsPage as SupInstructionsManagePage } from '@/pages/supervisor/SupervisorInstructionsPage';
+import {
+  SupervisorReviewManagementPage,
+  SupervisorSubmissionsPage,
+  SupervisorMarksPage,
+  SupervisorInternalMarksPage,
+} from '@/pages/supervisor/SupervisorReviewPages';
+import {
+  SupervisorSdgPublicationsPage,
+  SupervisorReportsPage,
+  SupervisorCalendarPage,
+} from '@/pages/supervisor/SupervisorExtrasPages';
+
+// Reviewer Pages
+import { ReviewerDashboard } from '@/pages/reviewer/ReviewerDashboard';
+import {
+  ReviewerAllottedTeamsPage,
+  ReviewerSectionTeamsPage,
+  ReviewerSchedulePage,
+  ReviewerSelectionPage,
+} from '@/pages/reviewer/ReviewerTeamsPages';
+import {
+  ReviewerTeamEvaluationPage,
+  ReviewerSubmissionsPage,
+  ReviewerRemarksPage,
+} from '@/pages/reviewer/ReviewerEvaluationPages';
+import {
+  ReviewerSdgPublicationsPage,
+  ReviewerEvaluationHistoryPage,
+  ReviewerReportsPage,
+} from '@/pages/reviewer/ReviewerRecordsPages';
+
+// Coordinator Pages
+import { CoordinatorDashboard } from '@/pages/coordinator/CoordinatorDashboard';
+import {
+  CoordinatorPortalSettingsPage,
+  CoordinatorSystemSettingsPage,
+  CoordinatorCalendarPage,
+} from '@/pages/coordinator/CoordinatorSettingsPages';
+import {
+  CoordinatorStudentManagementPage,
+  CoordinatorTeamManagementPage,
+  CoordinatorFacultyManagementPage,
+  CoordinatorTeamsWithoutProjectsPage,
+} from '@/pages/coordinator/CoordinatorDirectoryPages';
+import {
+  CoordinatorProjectManagementPage,
+  CoordinatorSupervisorAllocationPage,
+  CoordinatorReviewerAllocationPage,
+} from '@/pages/coordinator/CoordinatorProjectsAndAllocationsPages';
+import {
+  CoordinatorReviewSchedulingPage,
+  CoordinatorStudentMarksPage,
+  CoordinatorMarksAuditPage,
+  CoordinatorSubmissionManagementPage,
+} from '@/pages/coordinator/CoordinatorReviewsAndMarksPages';
+import {
+  CoordinatorTemplateManagementPage,
+  CoordinatorSdgManagementPage,
+  CoordinatorPublicationManagementPage,
+  CoordinatorNotificationManagementPage,
+  CoordinatorActivityLogsPage,
+} from '@/pages/coordinator/CoordinatorContentPages';
+import {
+  CoordinatorReportsAnalyticsPage,
+  CoordinatorBulkImportPage,
+  CoordinatorBulkExportPage,
+} from '@/pages/coordinator/CoordinatorImportExportReportsPages';
+
+const StudentProjectsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'available', label: 'Available Projects', path: '/student/available-projects', render: () => <AvailableProjectsPage /> },
+      { id: 'my-project', label: 'My Project', path: '/student/my-project', render: () => <MyProjectPage /> },
+    ]}
+  />
+);
+
+const StudentReviewsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'reviews', label: 'Reviews & PDF Upload', path: '/student/reviews', render: () => <ReviewsPage /> },
+      { id: 'remarks', label: 'Review Remarks', path: '/student/review-remarks', render: () => <ReviewRemarksPage /> },
+      { id: 'templates', label: 'Templates', path: '/student/templates', render: () => <TemplatesPage /> },
+    ]}
+  />
+);
+
+const StudentSdgPubHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'sdg', label: 'SDG Submission', path: '/student/sdg-submission', render: () => <SdgSubmissionPage /> },
+      { id: 'pubs', label: 'Publications', path: '/student/publications', render: () => <PublicationsPage /> },
+    ]}
+  />
+);
+
+const StudentTasksMeetingsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'tasks', label: 'Team Tasks', path: '/student/tasks', render: () => <TeamTasksPage /> },
+      { id: 'meetings', label: 'Meetings', path: '/student/meetings', render: () => <MeetingsPage /> },
+      { id: 'discussion', label: 'Discussion', path: '/student/discussion', render: () => <DiscussionPage /> },
+    ]}
+  />
+);
+
+const SupervisorTeamsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'my-teams', label: 'My Teams', path: '/supervisor/my-teams', render: () => <SupervisorMyTeamsPage /> },
+      { id: 'team-details', label: 'Team Details', path: '/supervisor/team-details', render: () => <SupervisorTeamDetailsPage /> },
+      { id: 'no-proj', label: 'Without Projects', path: '/supervisor/teams-without-projects', render: () => <SupervisorTeamsWithoutProjectsPage /> },
+    ]}
+  />
+);
+
+const SupervisorReviewsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'manage', label: 'Review Scheduling', path: '/supervisor/review-management', render: () => <SupervisorReviewManagementPage /> },
+      { id: 'subs', label: 'Student Submissions', path: '/supervisor/submissions', render: () => <SupervisorSubmissionsPage /> },
+    ]}
+  />
+);
+
+const SupervisorMarksHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'sup-marks', label: 'Supervisor Marks', path: '/supervisor/marks', render: () => <SupervisorMarksPage /> },
+      { id: 'int-marks', label: 'Internal Reviewer Marks', path: '/supervisor/internal-marks', render: () => <SupervisorInternalMarksPage /> },
+    ]}
+  />
+);
+
+const SupervisorResearchHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'sdg-pub', label: 'SDG & Publications', path: '/supervisor/sdg-publications', render: () => <SupervisorSdgPublicationsPage /> },
+      { id: 'reports', label: 'Reports & Export', path: '/supervisor/reports', render: () => <SupervisorReportsPage /> },
+      { id: 'calendar', label: 'Calendar', path: '/supervisor/calendar', render: () => <SupervisorCalendarPage /> },
+    ]}
+  />
+);
+
+const ReviewerTeamsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'allotted', label: 'Allotted Teams', path: '/reviewer/allotted-teams', render: () => <ReviewerAllottedTeamsPage /> },
+      { id: 'sections', label: 'Section Teams', path: '/reviewer/section-teams', render: () => <ReviewerSectionTeamsPage /> },
+    ]}
+  />
+);
+
+const ReviewerScheduleHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'schedule', label: 'Review Schedule', path: '/reviewer/schedule', render: () => <ReviewerSchedulePage /> },
+      { id: 'selection', label: 'Review Selection', path: '/reviewer/selection', render: () => <ReviewerSelectionPage /> },
+    ]}
+  />
+);
+
+const ReviewerEvalHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'eval', label: 'Team Evaluation', path: '/reviewer/evaluation', render: () => <ReviewerTeamEvaluationPage /> },
+      { id: 'subs', label: 'Student Submissions', path: '/reviewer/submissions', render: () => <ReviewerSubmissionsPage /> },
+      { id: 'remarks', label: 'Reviewer Remarks', path: '/reviewer/remarks', render: () => <ReviewerRemarksPage /> },
+    ]}
+  />
+);
+
+const ReviewerRecordsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'history', label: 'Evaluation History', path: '/reviewer/history', render: () => <ReviewerEvaluationHistoryPage /> },
+      { id: 'sdg-pub', label: 'SDG & Publications', path: '/reviewer/sdg-publications', render: () => <ReviewerSdgPublicationsPage /> },
+      { id: 'reports', label: 'Reports & Export', path: '/reviewer/reports', render: () => <ReviewerReportsPage /> },
+    ]}
+  />
+);
+
+const CoordinatorSettingsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'portal', label: 'Portal Settings', path: '/coordinator/portal-settings', render: () => <CoordinatorPortalSettingsPage /> },
+      { id: 'system', label: 'System Settings', path: '/coordinator/system-settings', render: () => <CoordinatorSystemSettingsPage /> },
+      { id: 'calendar', label: 'Academic Calendar', path: '/coordinator/calendar', render: () => <CoordinatorCalendarPage /> },
+    ]}
+  />
+);
+
+const CoordinatorTeamsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'teams', label: 'All Teams', path: '/coordinator/teams', render: () => <CoordinatorTeamManagementPage /> },
+      { id: 'no-proj', label: 'Teams Without Projects', path: '/coordinator/teams-without-projects', render: () => <CoordinatorTeamsWithoutProjectsPage /> },
+    ]}
+  />
+);
+
+const CoordinatorAllocationsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'sup-alloc', label: 'Supervisor Allocation', path: '/coordinator/supervisor-allocation', render: () => <CoordinatorSupervisorAllocationPage /> },
+      { id: 'rev-alloc', label: 'Reviewer Allocation', path: '/coordinator/reviewer-allocation', render: () => <CoordinatorReviewerAllocationPage /> },
+    ]}
+  />
+);
+
+const CoordinatorReviewsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'scheduling', label: 'Review Scheduling', path: '/coordinator/review-scheduling', render: () => <CoordinatorReviewSchedulingPage /> },
+      { id: 'subs', label: 'Submissions', path: '/coordinator/submissions', render: () => <CoordinatorSubmissionManagementPage /> },
+      { id: 'marks', label: 'Student Marks', path: '/coordinator/student-marks', render: () => <CoordinatorStudentMarksPage /> },
+      { id: 'audit', label: 'Marks Audit & Finalize', path: '/coordinator/marks-audit', render: () => <CoordinatorMarksAuditPage /> },
+    ]}
+  />
+);
+
+const CoordinatorContentHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'templates', label: 'Templates', path: '/coordinator/templates', render: () => <CoordinatorTemplateManagementPage /> },
+      { id: 'sdg', label: 'SDG Management', path: '/coordinator/sdg-management', render: () => <CoordinatorSdgManagementPage /> },
+      { id: 'pubs', label: 'Publications', path: '/coordinator/publications', render: () => <CoordinatorPublicationManagementPage /> },
+    ]}
+  />
+);
+
+const CoordinatorDataHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'import', label: 'Bulk Import & Panel', path: '/coordinator/bulk-import', render: () => <CoordinatorBulkImportPage /> },
+      { id: 'export', label: 'Bulk Export', path: '/coordinator/bulk-export', render: () => <CoordinatorBulkExportPage /> },
+      { id: 'reports', label: 'Reports & Analytics', path: '/coordinator/reports', render: () => <CoordinatorReportsAnalyticsPage /> },
+    ]}
+  />
+);
+
+const CoordinatorCommsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'notif', label: 'Announcements', path: '/coordinator/notifications-management', render: () => <CoordinatorNotificationManagementPage /> },
+      { id: 'logs', label: 'Activity Logs', path: '/coordinator/activity-logs', render: () => <CoordinatorActivityLogsPage /> },
+    ]}
+  />
+);
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<Navigate to="/login" replace />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/select-role" element={<RoleSelectorPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/unauthorized" element={<UnauthorizedPage />} />
+
+            {/* Student Portal */}
+            <Route
+              path="/student"
+              element={
+                <ProtectedRoute allowedRole="student">
+                  <PortalLayout role="student" workspaceLabel="Student Workspace" navItems={STUDENT_NAV} />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="dashboard" replace />} />
+              <Route path="dashboard" element={<StudentDashboard />} />
+              <Route path="team-details" element={<TeamDetailsPage />} />
+              <Route path="available-projects" element={<StudentProjectsHub />} />
+              <Route path="my-project" element={<StudentProjectsHub />} />
+              <Route path="reviews" element={<StudentReviewsHub />} />
+              <Route path="upload-review" element={<Navigate to="/student/reviews" replace />} />
+              <Route path="review-remarks" element={<StudentReviewsHub />} />
+              <Route path="templates" element={<StudentReviewsHub />} />
+              <Route path="sdg-submission" element={<StudentSdgPubHub />} />
+              <Route path="publications" element={<StudentSdgPubHub />} />
+              <Route path="instructions" element={<SupervisorInstructionsPage />} />
+              <Route path="tasks" element={<StudentTasksMeetingsHub />} />
+              <Route path="meetings" element={<StudentTasksMeetingsHub />} />
+              <Route path="discussion" element={<StudentTasksMeetingsHub />} />
+              <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="help" element={<HelpSupportPage />} />
+            </Route>
+
+            {/* Supervisor Portal */}
+            <Route
+              path="/supervisor"
+              element={
+                <ProtectedRoute allowedRole="supervisor">
+                  <PortalLayout role="supervisor" workspaceLabel="Supervisor Workspace" navItems={SUPERVISOR_NAV} />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="dashboard" replace />} />
+              <Route path="dashboard" element={<SupervisorDashboard />} />
+              <Route path="my-teams" element={<SupervisorTeamsHub />} />
+              <Route path="team-details" element={<SupervisorTeamsHub />} />
+              <Route path="team-details/:teamId" element={<SupervisorTeamDetailsPage />} />
+              <Route path="teams-without-projects" element={<SupervisorTeamsHub />} />
+              <Route path="attendance" element={<SupervisorAttendancePage />} />
+              <Route path="instructions" element={<SupInstructionsManagePage />} />
+              <Route path="review-management" element={<SupervisorReviewsHub />} />
+              <Route path="submissions" element={<SupervisorReviewsHub />} />
+              <Route path="marks" element={<SupervisorMarksHub />} />
+              <Route path="internal-marks" element={<SupervisorMarksHub />} />
+              <Route path="sdg-publications" element={<SupervisorResearchHub />} />
+              <Route path="reports" element={<SupervisorResearchHub />} />
+              <Route path="calendar" element={<SupervisorResearchHub />} />
+              <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="help" element={<HelpSupportPage />} />
+            </Route>
+
+            {/* Reviewer Portal */}
+            <Route
+              path="/reviewer"
+              element={
+                <ProtectedRoute allowedRole="reviewer">
+                  <PortalLayout role="reviewer" workspaceLabel="Reviewer Workspace" navItems={REVIEWER_NAV} />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="dashboard" replace />} />
+              <Route path="dashboard" element={<ReviewerDashboard />} />
+              <Route path="allotted-teams" element={<ReviewerTeamsHub />} />
+              <Route path="section-teams" element={<ReviewerTeamsHub />} />
+              <Route path="schedule" element={<ReviewerScheduleHub />} />
+              <Route path="selection" element={<ReviewerScheduleHub />} />
+              <Route path="evaluation" element={<ReviewerEvalHub />} />
+              <Route path="evaluation/:teamId" element={<ReviewerTeamEvaluationPage />} />
+              <Route path="submissions" element={<ReviewerEvalHub />} />
+              <Route path="marks-entry" element={<Navigate to="/reviewer/evaluation" replace />} />
+              <Route path="remarks" element={<ReviewerEvalHub />} />
+              <Route path="history" element={<ReviewerRecordsHub />} />
+              <Route path="sdg-publications" element={<ReviewerRecordsHub />} />
+              <Route path="reports" element={<ReviewerRecordsHub />} />
+              <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="help" element={<HelpSupportPage />} />
+            </Route>
+
+            {/* Coordinator Portal */}
+            <Route
+              path="/coordinator"
+              element={
+                <ProtectedRoute allowedRole="coordinator">
+                  <PortalLayout role="coordinator" workspaceLabel="Coordinator Workspace" navItems={COORDINATOR_NAV} />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="dashboard" replace />} />
+              <Route path="dashboard" element={<CoordinatorDashboard />} />
+              <Route path="portal-settings" element={<CoordinatorSettingsHub />} />
+              <Route path="system-settings" element={<CoordinatorSettingsHub />} />
+              <Route path="calendar" element={<CoordinatorSettingsHub />} />
+              <Route path="faculty" element={<CoordinatorFacultyManagementPage />} />
+              <Route path="students" element={<CoordinatorStudentManagementPage />} />
+              <Route path="teams" element={<CoordinatorTeamsHub />} />
+              <Route path="teams-without-projects" element={<CoordinatorTeamsHub />} />
+              <Route path="projects" element={<CoordinatorProjectManagementPage />} />
+              <Route path="supervisor-allocation" element={<CoordinatorAllocationsHub />} />
+              <Route path="reviewer-allocation" element={<CoordinatorAllocationsHub />} />
+              <Route path="review-scheduling" element={<CoordinatorReviewsHub />} />
+              <Route path="submissions" element={<CoordinatorReviewsHub />} />
+              <Route path="student-marks" element={<CoordinatorReviewsHub />} />
+              <Route path="marks-audit" element={<CoordinatorReviewsHub />} />
+              <Route path="templates" element={<CoordinatorContentHub />} />
+              <Route path="sdg-management" element={<CoordinatorContentHub />} />
+              <Route path="publications" element={<CoordinatorContentHub />} />
+              <Route path="bulk-import" element={<CoordinatorDataHub />} />
+              <Route path="bulk-export" element={<CoordinatorDataHub />} />
+              <Route path="reports" element={<CoordinatorDataHub />} />
+              <Route path="notifications-management" element={<CoordinatorCommsHub />} />
+              <Route path="activity-logs" element={<CoordinatorCommsHub />} />
+              <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="help" element={<HelpSupportPage />} />
+            </Route>
+
+            <Route path="*" element={<Navigate to="/login" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </ToastProvider>
+  );
+}

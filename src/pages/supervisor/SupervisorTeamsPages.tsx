@@ -1,0 +1,296 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Users, Eye, AlertTriangle } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
+import { DataTable } from '@/components/ui/DataTable';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
+import type { Team, ProjectAllocation, TeamMemberWithStudent, ReviewSubmission } from '@/types/database';
+import type { ColumnDef } from '@tanstack/react-table';
+
+interface TeamRow extends Team {
+  projectTitle?: string;
+  projectCode?: string;
+  allocationStatus?: string;
+}
+
+export function SupervisorMyTeamsPage() {
+  const { faculty } = useAuth();
+  const navigate = useNavigate();
+  const [rows, setRows] = useState<TeamRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const load = async () => {
+      if (!faculty) {
+        setLoading(false);
+        return;
+      }
+      const { data: allocs } = await supabase.from('supervisor_allocations').select('team:teams(*)').eq('faculty_id', faculty.id);
+      const teams = ((allocs || []) as unknown as Array<{ team: Team }>).map((a) => a.team).filter(Boolean);
+      const ids = teams.map((t) => t.id);
+
+      let projMap: Record<string, ProjectAllocation> = {};
+      if (ids.length) {
+        const { data: pAllocs } = await supabase.from('project_allocations').select('*, project:projects(*)').in('team_id', ids);
+        ((pAllocs || []) as ProjectAllocation[]).forEach((pa) => {
+          projMap[pa.team_id] = pa;
+        });
+      }
+
+      setRows(
+        teams.map((t) => ({
+          ...t,
+          projectTitle: projMap[t.id]?.project?.title,
+          projectCode: projMap[t.id]?.project?.project_code,
+          allocationStatus: projMap[t.id] ? 'allocated' : 'unallocated',
+        }))
+      );
+      setLoading(false);
+    };
+    load();
+  }, [faculty]);
+
+  const columns: ColumnDef<TeamRow, unknown>[] = [
+    { accessorKey: 'team_code', header: 'Team ID', cell: ({ row }) => <span className="font-mono text-mono-sm text-light-primary">{row.original.team_code}</span> },
+    { accessorKey: 'team_name', header: 'Team Name' },
+    { accessorKey: 'department', header: 'Department' },
+    {
+      accessorKey: 'projectTitle',
+      header: 'Project',
+      cell: ({ row }) => row.original.projectTitle || <span className="text-light-outline">Not Claimed</span>,
+    },
+    {
+      accessorKey: 'allocationStatus',
+      header: 'Status',
+      cell: ({ row }) => <StatusBadge status={row.original.allocationStatus || 'unallocated'} />,
+    },
+    {
+      id: 'actions',
+      header: 'Details',
+      cell: ({ row }) => (
+        <button
+          type="button"
+          onClick={() => navigate(`/supervisor/team-details/${row.original.id}`)}
+          className="px-3 py-1.5 rounded border border-light-outline-variant text-label-md text-light-primary hover:bg-light-surface-container inline-flex items-center gap-1"
+        >
+          <Eye className="w-3.5 h-3.5" /> View
+        </button>
+      ),
+    },
+  ];
+
+  if (loading) return <LoadingState message="Loading assigned teams..." />;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="font-headline text-headline-md text-light-on-surface">My Teams</h1>
+        <p className="text-body-md text-light-on-surface-variant">All capstone teams assigned under your supervision.</p>
+      </div>
+      <DataTable
+        data={rows}
+        columns={columns}
+        searchPlaceholder="Search teams..."
+        mobileCardRender={(r) => (
+          <div className="bg-light-surface border border-light-outline-variant rounded-md p-4 flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-mono-sm text-light-primary">{r.team_code}</span>
+              <StatusBadge status={r.allocationStatus || 'unallocated'} />
+            </div>
+            <p className="text-label-lg text-light-on-surface">{r.team_name}</p>
+            <p className="text-body-md text-light-on-surface-variant">{r.projectTitle || 'No project allotted'}</p>
+            <button
+              type="button"
+              onClick={() => navigate(`/supervisor/team-details/${r.id}`)}
+              className="mt-1 py-2 rounded border border-light-outline-variant text-label-md text-light-primary"
+            >
+              View Team Details
+            </button>
+          </div>
+        )}
+      />
+    </div>
+  );
+}
+
+export function SupervisorTeamDetailsPage() {
+  const { teamId } = useParams();
+  const { faculty } = useAuth();
+  const navigate = useNavigate();
+
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [selectedId, setSelectedId] = useState(teamId || '');
+  const [team, setTeam] = useState<Team | null>(null);
+  const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
+  const [projectAlloc, setProjectAlloc] = useState<ProjectAllocation | null>(null);
+  const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!faculty) return;
+    supabase
+      .from('supervisor_allocations')
+      .select('team:teams(*)')
+      .eq('faculty_id', faculty.id)
+      .then(({ data }) => {
+        const list = ((data || []) as unknown as Array<{ team: Team }>).map((d) => d.team).filter(Boolean);
+        setTeams(list);
+        if (!selectedId && list.length > 0) setSelectedId(list[0].id);
+        setLoading(false);
+      });
+  }, [faculty, selectedId]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    Promise.all([
+      supabase.from('teams').select('*').eq('id', selectedId).maybeSingle(),
+      supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', selectedId),
+      supabase.from('project_allocations').select('*, project:projects(*)').eq('team_id', selectedId).maybeSingle(),
+      supabase.from('review_submissions').select('*').eq('team_id', selectedId).order('stage'),
+    ]).then(([tRes, mRes, pRes, sRes]) => {
+      setTeam((tRes.data as Team) || null);
+      setMembers((mRes.data || []) as TeamMemberWithStudent[]);
+      setProjectAlloc((pRes.data as ProjectAllocation) || null);
+      setSubmissions((sRes.data || []) as ReviewSubmission[]);
+    });
+  }, [selectedId]);
+
+  if (loading) return <LoadingState />;
+  if (teams.length === 0) return <EmptyState icon={Users} title="No Assigned Teams" description="You have no supervised teams yet." />;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-light-on-surface">Team Details</h1>
+          <p className="text-body-md text-light-on-surface-variant">Inspect student roster, project status, and review submissions.</p>
+        </div>
+        <select
+          value={selectedId}
+          onChange={(e) => {
+            setSelectedId(e.target.value);
+            navigate(`/supervisor/team-details/${e.target.value}`);
+          }}
+          className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md"
+        >
+          {teams.map((t) => (
+            <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
+          ))}
+        </select>
+      </div>
+
+      {team && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card flex flex-col gap-4">
+            <div>
+              <span className="font-mono text-mono-sm text-light-primary bg-light-primary-container px-2 py-0.5 rounded">{team.team_code}</span>
+              <h2 className="font-headline text-title-md text-light-on-surface mt-2">{team.team_name}</h2>
+              <p className="text-body-md text-light-on-surface-variant">{team.department}</p>
+            </div>
+            <div className="pt-3 border-t border-light-outline-variant">
+              <h3 className="text-label-lg text-light-on-surface mb-2">Project Information</h3>
+              {projectAlloc?.project ? (
+                <div className="p-3.5 rounded bg-light-surface-container-low border border-light-outline-variant">
+                  <p className="font-mono text-mono-sm text-light-primary">{projectAlloc.project.project_code}</p>
+                  <p className="text-label-lg text-light-on-surface mt-1">{projectAlloc.project.title}</p>
+                  <p className="text-body-md text-light-on-surface-variant mt-1">{projectAlloc.project.description}</p>
+                </div>
+              ) : (
+                <p className="text-body-md text-warning">No project claimed yet.</p>
+              )}
+            </div>
+            <div className="pt-3 border-t border-light-outline-variant">
+              <h3 className="text-label-lg text-light-on-surface mb-2">Submission History ({submissions.length})</h3>
+              {submissions.length === 0 ? (
+                <p className="text-body-md text-light-on-surface-variant">No PDFs uploaded yet.</p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {submissions.map((s) => (
+                    <div key={s.id} className="p-2.5 rounded border border-light-outline-variant flex items-center justify-between">
+                      <span className="text-body-md">Stage {s.stage}: {s.file_name}</span>
+                      <StatusBadge status={s.status} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card">
+            <h3 className="font-headline text-title-md text-light-on-surface mb-3">Students ({members.length})</h3>
+            <div className="flex flex-col gap-2.5">
+              {members.map((m) => (
+                <div key={m.id} className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant/60">
+                  <div className="flex items-center justify-between">
+                    <p className="text-label-lg text-light-on-surface">{m.student?.profile?.full_name}</p>
+                    {m.is_leader && <StatusBadge status="active" label="Leader" />}
+                  </div>
+                  <p className="font-mono text-mono-sm text-light-primary">{m.student?.register_number}</p>
+                  <p className="text-body-md text-light-on-surface-variant">{m.student?.profile?.email}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SupervisorTeamsWithoutProjectsPage() {
+  const { faculty } = useAuth();
+  const [teams, setTeams] = useState<Array<Team & { membersCount: number }>>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const load = async () => {
+      if (!faculty) {
+        setLoading(false);
+        return;
+      }
+      const { data: allocs } = await supabase.from('supervisor_allocations').select('team:teams(*)').eq('faculty_id', faculty.id);
+      const list = ((allocs || []) as unknown as Array<{ team: Team }>).map((a) => a.team).filter(Boolean);
+      const ids = list.map((t) => t.id);
+
+      let claimedSet = new Set<string>();
+      if (ids.length) {
+        const { data: pa } = await supabase.from('project_allocations').select('team_id').in('team_id', ids);
+        claimedSet = new Set(((pa || []) as Array<{ team_id: string }>).map((x) => x.team_id));
+      }
+
+      const unallocated = list.filter((t) => !claimedSet.has(t.id));
+      setTeams(unallocated.map((t) => ({ ...t, membersCount: 0 })));
+      setLoading(false);
+    };
+    load();
+  }, [faculty]);
+
+  if (loading) return <LoadingState message="Checking project allocations..." />;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="font-headline text-headline-md text-light-on-surface">Teams Without Projects</h1>
+        <p className="text-body-md text-light-on-surface-variant">Supervised teams that have not yet claimed or been allotted a project.</p>
+      </div>
+      {teams.length === 0 ? (
+        <EmptyState icon={AlertTriangle} title="All Supervised Teams Have Projects" description="Every team assigned to you has an active project allocation." />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {teams.map((t) => (
+            <div key={t.id} className="bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card flex items-center justify-between">
+              <div>
+                <span className="font-mono text-mono-sm text-light-primary">{t.team_code}</span>
+                <h2 className="font-headline text-title-md text-light-on-surface mt-1">{t.team_name}</h2>
+                <p className="text-body-md text-light-on-surface-variant">{t.department}</p>
+              </div>
+              <StatusBadge status="pending" label="Unallocated" />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

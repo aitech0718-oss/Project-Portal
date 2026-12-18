@@ -1,0 +1,514 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { Save, Lock, CheckCircle2, Award, Eye, Edit3 } from 'lucide-react';
+import { format } from 'date-fns';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/contexts/ToastContext';
+import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
+import { ConfirmDialog, Modal } from '@/components/ui/Modal';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import type { EvaluatorRole, ReviewMarks, ReviewSchedule, Team } from '@/types/database';
+
+interface MarksEntryPanelProps {
+  teams: Team[];
+  evaluatorRole: EvaluatorRole;
+  title: string;
+  subtitle: string;
+}
+
+export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: MarksEntryPanelProps) {
+  const { user } = useAuth();
+  const toast = useToast();
+
+  const [selectedTeamId, setSelectedTeamId] = useState<string>(teams[0]?.id || '');
+  const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
+  const [schedulesLoaded, setSchedulesLoaded] = useState(false);
+  const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
+  const [scores, setScores] = useState<Record<string, number>>({});
+  const [remark, setRemark] = useState('');
+  const [existingMark, setExistingMark] = useState<ReviewMarks | null>(null);
+  const [editMode, setEditMode] = useState(false);
+  const [viewPopupOpen, setViewPopupOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!selectedTeamId && teams.length > 0) {
+      setSelectedTeamId(teams[0].id);
+    }
+  }, [teams, selectedTeamId]);
+
+  useEffect(() => {
+    supabase
+      .from('review_schedules')
+      .select('*')
+      .order('stage')
+      .then(({ data }) => {
+        setSchedules((data || []) as ReviewSchedule[]);
+        setSchedulesLoaded(true);
+      });
+  }, []);
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const allowedTrack =
+    evaluatorRole === 'supervisor'
+      ? ['supervisor', 'general']
+      : evaluatorRole === 'internal_reviewer'
+        ? ['internal_reviewer', 'general']
+        : ['external_reviewer', 'general'];
+
+  const activeStages = Array.from(
+    new Set(
+      schedules
+        .filter((s) => {
+          if (!s.scheduled_date || s.status === 'cancelled') return false;
+          if (s.team_id && selectedTeamId && s.team_id !== selectedTeamId) return false;
+          if (s.review_type && !allowedTrack.includes(s.review_type)) return false;
+          const isDueOrActive = s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed';
+          return isDueOrActive;
+        })
+        .map((s) => s.stage)
+    )
+  ).sort((a, b) => a - b) as Array<0 | 1 | 2 | 3>;
+
+  useEffect(() => {
+    if (activeStages.length > 0 && !activeStages.includes(stage)) {
+      setStage(activeStages[0]);
+    }
+  }, [activeStages, stage]);
+
+  const criteria = REVIEW_CRITERIA_MAP[stage];
+  const maxTotal = criteria.reduce((acc, c) => acc + c.max, 0);
+
+  const loadExisting = useCallback(async () => {
+    if (!selectedTeamId) return;
+    const [{ data: markRow }, { data: remRow }] = await Promise.all([
+      supabase
+        .from('review_marks')
+        .select('*')
+        .eq('team_id', selectedTeamId)
+        .eq('stage', stage)
+        .eq('evaluator_role', evaluatorRole)
+        .maybeSingle(),
+      supabase
+        .from('review_remarks')
+        .select('*')
+        .eq('team_id', selectedTeamId)
+        .eq('stage', stage)
+        .eq('author_role', evaluatorRole)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    if (markRow) {
+      const m = markRow as ReviewMarks;
+      setExistingMark(m);
+      setScores(m.criteria_scores || {});
+    } else {
+      setExistingMark(null);
+      const init: Record<string, number> = {};
+      criteria.forEach((c) => {
+        init[c.key] = 0;
+      });
+      setScores(init);
+    }
+    setRemark(remRow?.remark || '');
+  }, [selectedTeamId, stage, evaluatorRole, criteria]);
+
+  useEffect(() => {
+    setEditMode(false);
+    loadExisting();
+  }, [loadExisting]);
+
+  const total = criteria.reduce((sum, c) => sum + (Number(scores[c.key]) || 0), 0);
+  const pct = maxTotal > 0 ? Math.round((total / maxTotal) * 100) : 0;
+  const isLocked = Boolean(existingMark?.is_finalized);
+
+  const handleScoreChange = (key: string, max: number, raw: string) => {
+    const val = raw === '' ? 0 : Number(raw);
+    if (Number.isNaN(val)) return;
+    const clamped = Math.max(0, Math.min(max, val));
+    setScores((prev) => ({ ...prev, [key]: clamped }));
+  };
+
+  const validateAll = (): string | null => {
+    for (const c of criteria) {
+      const val = Number(scores[c.key] ?? 0);
+      if (val < 0 || val > c.max) {
+        return `${c.label} must be between 0 and ${c.max}.`;
+      }
+    }
+    return null;
+  };
+
+  const saveMarks = async (submitFinal: boolean) => {
+    if (!user || !selectedTeamId) return;
+    const err = validateAll();
+    if (err) {
+      toast.error('Invalid Input', err);
+      return;
+    }
+    setSaving(true);
+    try {
+      const { error: mErr } = await supabase.from('review_marks').upsert(
+        {
+          team_id: selectedTeamId,
+          stage,
+          evaluator_id: user.id,
+          evaluator_role: evaluatorRole,
+          criteria_scores: scores,
+          total_marks: total,
+          max_marks: maxTotal,
+          is_submitted: submitFinal || Boolean(existingMark?.is_submitted),
+        },
+        { onConflict: 'team_id,stage,evaluator_role' }
+      );
+      if (mErr) throw mErr;
+
+      if (remark.trim()) {
+        const { error: rErr } = await supabase.from('review_remarks').insert({
+          team_id: selectedTeamId,
+          stage,
+          author_id: user.id,
+          author_role: evaluatorRole,
+          remark: remark.trim(),
+        });
+        if (rErr) throw rErr;
+      }
+
+      toast.success(submitFinal ? 'Marks Submitted' : 'Draft Saved', `Stage ${stage} evaluation saved (${total}/${maxTotal}).`);
+      setConfirmOpen(false);
+      setEditMode(false);
+      loadExisting();
+    } catch (e) {
+      toast.error('Failed to Save Marks', e instanceof Error ? e.message : 'Unable to save marks.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="font-headline text-headline-md text-light-on-surface">{title}</h1>
+        <p className="text-body-md text-light-on-surface-variant">{subtitle}</p>
+      </div>
+
+      {teams.length === 0 ? (
+        <div className="bg-light-surface border border-light-outline-variant rounded-xl p-8 text-center text-body-md text-light-on-surface-variant">
+          No teams are currently assigned to you for this evaluation role.
+        </div>
+      ) : (
+        <div className="flex flex-col gap-5">
+          {/* Team Card Picker (no dropdown) */}
+          <div className="bg-light-surface border border-light-outline-variant rounded-xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
+            <span className="text-label-md text-light-on-surface-variant uppercase">1. Select Team</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {teams.map((t) => {
+                const active = t.id === selectedTeamId;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSelectedTeamId(t.id)}
+                    className={`p-3.5 rounded-xl border text-left transition-all ${
+                      active
+                        ? 'border-light-primary bg-light-primary-container/50 ring-2 ring-light-primary/15'
+                        : 'border-light-outline-variant bg-light-surface hover:border-light-primary/50'
+                    }`}
+                  >
+                    <span className="font-mono text-label-sm text-light-primary font-bold block">{t.team_code}</span>
+                    <span className="text-label-lg text-light-on-surface block truncate">{t.team_name}</span>
+                    <span className="text-label-sm text-light-on-surface-variant">{t.department}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Stage Pill Selector — only stages at scheduled review time */}
+          {schedulesLoaded && activeStages.length === 0 ? (
+            <div className="bg-white border border-[#E5E0EB] rounded-xl p-6 shadow-card flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#FEF9C3] text-[#A16207] flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-headline text-title-md text-[#3B0764]">Marks Entry Opens at Scheduled Review Time</h2>
+                <p className="text-body-md text-[#6B6370] mt-1">
+                  Future or unscheduled reviews (Review 1, 2, 3) are hidden until their scheduled review date arrives. Schedule a review or wait until the scheduled date to enter marks.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    [0, '0th Review • Max 25'],
+                    [1, '1st Review • Max 50'],
+                    [2, '2nd Review • Max 50'],
+                    [3, '3rd Review • Max 50'],
+                  ] as const
+                )
+                  .filter(([st]) => activeStages.includes(st))
+                  .map(([st, label]) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setStage(st)}
+                      className={`px-4 py-2 rounded-full text-label-md transition-colors ${
+                        stage === st
+                          ? 'bg-light-primary text-light-on-primary shadow-sm'
+                          : 'bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+              </div>
+
+              {/* Minimized Summary vs Full Scoring Workspace */}
+              {existingMark?.is_submitted && !editMode ? (
+                <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] text-[#15803D] flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-label-sm font-bold">
+                          Marks Assigned
+                        </span>
+                        <span className="font-mono text-mono-sm font-bold text-[#3B0764]">
+                          {existingMark.total_marks} / {existingMark.max_marks}
+                        </span>
+                        {isLocked && <StatusBadge status="finalized" label="Finalized" />}
+                      </div>
+                      <p className="text-body-md text-[#6B6370] mt-1">
+                        Stage {stage} evaluation saved
+                        {existingMark.updated_at ? ` on ${format(new Date(existingMark.updated_at), 'dd MMM yyyy, hh:mm a')}` : ''}.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewPopupOpen(true)}
+                      className="px-4 py-2 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-md font-bold hover:bg-light-primary hover:text-white transition-colors inline-flex items-center gap-1.5"
+                    >
+                      <Eye className="w-4 h-4" />
+                      View
+                    </button>
+                    {!isLocked && (
+                      <button
+                        type="button"
+                        onClick={() => setEditMode(true)}
+                        className="px-4 py-2 rounded-full border border-light-primary text-light-primary text-label-md font-bold hover:bg-light-primary hover:text-white transition-colors inline-flex items-center gap-1.5"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                        Edit
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+              <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col gap-5">
+            {isLocked && (
+              <div className="rounded-md bg-light-primary-container border border-light-primary/30 p-3.5 text-light-on-primary-container flex items-center gap-2 text-body-md">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>Marks for this stage have been finalized by the Coordinator and are locked for editing.</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {criteria.map((c) => {
+                const val = Number(scores[c.key] ?? 0);
+                const cPct = Math.round((val / c.max) * 100);
+                return (
+                  <div
+                    key={c.key}
+                    className="p-4 rounded-xl border border-light-outline-variant bg-light-surface-container-low flex flex-col gap-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-label-lg text-light-on-surface">{c.label}</p>
+                        <p className="text-label-sm text-light-on-surface-variant">Max: {c.max} marks</p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          max={c.max}
+                          step="0.5"
+                          disabled={isLocked}
+                          value={val}
+                          onChange={(e) => handleScoreChange(c.key, c.max, e.target.value)}
+                          className="w-20 px-2.5 py-1.5 rounded-md border border-light-outline-variant bg-light-surface font-mono text-mono-sm text-right disabled:opacity-60"
+                        />
+                        <span className="font-mono text-label-sm text-light-on-surface-variant">/ {c.max}</span>
+                      </div>
+                    </div>
+
+                    <div className="w-full h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+                      <div className="h-full bg-light-primary rounded-full transition-all" style={{ width: `${cPct}%` }} />
+                    </div>
+
+                    {!isLocked && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {[0, Math.round(c.max * 0.5), Math.round(c.max * 0.8), c.max].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => handleScoreChange(c.key, c.max, String(preset))}
+                            className={`px-2.5 py-0.5 rounded-full text-label-sm border transition-colors ${
+                              val === preset
+                                ? 'bg-light-primary text-light-on-primary border-light-primary'
+                                : 'bg-light-surface border-light-outline-variant text-light-on-surface-variant hover:border-light-primary'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Total Summary Bar */}
+            <div className="p-4 rounded-xl bg-gradient-to-r from-[#681B91] to-[#4B106E] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center">
+                  <Award className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-label-lg text-white">Calculated Total</span>
+                    {existingMark?.is_submitted && <StatusBadge status={existingMark.is_finalized ? 'finalized' : 'submitted'} />}
+                  </div>
+                  <p className="text-label-sm text-white/80">{pct}% of stage maximum</p>
+                </div>
+              </div>
+              <span className="font-display text-headline-lg text-white tabular-nums">
+                {total} / {maxTotal}
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-label-lg text-light-on-surface">Evaluation Remarks</label>
+              <textarea
+                rows={3}
+                disabled={isLocked}
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
+                placeholder="Provide constructive feedback on methodology, novelty, or presentation..."
+                className="px-3.5 py-2 rounded-md border border-light-outline-variant text-body-md disabled:opacity-60"
+              />
+            </div>
+
+            {!isLocked && (
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => saveMarks(false)}
+                  className="px-4 py-2.5 rounded-full border border-light-outline-variant text-label-md text-light-on-surface hover:bg-light-surface-container inline-flex items-center gap-2"
+                >
+                  <Save className="w-4 h-4" />
+                  Save Draft
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    const err = validateAll();
+                    if (err) toast.error('Invalid Input', err);
+                    else setConfirmOpen(true);
+                  }}
+                  className="px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] inline-flex items-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Submit Marks
+                </button>
+              </div>
+            )}
+          </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* View Assigned Marks Popup */}
+      <Modal
+        open={viewPopupOpen}
+        onClose={() => setViewPopupOpen(false)}
+        title={`Stage ${stage} Marks — ${teams.find((t) => t.id === selectedTeamId)?.team_code || ''}`}
+        subtitle={`Evaluated as ${evaluatorRole.replace('_', ' ')}`}
+        size="md"
+        footer={
+          <div className="flex items-center gap-2">
+            {!isLocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewPopupOpen(false);
+                  setEditMode(true);
+                }}
+                className="px-4 py-2 rounded-full border border-light-primary text-light-primary text-label-md font-bold hover:bg-light-primary hover:text-white inline-flex items-center gap-1.5"
+              >
+                <Edit3 className="w-4 h-4" />
+                Edit Marks
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setViewPopupOpen(false)}
+              className="px-4 py-2 rounded-full bg-light-primary text-white text-label-md font-bold hover:bg-[#521373]"
+            >
+              Close
+            </button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <div className="p-4 rounded-xl bg-[#F9F6FB] border border-[#E5E0EB] flex items-center justify-between">
+            <span className="text-label-lg text-[#3B0764]">Total Score</span>
+            <span className="font-headline text-headline-md text-[#681B91]">
+              {total} / {maxTotal} <span className="text-body-md text-[#6B6370]">({pct}%)</span>
+            </span>
+          </div>
+          <div className="flex flex-col gap-2">
+            {criteria.map((c) => (
+              <div key={c.key} className="p-3 rounded-xl border border-[#E5E0EB] bg-white flex items-center justify-between">
+                <span className="text-body-md text-[#3B0764] font-medium">{c.label}</span>
+                <span className="font-mono text-mono-sm font-bold text-[#5B1682]">
+                  {scores[c.key] ?? 0} / {c.max}
+                </span>
+              </div>
+            ))}
+          </div>
+          {remark.trim() && (
+            <div className="p-3.5 rounded-xl bg-[#F9F6FB] border border-[#E5E0EB]">
+              <p className="text-label-sm text-[#6B6370]">Remarks</p>
+              <p className="text-body-md text-[#3B0764] mt-1">{remark}</p>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={() => saveMarks(true)}
+        loading={saving}
+        title="Confirm Marks Submission"
+        message={`Submit ${total}/${maxTotal} marks for Stage ${stage} as ${evaluatorRole.replace('_', ' ')}?`}
+        confirmLabel="Submit Marks"
+      />
+    </div>
+  );
+}

@@ -1,0 +1,641 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { Plus, Edit3, UserPlus, Trash2, Check, ClipboardCheck } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/contexts/ToastContext';
+import { projectSchema } from '@/lib/validation';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { DataTable } from '@/components/ui/DataTable';
+import { Modal } from '@/components/ui/Modal';
+import { LoadingState } from '@/components/ui/EmptyState';
+import type { Project, Team, FacultyRecord, SupervisorAllocation, ReviewerAllocation, ReviewerAccount } from '@/types/database';
+import type { ColumnDef } from '@tanstack/react-table';
+
+export function CoordinatorProjectManagementPage() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Project | null>(null);
+
+  const [code, setCode] = useState('');
+  const [title, setTitle] = useState('');
+  const [domain, setDomain] = useState('');
+  const [sdgGoal, setSdgGoal] = useState('');
+  const [description, setDescription] = useState('');
+  const [abstract, setAbstract] = useState('');
+  const [isExclusive, setIsExclusive] = useState(true);
+  const [maxTeams, setMaxTeams] = useState(1);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const { data } = await supabase.from('projects').select('*').order('project_code');
+    setProjects((data || []) as Project[]);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const openNew = () => {
+    setEditing(null);
+    setCode('');
+    setTitle('');
+    setDomain('');
+    setSdgGoal('');
+    setDescription('');
+    setAbstract('');
+    setIsExclusive(true);
+    setMaxTeams(1);
+    setModalOpen(true);
+  };
+
+  const openEdit = (p: Project) => {
+    setEditing(p);
+    setCode(p.project_code);
+    setTitle(p.title);
+    setDomain(p.domain);
+    setSdgGoal(p.sdg_goal || '');
+    setDescription(p.description);
+    setAbstract(p.abstract || '');
+    setIsExclusive(p.is_exclusive);
+    setMaxTeams(p.max_teams);
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = projectSchema.safeParse({
+      project_code: code,
+      title,
+      domain,
+      sdg_goal: sdgGoal,
+      description,
+      abstract,
+      is_exclusive: isExclusive,
+      max_teams: isExclusive ? 1 : maxTeams,
+    });
+    if (!parsed.success) {
+      toast.error('Validation Error', parsed.error.errors[0].message);
+      return;
+    }
+
+    if (editing) {
+      const { error } = await supabase.from('projects').update(parsed.data).eq('id', editing.id);
+      if (error) toast.error('Update Failed', error.message);
+      else {
+        toast.success('Project Updated');
+        setModalOpen(false);
+        load();
+      }
+    } else {
+      const { error } = await supabase.from('projects').insert({ ...parsed.data, proposed_by: user?.id, status: 'open' });
+      if (error) toast.error('Creation Failed', error.message);
+      else {
+        toast.success('Project Created');
+        setModalOpen(false);
+        load();
+      }
+    }
+  };
+
+  if (loading) return <LoadingState />;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-light-on-surface">Project Management</h1>
+          <p className="text-body-md text-light-on-surface-variant">Create, edit, and manage project availability in the capstone bank.</p>
+        </div>
+        <button
+          type="button"
+          onClick={openNew}
+          className="px-4 py-2.5 rounded bg-light-primary text-light-on-primary text-label-lg hover:bg-[#521373] inline-flex items-center gap-2 self-start"
+        >
+          <Plus className="w-4 h-4" /> Create Project
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {projects.map((p) => (
+          <div key={p.id} className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-mono-sm text-light-primary bg-light-surface-container px-2 py-0.5 rounded">{p.project_code}</span>
+                <StatusBadge status={p.status} />
+              </div>
+              <h2 className="font-headline text-title-md text-light-on-surface mt-2">{p.title}</h2>
+              <p className="text-body-md text-light-on-surface-variant mt-1 line-clamp-2">{p.description}</p>
+            </div>
+            <div className="flex items-center justify-between pt-3 border-t border-light-outline-variant/60">
+              <span className="text-label-md text-light-on-surface-variant">{p.domain}</span>
+              <button
+                type="button"
+                onClick={() => openEdit(p)}
+                className="px-3 py-1.5 rounded-full border border-light-outline-variant text-label-md hover:bg-light-surface-container inline-flex items-center gap-1"
+              >
+                <Edit3 className="w-3.5 h-3.5" /> Edit
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? `Edit Project — ${editing.project_code}` : 'Create Project'} size="lg">
+        <form onSubmit={handleSave} className="flex flex-col gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm text-[#3B0764]">Project Code</label>
+              <input type="text" placeholder="e.g. PRJ-001" value={code} onChange={(e) => setCode(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant font-mono text-mono-sm" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm text-[#3B0764]">Domain</label>
+              <input type="text" placeholder="Domain" value={domain} onChange={(e) => setDomain(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+            </div>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-label-sm text-[#3B0764]">Project Title</label>
+            <input type="text" placeholder="Project Title" value={title} onChange={(e) => setTitle(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-label-sm text-[#3B0764]">SDG Goal</label>
+            <input type="text" placeholder="e.g. SDG 4 – Quality Education" value={sdgGoal} onChange={(e) => setSdgGoal(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-label-sm text-[#3B0764]">Description</label>
+            <textarea rows={2} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-label-sm text-[#3B0764]">Abstract</label>
+            <textarea rows={3} placeholder="Abstract" value={abstract} onChange={(e) => setAbstract(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 text-body-md cursor-pointer">
+              <input type="checkbox" checked={isExclusive} onChange={(e) => setIsExclusive(e.target.checked)} className="rounded text-light-primary" />
+              Exclusive (1 team only)
+            </label>
+            {!isExclusive && (
+              <input type="number" min={2} max={10} value={maxTeams} onChange={(e) => setMaxTeams(Number(e.target.value))} className="w-24 px-3 py-1.5 rounded border border-light-outline-variant text-body-md" />
+            )}
+          </div>
+          <button type="submit" className="py-2.5 rounded bg-light-primary text-light-on-primary text-label-lg">
+            {editing ? 'Save Changes' : 'Create Project'}
+          </button>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+interface TeamSupervisorRow extends Team {
+  supervisorName?: string;
+  supervisorFacultyId?: string;
+  reviewerUserIds: string[];
+}
+
+export function CoordinatorSupervisorAllocationPage() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [teams, setTeams] = useState<TeamSupervisorRow[]>([]);
+  const [supervisors, setSupervisors] = useState<FacultyRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTeam, setActiveTeam] = useState<TeamSupervisorRow | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [tRes, fRes, roleRes, aRes, rRes] = await Promise.all([
+      supabase.from('teams').select('*').order('team_code'),
+      supabase.from('faculty').select('*, profile:profiles(*)').order('employee_id'),
+      supabase.from('user_roles').select('user_id').eq('role', 'supervisor').eq('is_active', true),
+      supabase.from('supervisor_allocations').select('*, faculty:faculty(*, profile:profiles(*))'),
+      supabase.from('reviewer_allocations').select('team_id, reviewer_id'),
+    ]);
+
+    const supervisorUserIds = new Set(((roleRes.data || []) as Array<{ user_id: string }>).map((r) => r.user_id));
+    const eligibleSupervisors = ((fRes.data || []) as FacultyRecord[]).filter((f) => supervisorUserIds.has(f.user_id));
+    setSupervisors(eligibleSupervisors);
+
+    const allocMap: Record<string, SupervisorAllocation> = {};
+    ((aRes.data || []) as SupervisorAllocation[]).forEach((a) => {
+      allocMap[a.team_id] = a;
+    });
+
+    const revMap: Record<string, string[]> = {};
+    ((rRes.data || []) as Array<{ team_id: string; reviewer_id: string }>).forEach((r) => {
+      if (!revMap[r.team_id]) revMap[r.team_id] = [];
+      revMap[r.team_id].push(r.reviewer_id);
+    });
+
+    setTeams(
+      ((tRes.data || []) as Team[]).map((t) => ({
+        ...t,
+        supervisorName: allocMap[t.id]?.faculty?.profile?.full_name,
+        supervisorFacultyId: allocMap[t.id]?.faculty_id,
+        reviewerUserIds: revMap[t.id] || [],
+      }))
+    );
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const assignSupervisor = async (fac: FacultyRecord) => {
+    if (!activeTeam || !user) return;
+    if (activeTeam.reviewerUserIds.includes(fac.user_id)) {
+      toast.error('Different Faculty Required', `${fac.profile?.full_name || 'This faculty'} is already assigned as a Reviewer for ${activeTeam.team_code}.`);
+      return;
+    }
+    setSaving(true);
+    const { error } = await supabase
+      .from('supervisor_allocations')
+      .upsert({ team_id: activeTeam.id, faculty_id: fac.id, assigned_by: user.id }, { onConflict: 'team_id' });
+    setSaving(false);
+    if (error) toast.error('Allocation Failed', error.message);
+    else {
+      toast.success('Supervisor Allocated', `${fac.profile?.full_name} assigned to ${activeTeam.team_code}.`);
+      setActiveTeam(null);
+      load();
+    }
+  };
+
+  if (loading) return <LoadingState />;
+
+  const columns: ColumnDef<TeamSupervisorRow, unknown>[] = [
+    { accessorKey: 'team_code', header: 'Team ID', cell: ({ row }) => <span className="font-mono text-mono-sm text-light-primary">{row.original.team_code}</span> },
+    { accessorKey: 'team_name', header: 'Team Name' },
+    { accessorKey: 'supervisorName', header: 'Supervisor', cell: ({ row }) => row.original.supervisorName || <span className="text-warning">Unassigned</span> },
+    {
+      id: 'action',
+      header: 'Action',
+      cell: ({ row }) => (
+        <button
+          type="button"
+          onClick={() => setActiveTeam(row.original)}
+          className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary text-label-sm"
+        >
+          {row.original.supervisorName ? 'Change' : 'Assign'}
+        </button>
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="font-headline text-headline-md text-light-on-surface">Supervisor Allocation</h1>
+        <p className="text-body-md text-light-on-surface-variant">
+          Click a team card to assign a Supervisor. Only faculty with the Supervisor role ({supervisors.length}) are shown.
+        </p>
+      </div>
+
+      <DataTable
+        data={teams}
+        columns={columns}
+        searchPlaceholder="Search teams..."
+        mobileCardRender={(t) => (
+          <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col justify-between gap-3.5 h-full">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-mono-sm text-light-primary font-bold">{t.team_code}</span>
+                <StatusBadge status={t.supervisorName ? 'allocated' : 'pending'} label={t.supervisorName ? 'Assigned' : 'Unassigned'} />
+              </div>
+              <h2 className="font-headline text-title-md text-light-on-surface mt-1.5">{t.team_name}</h2>
+              <p className="text-body-md text-light-on-surface-variant">{t.department}</p>
+              <p className="text-label-md text-light-on-surface mt-3">
+                Supervisor: <span className="font-normal text-light-on-surface-variant">{t.supervisorName || 'None'}</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!t.is_finalized}
+              onClick={() => setActiveTeam(t)}
+              className="w-full py-2 px-3 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] disabled:opacity-45 inline-flex items-center justify-center gap-1.5"
+            >
+              <UserPlus className="w-4 h-4" />
+              {!t.is_finalized ? 'Awaiting Final Submit' : t.supervisorName ? 'Change Supervisor' : 'Assign Supervisor'}
+            </button>
+          </div>
+        )}
+      />
+
+      <Modal
+        open={Boolean(activeTeam)}
+        onClose={() => setActiveTeam(null)}
+        title={`Assign Supervisor — ${activeTeam?.team_code || ''}`}
+        subtitle="Showing faculty members with the Supervisor role granted in Faculty Management."
+        size="lg"
+      >
+        {supervisors.length === 0 ? (
+          <p className="text-body-md text-warning py-4">
+            No faculty currently have the Supervisor role. Open Faculty Management and click "+ Supervisor" on a faculty card first.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {supervisors.map((f) => {
+              const isCurrent = activeTeam?.supervisorFacultyId === f.id;
+              const isTeamReviewer = Boolean(activeTeam?.reviewerUserIds.includes(f.user_id));
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  disabled={saving || isTeamReviewer}
+                  onClick={() => assignSupervisor(f)}
+                  className={`p-4 rounded-xl border text-left transition-colors flex items-start justify-between gap-2 ${
+                    isCurrent
+                      ? 'border-light-primary bg-light-primary-container/50'
+                      : isTeamReviewer
+                        ? 'border-light-outline-variant bg-light-surface-container/60 opacity-55 cursor-not-allowed'
+                        : 'border-light-outline-variant bg-light-surface hover:border-light-primary hover:bg-light-surface-container-low'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className="font-mono text-label-sm text-light-primary">{f.employee_id}</span>
+                    <p className="text-label-lg text-light-on-surface truncate mt-0.5">{f.profile?.full_name}</p>
+                    <p className="text-body-md text-light-on-surface-variant truncate">{f.profile?.email}</p>
+                  </div>
+                  {isCurrent && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary text-label-sm inline-flex items-center gap-1 shrink-0">
+                      <Check className="w-3 h-3" /> Assigned
+                    </span>
+                  )}
+                  {isTeamReviewer && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-warning-container text-warning text-label-sm shrink-0">
+                      Team Reviewer
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+interface TeamReviewerRow extends Team {
+  assignedReviewers: ReviewerAllocation[];
+  supervisorUserId?: string;
+  supervisorName?: string;
+}
+
+export function CoordinatorReviewerAllocationPage() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [teams, setTeams] = useState<TeamReviewerRow[]>([]);
+  const [reviewers, setReviewers] = useState<ReviewerAccount[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTeam, setActiveTeam] = useState<TeamReviewerRow | null>(null);
+  const [slotType, setSlotType] = useState<'internal' | 'external'>('internal');
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [tRes, rRes, roleRes, aRes, sRes] = await Promise.all([
+      supabase.from('teams').select('*').order('team_code'),
+      supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)'),
+      supabase.from('user_roles').select('user_id').eq('role', 'reviewer').eq('is_active', true),
+      supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)'),
+      supabase.from('supervisor_allocations').select('team_id, faculty:faculty(user_id, profile:profiles(full_name))'),
+    ]);
+    void rRes;
+    const [revAccRes] = await Promise.all([
+      supabase.from('reviewer_accounts').select('*, profile:profiles(*)').order('reviewer_code'),
+    ]);
+
+    const reviewerUserIds = new Set(((roleRes.data || []) as Array<{ user_id: string }>).map((r) => r.user_id));
+    setReviewers(((revAccRes.data || []) as ReviewerAccount[]).filter((r) => reviewerUserIds.has(r.user_id)));
+
+    const supMap: Record<string, { user_id?: string; name?: string }> = {};
+    ((sRes.data || []) as Array<{ team_id: string; faculty?: { user_id?: string; profile?: { full_name?: string } } }>).forEach((s) => {
+      supMap[s.team_id] = { user_id: s.faculty?.user_id, name: s.faculty?.profile?.full_name };
+    });
+
+    const allocs = (aRes.data || []) as ReviewerAllocation[];
+    setTeams(
+      ((tRes.data || []) as Team[]).map((t) => ({
+        ...t,
+        assignedReviewers: allocs.filter((a) => a.team_id === t.id),
+        supervisorUserId: supMap[t.id]?.user_id,
+        supervisorName: supMap[t.id]?.name,
+      }))
+    );
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const assignReviewer = async (rev: ReviewerAccount) => {
+    if (!activeTeam || !user) return;
+    if (activeTeam.supervisorUserId && activeTeam.supervisorUserId === rev.user_id) {
+      toast.error('Different Faculty Required', `${rev.profile?.full_name || 'This faculty'} is already the Supervisor for ${activeTeam.team_code}.`);
+      return;
+    }
+    const otherSlot = slotType === 'internal' ? 'external' : 'internal';
+    if (activeTeam.assignedReviewers.some((a) => a.reviewer_id === rev.user_id && a.reviewer_type === otherSlot)) {
+      toast.error('Different Faculty Required', `${rev.profile?.full_name || 'This faculty'} is already assigned as the ${otherSlot} reviewer for ${activeTeam.team_code}.`);
+      return;
+    }
+    const existingSameSlot = activeTeam.assignedReviewers.find((a) => a.reviewer_type === slotType);
+    setSaving(true);
+    const { error } = await supabase.from('reviewer_allocations').upsert(
+      {
+        team_id: activeTeam.id,
+        reviewer_id: rev.user_id,
+        reviewer_type: slotType,
+        assigned_by: user.id,
+      },
+      { onConflict: 'team_id,reviewer_type' }
+    );
+    setSaving(false);
+    if (error) toast.error('Assignment Blocked', error.message);
+    else {
+      toast.success(
+        existingSameSlot ? 'Reviewer Changed' : 'Reviewer Assigned',
+        `${rev.profile?.full_name} set as ${slotType} reviewer for ${activeTeam.team_code}.`
+      );
+      setActiveTeam(null);
+      load();
+    }
+  };
+
+  const remove = async (id: string) => {
+    const { error } = await supabase.from('reviewer_allocations').delete().eq('id', id);
+    if (error) toast.error('Remove Failed', error.message);
+    else load();
+  };
+
+  if (loading) return <LoadingState />;
+
+  const columns: ColumnDef<TeamReviewerRow, unknown>[] = [
+    { accessorKey: 'team_code', header: 'Team ID', cell: ({ row }) => <span className="font-mono text-mono-sm text-light-primary">{row.original.team_code}</span> },
+    { accessorKey: 'team_name', header: 'Team Name' },
+    {
+      id: 'reviewers',
+      header: 'Assigned Reviewers',
+      cell: ({ row }) => (
+        <div className="flex flex-wrap gap-1.5">
+          {row.original.assignedReviewers.length === 0 ? (
+            <span className="text-warning">None</span>
+          ) : (
+            row.original.assignedReviewers.map((a) => (
+              <span key={a.id} className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-surface-container text-label-sm">
+                {a.reviewer_profile?.full_name} ({a.reviewer_type})
+                <button type="button" onClick={() => remove(a.id)} className="text-light-error ml-1" aria-label="Remove">
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </span>
+            ))
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'action',
+      header: 'Assign',
+      cell: ({ row }) => (
+        <button
+          type="button"
+          onClick={() => setActiveTeam(row.original)}
+          className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary text-label-sm"
+        >
+          Assign Reviewer
+        </button>
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="font-headline text-headline-md text-light-on-surface">Reviewer Allocation</h1>
+        <p className="text-body-md text-light-on-surface-variant">
+          Click a team card to assign Internal or External reviewers. Only users with the Reviewer role ({reviewers.length}) are shown.
+        </p>
+      </div>
+
+      <DataTable
+        data={teams}
+        columns={columns}
+        searchPlaceholder="Search teams..."
+        mobileCardRender={(t) => (
+          <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col justify-between gap-3.5 h-full">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-mono-sm text-light-primary font-bold">{t.team_code}</span>
+                <StatusBadge status={t.assignedReviewers.length > 0 ? 'allocated' : 'pending'} label={`${t.assignedReviewers.length} Reviewer(s)`} />
+              </div>
+              <h2 className="font-headline text-title-md text-light-on-surface mt-1.5">{t.team_name}</h2>
+              <p className="text-body-md text-light-on-surface-variant">{t.department}</p>
+
+              <div className="flex flex-wrap gap-1.5 mt-3">
+                {t.assignedReviewers.length === 0 ? (
+                  <span className="text-label-sm text-light-outline">No reviewers assigned yet.</span>
+                ) : (
+                  t.assignedReviewers.map((a) => (
+                    <span key={a.id} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F3EFF6] text-light-on-surface text-label-sm">
+                      {a.reviewer_profile?.full_name} &bull; {a.reviewer_type}
+                      <button type="button" onClick={() => remove(a.id)} className="text-light-error hover:opacity-75 ml-0.5" aria-label="Remove reviewer">
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={!t.is_finalized}
+              onClick={() => setActiveTeam(t)}
+              className="w-full py-2 px-3 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] disabled:opacity-45 inline-flex items-center justify-center gap-1.5"
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              {!t.is_finalized
+                ? 'Awaiting Final Submit'
+                : t.assignedReviewers.length > 0
+                  ? 'Assign / Change Reviewer'
+                  : 'Assign Reviewer'}
+            </button>
+          </div>
+        )}
+      />
+
+      <Modal
+        open={Boolean(activeTeam)}
+        onClose={() => setActiveTeam(null)}
+        title={`Assign Reviewer — ${activeTeam?.team_code || ''}`}
+        subtitle="Showing users with the Reviewer role. Select Internal or External slot, then click a reviewer card."
+        size="lg"
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center gap-2">
+            <span className="text-label-md text-light-on-surface-variant">Slot Type:</span>
+            {(['internal', 'external'] as const).map((type) => (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setSlotType(type)}
+                className={`px-3.5 py-1.5 rounded-full text-label-md capitalize border ${
+                  slotType === type
+                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                    : 'bg-light-surface border-light-outline-variant text-light-on-surface'
+                }`}
+              >
+                {type} Reviewer
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-80 overflow-y-auto">
+            {reviewers.map((r) => {
+              const isSupervisor = Boolean(activeTeam?.supervisorUserId && activeTeam.supervisorUserId === r.user_id);
+              const otherSlot = slotType === 'internal' ? 'external' : 'internal';
+              const isOtherSlot = Boolean(activeTeam?.assignedReviewers.some((a) => a.reviewer_id === r.user_id && a.reviewer_type === otherSlot));
+              const isSameSlot = Boolean(activeTeam?.assignedReviewers.some((a) => a.reviewer_id === r.user_id && a.reviewer_type === slotType));
+              const blocked = isSupervisor || isOtherSlot;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  disabled={saving || blocked}
+                  onClick={() => assignReviewer(r)}
+                  className={`p-4 rounded-xl border text-left transition-colors ${
+                    isSameSlot
+                      ? 'border-light-primary bg-light-primary-container/50'
+                      : blocked
+                        ? 'border-light-outline-variant bg-light-surface-container/60 opacity-55 cursor-not-allowed'
+                        : 'border-light-outline-variant bg-light-surface hover:border-light-primary hover:bg-light-surface-container-low'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-label-sm text-light-primary">{r.reviewer_code}</span>
+                    {isSupervisor ? (
+                      <span className="px-2 py-0.5 rounded-full bg-warning-container text-warning text-label-sm">Team Supervisor</span>
+                    ) : isOtherSlot ? (
+                      <span className="px-2 py-0.5 rounded-full bg-warning-container text-warning text-label-sm capitalize">Assigned {otherSlot}</span>
+                    ) : isSameSlot ? (
+                      <span className="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary text-label-sm">Assigned</span>
+                    ) : (
+                      <span className="text-label-sm uppercase text-light-on-surface-variant">{r.reviewer_type}</span>
+                    )}
+                  </div>
+                  <p className="text-label-lg text-light-on-surface truncate mt-1">{r.profile?.full_name}</p>
+                  <p className="text-body-md text-light-on-surface-variant truncate">{r.profile?.email}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
