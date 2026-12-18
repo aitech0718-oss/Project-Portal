@@ -329,7 +329,7 @@ export function ReviewerSelectionPage() {
 
   useEffect(() => {
     if (!user) return;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
     Promise.all([
       supabase.from('reviewer_allocations').select('team:teams(*)').eq('reviewer_id', user.id),
       supabase.from('review_marks').select('*').eq('evaluator_id', user.id),

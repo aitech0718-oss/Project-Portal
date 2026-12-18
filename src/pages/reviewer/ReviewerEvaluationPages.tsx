@@ -15,6 +15,7 @@ import type { Team, ProjectAllocation, ReviewSubmission, ReviewRemark, Evaluator
 function useReviewerTeamsAndRole() {
   const { reviewer, user } = useAuth();
   const [teams, setTeams] = useState<Team[]>([]);
+  const [teamRoleMap, setTeamRoleMap] = useState<Record<string, EvaluatorRole>>({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -24,12 +25,18 @@ function useReviewerTeamsAndRole() {
     }
     supabase
       .from('reviewer_allocations')
-      .select('team:teams(*)')
+      .select('reviewer_type, team:teams(*)')
       .eq('reviewer_id', user.id)
       .then(({ data }) => {
-        const list = ((data || []) as unknown as Array<{ team: Team | null }>)
-          .map((r) => r.team)
-          .filter((t): t is Team => Boolean(t && t.is_finalized));
+        const map: Record<string, EvaluatorRole> = {};
+        const list: Team[] = [];
+        ((data || []) as unknown as Array<{ reviewer_type: 'internal' | 'external'; team: Team | null }>).forEach((r) => {
+          if (r.team && r.team.is_finalized) {
+            list.push(r.team);
+            map[r.team.id] = r.reviewer_type === 'internal' ? 'internal_reviewer' : 'external_reviewer';
+          }
+        });
+        setTeamRoleMap(map);
         setTeams(Array.from(new Map(list.map((t) => [t.id, t])).values()));
         setLoading(false);
       });
@@ -38,7 +45,7 @@ function useReviewerTeamsAndRole() {
   const evaluatorRole: EvaluatorRole =
     reviewer?.reviewer_type === 'internal' ? 'internal_reviewer' : 'external_reviewer';
 
-  return { teams, evaluatorRole, loading };
+  return { teams, evaluatorRole, teamRoleMap, loading };
 }
 
 export function ReviewerTeamEvaluationPage() {
@@ -242,12 +249,13 @@ export function ReviewerSubmissionsPage() {
 }
 
 export function ReviewerMarksEntryPage() {
-  const { teams, evaluatorRole, loading } = useReviewerTeamsAndRole();
+  const { teams, evaluatorRole, teamRoleMap, loading } = useReviewerTeamsAndRole();
   if (loading) return <LoadingState />;
   return (
     <MarksEntryPanel
       teams={teams}
       evaluatorRole={evaluatorRole}
+      teamRoleMap={teamRoleMap}
       title="Marks Entry"
       subtitle="0th Review: Novelty, Abstract, SDG (Max 25). 1st, 2nd & 3rd Reviews: 5 Criteria × 10 marks (Max 50)."
     />

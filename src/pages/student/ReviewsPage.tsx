@@ -216,7 +216,9 @@ export function ReviewsPage() {
                     const schTrack = sch.review_type || 'supervisor';
                     const sub = submissions.find((s) => s.stage === stage && (s.review_type || 'supervisor') === schTrack);
                     const stageMarks = marks.filter((m) => m.stage === stage);
-                    const stageRemarks = remarks.filter((r) => r.stage === stage);
+                    const stageRemarks = remarks.filter(
+                      (r) => r.stage === stage && (schTrack === 'general' || r.author_role === schTrack)
+                    );
                     const stageLabel = stage === 0 ? '0th Review' : stage === 1 ? '1st Review' : stage === 2 ? '2nd Review' : '3rd Review';
                     const trackLabel =
                       sch.review_type === 'supervisor'

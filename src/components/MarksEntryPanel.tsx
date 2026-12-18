@@ -13,11 +13,12 @@ import type { EvaluatorRole, ReviewMarks, ReviewSchedule, ReviewSubmission, Team
 interface MarksEntryPanelProps {
   teams: Team[];
   evaluatorRole: EvaluatorRole;
+  teamRoleMap?: Record<string, EvaluatorRole>;
   title: string;
   subtitle: string;
 }
 
-export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: MarksEntryPanelProps) {
+export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subtitle }: MarksEntryPanelProps) {
   const { user } = useAuth();
   const toast = useToast();
 
@@ -54,11 +55,12 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
       });
   }, []);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const effectiveRole: EvaluatorRole = (selectedTeamId && teamRoleMap?.[selectedTeamId]) || evaluatorRole;
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
   const allowedTrack =
-    evaluatorRole === 'supervisor'
+    effectiveRole === 'supervisor'
       ? ['supervisor', 'general']
-      : evaluatorRole === 'internal_reviewer'
+      : effectiveRole === 'internal_reviewer'
         ? ['internal_reviewer', 'general']
         : ['external_reviewer', 'general'];
 
@@ -93,14 +95,14 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
         .select('*')
         .eq('team_id', selectedTeamId)
         .eq('stage', stage)
-        .eq('evaluator_role', evaluatorRole)
+        .eq('evaluator_role', effectiveRole)
         .maybeSingle(),
       supabase
         .from('review_remarks')
         .select('*')
         .eq('team_id', selectedTeamId)
         .eq('stage', stage)
-        .eq('author_role', evaluatorRole)
+        .eq('author_role', effectiveRole)
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle(),
@@ -129,7 +131,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
       setScores(init);
     }
     setRemark(remRow?.remark || '');
-  }, [selectedTeamId, stage, evaluatorRole, criteria]);
+  }, [selectedTeamId, stage, effectiveRole, criteria, allowedTrack]);
 
   useEffect(() => {
     setEditMode(false);
@@ -185,7 +187,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
           team_id: selectedTeamId,
           stage,
           evaluator_id: user.id,
-          evaluator_role: evaluatorRole,
+          evaluator_role: effectiveRole,
           criteria_scores: scores,
           total_marks: total,
           max_marks: maxTotal,
@@ -200,7 +202,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
           team_id: selectedTeamId,
           stage,
           author_id: user.id,
-          author_role: evaluatorRole,
+          author_role: effectiveRole,
           remark: remark.trim(),
         });
         if (rErr) throw rErr;
@@ -507,7 +509,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
         open={viewPopupOpen}
         onClose={() => setViewPopupOpen(false)}
         title={`Stage ${stage} Marks — ${teams.find((t) => t.id === selectedTeamId)?.team_code || ''}`}
-        subtitle={`Evaluated as ${evaluatorRole.replace('_', ' ')}`}
+        subtitle={`Evaluated as ${effectiveRole.replace('_', ' ')}`}
         size="md"
         footer={
           <div className="flex items-center gap-2">
@@ -574,7 +576,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
         onConfirm={() => saveMarks(true)}
         loading={saving}
         title="Confirm Marks Submission"
-        message={`Submit ${total}/${maxTotal} marks for Stage ${stage} as ${evaluatorRole.replace('_', ' ')}?`}
+        message={`Submit ${total}/${maxTotal} marks for Stage ${stage} as ${effectiveRole.replace('_', ' ')}?`}
         confirmLabel="Submit Marks"
       />
     </div>
