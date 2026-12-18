@@ -1,13 +1,14 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Save, Lock, CheckCircle2, Award, Eye, Edit3 } from 'lucide-react';
+import { Save, Lock, CheckCircle2, Award, Eye, Edit3, FileText } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { getSignedFileUrl } from '@/services/storageService';
 import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
-import { ConfirmDialog, Modal } from '@/components/ui/Modal';
+import { ConfirmDialog, Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import type { EvaluatorRole, ReviewMarks, ReviewSchedule, Team } from '@/types/database';
+import type { EvaluatorRole, ReviewMarks, ReviewSchedule, ReviewSubmission, Team } from '@/types/database';
 
 interface MarksEntryPanelProps {
   teams: Team[];
@@ -27,6 +28,10 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
   const [scores, setScores] = useState<Record<string, number>>({});
   const [remark, setRemark] = useState('');
   const [existingMark, setExistingMark] = useState<ReviewMarks | null>(null);
+  const [stageSubmission, setStageSubmission] = useState<ReviewSubmission | null>(null);
+  const [viewedDocIds, setViewedDocIds] = useState<Record<string, boolean>>({});
+  const [docPreviewOpen, setDocPreviewOpen] = useState(false);
+  const [docPreviewUrl, setDocPreviewUrl] = useState<string | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [viewPopupOpen, setViewPopupOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -82,7 +87,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
 
   const loadExisting = useCallback(async () => {
     if (!selectedTeamId) return;
-    const [{ data: markRow }, { data: remRow }] = await Promise.all([
+    const [{ data: markRow }, { data: remRow }, { data: subRows }] = await Promise.all([
       supabase
         .from('review_marks')
         .select('*')
@@ -99,7 +104,17 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle(),
+      supabase
+        .from('review_submissions')
+        .select('*')
+        .eq('team_id', selectedTeamId)
+        .eq('stage', stage),
     ]);
+
+    const matchingSub = ((subRows || []) as ReviewSubmission[]).find((s) =>
+      allowedTrack.includes(s.review_type || 'supervisor')
+    );
+    setStageSubmission(matchingSub || null);
 
     if (markRow) {
       const m = markRow as ReviewMarks;
@@ -124,6 +139,20 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
   const total = criteria.reduce((sum, c) => sum + (Number(scores[c.key]) || 0), 0);
   const pct = maxTotal > 0 ? Math.round((total / maxTotal) * 100) : 0;
   const isLocked = Boolean(existingMark?.is_finalized);
+  const docViewed = Boolean(stageSubmission && viewedDocIds[stageSubmission.id]);
+  const requiresDocView = Boolean(!existingMark?.is_submitted && (!stageSubmission || !docViewed));
+
+  const openSubmittedDoc = async () => {
+    if (!stageSubmission) return;
+    try {
+      const url = await getSignedFileUrl('review-submissions', stageSubmission.file_path);
+      setDocPreviewUrl(url);
+      setDocPreviewOpen(true);
+      setViewedDocIds((prev) => ({ ...prev, [stageSubmission.id]: true }));
+    } catch (e) {
+      toast.error('Preview Failed', e instanceof Error ? e.message : 'Unable to open document.');
+    }
+  };
 
   const handleScoreChange = (key: string, max: number, raw: string) => {
     const val = raw === '' ? 0 : Number(raw);
@@ -322,6 +351,37 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
               </div>
             )}
 
+            {/* Required Document Verification Gate */}
+            <div className="p-4 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-[#EFE2FA] text-[#681B91] flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-label-md text-[#3B0764] truncate">
+                    {stageSubmission ? stageSubmission.file_name : 'No review document uploaded for this track yet'}
+                  </p>
+                  <p className="text-label-sm text-[#6B6370]">
+                    {stageSubmission
+                      ? docViewed || existingMark?.is_submitted
+                        ? 'Document inspected — ready for mark entry'
+                        : 'Click View Document before entering or submitting marks'
+                      : 'Students must upload the document for this scheduled review before marks can be assigned'}
+                  </p>
+                </div>
+              </div>
+              {stageSubmission && (
+                <button
+                  type="button"
+                  onClick={openSubmittedDoc}
+                  className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <Eye className="w-4 h-4" />
+                  {docViewed ? 'Viewed (Re-open)' : 'View Document'}
+                </button>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {criteria.map((c) => {
                 const val = Number(scores[c.key] ?? 0);
@@ -413,22 +473,22 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
               <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || requiresDocView}
                   onClick={() => saveMarks(false)}
-                  className="px-4 py-2.5 rounded-full border border-light-outline-variant text-label-md text-light-on-surface hover:bg-light-surface-container inline-flex items-center gap-2"
+                  className="px-4 py-2.5 rounded-full border border-light-outline-variant text-label-md text-light-on-surface hover:bg-light-surface-container inline-flex items-center gap-2 disabled:opacity-45"
                 >
                   <Save className="w-4 h-4" />
                   Save Draft
                 </button>
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || requiresDocView}
                   onClick={() => {
                     const err = validateAll();
                     if (err) toast.error('Invalid Input', err);
                     else setConfirmOpen(true);
                   }}
-                  className="px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] inline-flex items-center gap-2"
+                  className="px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] inline-flex items-center gap-2 disabled:opacity-45"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   Submit Marks
@@ -499,6 +559,14 @@ export function MarksEntryPanel({ teams, evaluatorRole, title, subtitle }: Marks
           )}
         </div>
       </Modal>
+
+      <PdfPreviewModal
+        open={docPreviewOpen}
+        onClose={() => setDocPreviewOpen(false)}
+        title={stageSubmission ? `Stage ${stage} — ${stageSubmission.file_name}` : 'Review Document'}
+        url={docPreviewUrl}
+        mimeType={stageSubmission?.mime_type || 'application/pdf'}
+      />
 
       <ConfirmDialog
         open={confirmOpen}

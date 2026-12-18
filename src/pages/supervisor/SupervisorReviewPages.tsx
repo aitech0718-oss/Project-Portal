@@ -199,7 +199,11 @@ export function SupervisorSubmissionsPage() {
       .select('*, team:teams(*)')
       .in('team_id', teams.map((t) => t.id))
       .order('updated_at', { ascending: false });
-    setSubmissions((data || []) as ReviewSubmission[]);
+    setSubmissions(
+      ((data || []) as ReviewSubmission[]).filter(
+        (s) => !s.review_type || s.review_type === 'supervisor' || s.review_type === 'general'
+      )
+    );
   }, [teams]);
 
   useEffect(() => {

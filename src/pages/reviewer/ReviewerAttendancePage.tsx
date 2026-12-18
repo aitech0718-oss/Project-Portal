@@ -1,0 +1,435 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2 } from 'lucide-react';
+import { format } from 'date-fns';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/contexts/ToastContext';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { ConfirmDialog, Modal } from '@/components/ui/Modal';
+import { LoadingState } from '@/components/ui/EmptyState';
+import type { Team, TeamMemberWithStudent, AttendanceRecord, ReviewSchedule } from '@/types/database';
+
+export function ReviewerAttendancePage() {
+  const { user } = useAuth();
+  const toast = useToast();
+
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
+  const [allAttendance, setAllAttendance] = useState<AttendanceRecord[]>([]);
+  const [selectedTeamId, setSelectedTeamId] = useState('');
+  const [date, setDate] = useState('');
+  const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
+  const [statuses, setStatuses] = useState<Record<string, AttendanceRecord['status']>>({});
+  const [history, setHistory] = useState<AttendanceRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editMode, setEditMode] = useState(false);
+  const [viewPopupOpen, setViewPopupOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+
+  const loadBase = useCallback(async () => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+    const [allocRes, schRes] = await Promise.all([
+      supabase.from('reviewer_allocations').select('team:teams(*)').eq('reviewer_id', user.id),
+      supabase.from('review_schedules').select('*').order('scheduled_date', { ascending: false }),
+    ]);
+    const rawList = ((allocRes.data || []) as unknown as Array<{ team: Team | null }>)
+      .map((a) => a.team)
+      .filter((t): t is Team => Boolean(t && t.is_finalized));
+    const list = Array.from(new Map(rawList.map((t) => [t.id, t])).values());
+    setTeams(list);
+    if (list.length > 0 && !selectedTeamId) setSelectedTeamId(list[0].id);
+
+    const schList = ((schRes.data || []) as ReviewSchedule[]).filter(
+      (s) =>
+        Boolean(s.scheduled_date) &&
+        s.status !== 'cancelled' &&
+        (!s.review_type || s.review_type === 'internal_reviewer' || s.review_type === 'external_reviewer' || s.review_type === 'general') &&
+        (s.scheduled_date <= todayStr || s.status === 'ongoing')
+    );
+    setSchedules(schList);
+
+    if (list.length > 0) {
+      const { data: attData } = await supabase
+        .from('attendance')
+        .select('*')
+        .in('team_id', list.map((t) => t.id));
+      setAllAttendance((attData || []) as AttendanceRecord[]);
+    }
+    setLoading(false);
+  }, [user, selectedTeamId, todayStr]);
+
+  useEffect(() => {
+    loadBase();
+  }, [loadBase]);
+
+  const teamSchedules = schedules.filter((s) => !s.team_id || s.team_id === selectedTeamId);
+
+  useEffect(() => {
+    if (teamSchedules.length > 0) {
+      if (!date || !teamSchedules.some((s) => s.scheduled_date === date)) {
+        setDate(teamSchedules[0].scheduled_date);
+      }
+    } else {
+      setDate('');
+    }
+  }, [teamSchedules, date]);
+
+  const loadTeamData = useCallback(async () => {
+    if (!selectedTeamId) return;
+    const [mRes, hRes] = await Promise.all([
+      supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', selectedTeamId),
+      supabase
+        .from('attendance')
+        .select('*, student:students(*, profile:profiles(*))')
+        .eq('team_id', selectedTeamId)
+        .order('attendance_date', { ascending: false })
+        .limit(30),
+    ]);
+    const mems = (mRes.data || []) as TeamMemberWithStudent[];
+    setMembers(mems);
+    const hist = (hRes.data || []) as AttendanceRecord[];
+    setHistory(hist);
+
+    const next: Record<string, AttendanceRecord['status']> = {};
+    mems.forEach((m) => {
+      const existing = date ? hist.find((h) => h.student_id === m.student_id && h.attendance_date === date) : undefined;
+      next[m.student_id] = existing?.status || 'present';
+    });
+    setStatuses(next);
+  }, [selectedTeamId, date]);
+
+  useEffect(() => {
+    setEditMode(false);
+    loadTeamData();
+  }, [loadTeamData]);
+
+  const saveAttendance = async () => {
+    if (!user || !selectedTeamId || members.length === 0 || !date) return;
+    setSaving(true);
+    const rows = members.map((m) => ({
+      team_id: selectedTeamId,
+      student_id: m.student_id,
+      attendance_date: date,
+      status: statuses[m.student_id] || 'present',
+      marked_by: user.id,
+    }));
+    const { error } = await supabase.from('attendance').upsert(rows, {
+      onConflict: 'team_id,student_id,attendance_date',
+    });
+    setSaving(false);
+    setConfirmOpen(false);
+    if (error) toast.error('Failed to Save Attendance', error.message);
+    else {
+      toast.success('Attendance Saved', `Recorded reviewer attendance for ${date}.`);
+      setEditMode(false);
+      loadTeamData();
+      loadBase();
+    }
+  };
+
+  if (loading) return <LoadingState message="Loading reviewer attendance..." />;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="font-headline text-headline-md text-[#3B0764]">Reviewer Attendance</h1>
+        <p className="text-body-md text-[#6B6370]">
+          Mark attendance for allotted teams during scheduled reviewer dates and view team-wise summaries.
+        </p>
+      </div>
+
+      {teams.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {teams.map((t) => {
+            const tRecs = allAttendance.filter((a) => a.team_id === t.id);
+            const presentCount = tRecs.filter((a) => a.status === 'present' || a.status === 'late').length;
+            const pct = tRecs.length > 0 ? Math.round((presentCount / tRecs.length) * 100) : 0;
+            const active = t.id === selectedTeamId;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSelectedTeamId(t.id)}
+                className={`text-left bg-white border rounded-xl p-4 shadow-card transition-all ${
+                  active ? 'border-[#681B91] ring-2 ring-[#681B91]/15' : 'border-[#E5E0EB] hover:border-[#681B91]/50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
+                    {t.team_code}
+                  </span>
+                  <span className="text-label-sm font-bold text-[#15803D] bg-[#DCFCE7] px-2.5 py-0.5 rounded-full">
+                    {tRecs.length > 0 ? `${pct}% Present` : 'No Logs'}
+                  </span>
+                </div>
+                <p className="text-label-lg text-[#3B0764] mt-2 truncate">{t.team_name}</p>
+                <p className="text-body-md text-[#6B6370] mt-0.5">
+                  {presentCount} / {tRecs.length} review records present
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-label-lg text-[#3B0764]">Select Team</label>
+            <select
+              value={selectedTeamId}
+              onChange={(e) => setSelectedTeamId(e.target.value)}
+              className="px-3.5 py-2.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
+            >
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-label-lg text-[#3B0764]">Scheduled Review Date</label>
+            {teamSchedules.length > 0 ? (
+              <select
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="px-3.5 py-2.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
+              >
+                {teamSchedules.map((s) => (
+                  <option key={s.id} value={s.scheduled_date}>
+                    {format(new Date(s.scheduled_date), 'dd MMM yyyy')} — Stage {s.stage} ({s.title})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="px-3.5 py-2.5 rounded-lg border border-[#FDE047] bg-[#FEF9C3] text-[#854D0E] text-body-md flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>No active scheduled review date available yet.</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {(() => {
+          const dateRecords = date ? history.filter((h) => h.attendance_date === date) : [];
+          const isAttendanceSaved = Boolean(date && dateRecords.length > 0);
+          const presentCnt = dateRecords.filter((r) => r.status === 'present').length;
+          const absentCnt = dateRecords.filter((r) => r.status === 'absent').length;
+          const lateCnt = dateRecords.filter((r) => r.status === 'late').length;
+          const excusedCnt = dateRecords.filter((r) => r.status === 'excused').length;
+
+          const statusStyle = (st: AttendanceRecord['status'], active: boolean) => {
+            if (st === 'present') {
+              return active
+                ? 'bg-[#16A34A] text-white border-[#16A34A] shadow-xs'
+                : 'bg-white text-[#15803D] border-[#BBF7D0] hover:bg-[#F0FDF4]';
+            }
+            if (st === 'absent') {
+              return active
+                ? 'bg-[#DC2626] text-white border-[#DC2626] shadow-xs'
+                : 'bg-white text-[#B91C1C] border-[#FECACA] hover:bg-[#FEF2F2]';
+            }
+            if (st === 'late') {
+              return active
+                ? 'bg-[#D97706] text-white border-[#D97706] shadow-xs'
+                : 'bg-white text-[#B45309] border-[#FDE68A] hover:bg-[#FFFBEB]';
+            }
+            return active
+              ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs'
+              : 'bg-white text-[#1D4ED8] border-[#BFDBFE] hover:bg-[#EFF6FF]';
+          };
+
+          if (isAttendanceSaved && !editMode) {
+            return (
+              <div className="p-4 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] text-[#15803D] flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-label-sm font-bold">
+                        Attendance Saved
+                      </span>
+                      <span className="font-mono text-label-sm font-bold text-[#3B0764]">
+                        {format(new Date(date), 'dd MMM yyyy')}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5 text-label-sm">
+                      <span className="text-[#15803D] font-bold">Present: {presentCnt}</span>
+                      <span className="text-[#DC2626] font-bold">Absent: {absentCnt}</span>
+                      <span className="text-[#D97706] font-bold">Late: {lateCnt}</span>
+                      <span className="text-[#2563EB] font-bold">Excused: {excusedCnt}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setViewPopupOpen(true)}
+                    className="px-4 py-2 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-md font-bold hover:bg-light-primary hover:text-white transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <Eye className="w-4 h-4" />
+                    View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditMode(true)}
+                    className="px-4 py-2 rounded-full border border-light-primary text-light-primary text-label-md font-bold hover:bg-light-primary hover:text-white transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                    Edit
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <>
+              <div className="flex flex-col gap-2.5">
+                {members.map((m) => (
+                  <div key={m.id} className="p-3.5 rounded-xl border border-light-outline-variant bg-light-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-label-lg text-[#3B0764]">{m.student?.profile?.full_name}</p>
+                      <p className="font-mono text-mono-sm text-light-primary">{m.student?.register_number}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(['present', 'absent', 'late', 'excused'] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          disabled={!date}
+                          onClick={() => setStatuses((prev) => ({ ...prev, [m.student_id]: st }))}
+                          className={`px-3.5 py-1.5 rounded-full text-label-md font-semibold capitalize border transition-colors disabled:opacity-50 ${statusStyle(
+                            st,
+                            statuses[m.student_id] === st
+                          )}`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex justify-end gap-2">
+                {isAttendanceSaved && (
+                  <button
+                    type="button"
+                    onClick={() => setEditMode(false)}
+                    className="px-4 py-2.5 rounded-full border border-light-outline-variant text-label-md text-[#3B0764] hover:bg-light-surface-container"
+                  >
+                    Cancel
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={members.length === 0 || !date}
+                  onClick={() => setConfirmOpen(true)}
+                  className="px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary text-label-lg hover:bg-[#521373] inline-flex items-center gap-2 disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  Save Attendance
+                </button>
+              </div>
+            </>
+          );
+        })()}
+      </div>
+
+      <div className="bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card">
+        <h2 className="font-headline text-title-md text-light-on-surface flex items-center gap-2 mb-3">
+          <CalendarCheck className="w-5 h-5 text-light-primary" />
+          Recent Attendance History
+        </h2>
+        {history.length === 0 ? (
+          <p className="text-body-md text-light-on-surface-variant">No attendance records yet for this team.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
+                  <th className="py-2 pr-4">Date</th>
+                  <th className="py-2 pr-4">Student</th>
+                  <th className="py-2 pr-4">Register No</th>
+                  <th className="py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant/60">
+                {history.map((h) => (
+                  <tr key={h.id}>
+                    <td className="py-2.5 pr-4 text-body-md">{format(new Date(h.attendance_date), 'dd MMM yyyy')}</td>
+                    <td className="py-2.5 pr-4 text-body-md">{h.student?.profile?.full_name}</td>
+                    <td className="py-2.5 pr-4 font-mono text-mono-sm">{h.student?.register_number}</td>
+                    <td className="py-2.5"><StatusBadge status={h.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <Modal
+        open={viewPopupOpen}
+        onClose={() => setViewPopupOpen(false)}
+        title={`Attendance — ${teams.find((t) => t.id === selectedTeamId)?.team_code || ''}`}
+        subtitle={date ? `Scheduled Review Date: ${format(new Date(date), 'dd MMM yyyy')}` : undefined}
+        size="md"
+        footer={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setViewPopupOpen(false);
+                setEditMode(true);
+              }}
+              className="px-4 py-2 rounded-full border border-light-primary text-light-primary text-label-md font-bold hover:bg-light-primary hover:text-white inline-flex items-center gap-1.5"
+            >
+              <Edit3 className="w-4 h-4" />
+              Edit Attendance
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewPopupOpen(false)}
+              className="px-4 py-2 rounded-full bg-light-primary text-white text-label-md font-bold hover:bg-[#521373]"
+            >
+              Close
+            </button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-2.5">
+          {history
+            .filter((h) => h.attendance_date === date)
+            .map((h) => (
+              <div key={h.id} className="p-3 rounded-xl border border-[#E5E0EB] bg-white flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-label-lg text-[#3B0764]">{h.student?.profile?.full_name || 'Student'}</p>
+                  <p className="font-mono text-mono-sm text-[#5B1682]">{h.student?.register_number || '—'}</p>
+                </div>
+                <StatusBadge status={h.status} />
+              </div>
+            ))}
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={saveAttendance}
+        loading={saving}
+        title="Confirm Attendance"
+        message={`Save attendance records for ${members.length} student(s) on ${date}?`}
+        confirmLabel="Confirm & Save"
+      />
+    </div>
+  );
+}

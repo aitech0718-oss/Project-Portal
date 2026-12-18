@@ -13,6 +13,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   LayoutGrid,
+  RefreshCw,
+  Download,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuth, getRoleHomePath } from '@/contexts/AuthContext';
@@ -46,6 +48,17 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [swUpdateAvailable, setSwUpdateAvailable] = useState(false);
+  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<Event | null>(null);
+  const [showFirstInstall, setShowFirstInstall] = useState<boolean>(() => {
+    try {
+      const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || (window.navigator as { standalone?: boolean }).standalone === true;
+      return !isStandalone && localStorage.getItem('pap_install_prompt_seen') !== 'true';
+    } catch {
+      return false;
+    }
+  });
 
   // Desktop Sidebar Minimize state persisted in localStorage (scroll-locked via sticky h-screen + overscroll-contain)
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -87,6 +100,81 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
     loadNotifications();
   }, [loadNotifications]);
 
+  // PWA Service Worker update detection & first-login install prompt
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+
+    let refreshing = false;
+    const onControllerChange = () => {
+      if (!refreshing) {
+        refreshing = true;
+        setSwUpdateAvailable(true);
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+      navigator.serviceWorker.getRegistration().then((reg) => {
+        if (!reg) return;
+        reg.update().catch(() => {});
+        if (reg.waiting) {
+          setWaitingWorker(reg.waiting);
+          setSwUpdateAvailable(true);
+        }
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+              setWaitingWorker(nw);
+              setSwUpdateAvailable(true);
+            }
+          });
+        });
+      });
+    }
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      }
+    };
+  }, []);
+
+  const handleApplySwUpdate = () => {
+    if (waitingWorker) {
+      waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    }
+    window.location.reload();
+  };
+
+  const dismissInstallBanner = () => {
+    setShowFirstInstall(false);
+    try {
+      localStorage.setItem('pap_install_prompt_seen', 'true');
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleInstallApp = async () => {
+    const evt = installPrompt as { prompt?: () => Promise<void>; userChoice?: Promise<{ outcome: string }> } | null;
+    if (evt?.prompt) {
+      await evt.prompt();
+      await evt.userChoice?.catch(() => {});
+      setInstallPrompt(null);
+      dismissInstallBanner();
+    } else {
+      dismissInstallBanner();
+      navigate(`/${role}/profile`);
+    }
+  };
+
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   const markAllRead = async () => {
@@ -109,8 +197,40 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
     ? navItems.filter((item) => item.label.toLowerCase().includes(searchQuery.toLowerCase()))
     : navItems;
 
-  // Mobile bottom navigation uses the first 3 primary role routes + "More" drawer trigger
-  const mobileBottomItems = navItems.slice(0, 3);
+  // Role-specific mobile bottom navigation
+  const mobileNavByRole: Record<PortalRole, { items: Array<{ label: string; to: string; icon: LucideIcon; matchPaths?: string[] }>; showMore: boolean }> = {
+    student: {
+      items: [
+        navItems.find((i) => i.to === '/student/dashboard') || navItems[0],
+        navItems.find((i) => i.to === '/student/my-project') || navItems[2],
+        navItems.find((i) => i.to === '/student/reviews') || navItems[3],
+      ].filter(Boolean),
+      showMore: true,
+    },
+    supervisor: {
+      items: [
+        navItems.find((i) => i.to === '/supervisor/dashboard') || navItems[0],
+        { ...(navItems.find((i) => i.to === '/supervisor/my-teams') || navItems[1]), label: 'Teams' },
+        navItems.find((i) => i.to === '/supervisor/attendance') || navItems[2],
+        { ...(navItems.find((i) => i.to === '/supervisor/marks') || navItems[5]), label: 'Marks' },
+      ].filter(Boolean),
+      showMore: false,
+    },
+    reviewer: {
+      items: [
+        navItems.find((i) => i.to === '/reviewer/dashboard') || navItems[0],
+        { ...(navItems.find((i) => i.to === '/reviewer/allotted-teams') || navItems[1]), label: 'Teams' },
+        navItems.find((i) => i.to === '/reviewer/attendance') || navItems[2],
+        { ...(navItems.find((i) => i.to === '/reviewer/evaluation') || navItems[4]), label: 'Marks' },
+      ].filter(Boolean),
+      showMore: false,
+    },
+    coordinator: {
+      items: navItems.slice(0, 3),
+      showMore: true,
+    },
+  };
+  const mobileConfig = mobileNavByRole[role];
 
   const SidebarContent = ({
     onNavigate,
@@ -441,6 +561,51 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
           </div>
         </header>
 
+        {swUpdateAvailable && (
+          <div className="bg-[#681B91] text-white px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 shadow-sm">
+            <div className="flex items-center gap-2 text-label-md">
+              <RefreshCw className="w-4 h-4 shrink-0" />
+              <span>A new update for Project Portal is ready.</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleApplySwUpdate}
+              className="px-3.5 py-1 rounded-full bg-white text-[#681B91] text-label-sm font-bold hover:bg-[#F3E8FF] shrink-0"
+            >
+              Update &amp; Refresh
+            </button>
+          </div>
+        )}
+
+        {showFirstInstall && (
+          <div className="bg-white border-b border-[#E5E0EB] px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img src="/app-icon.png" alt="Project Portal" className="w-7 h-7 rounded-lg object-contain shrink-0" />
+              <div className="min-w-0">
+                <p className="text-label-md text-[#3B0764] font-bold truncate">Install Project Portal App</p>
+                <p className="text-label-sm text-[#6B6370] truncate">Add to your home screen for quick one-tap access.</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={dismissInstallBanner}
+                className="px-3 py-1 rounded-full border border-[#D9D2E3] text-[#6B6370] text-label-sm hover:bg-[#F3EFF6]"
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                className="px-3.5 py-1 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Install
+              </button>
+            </div>
+          </div>
+        )}
+
         {!isSupabaseConfigured && (
           <div className="bg-light-surface-container border-b border-light-outline-variant px-4 sm:px-6 py-2 flex items-center gap-2 text-light-on-surface-variant text-label-sm sm:text-label-md">
             <AlertCircle className="w-4 h-4 text-light-primary shrink-0" />
@@ -456,20 +621,23 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
         </main>
       </div>
 
-      {/* Sticky Bottom Mobile Navigation (from stitch_project_allotment_authentication_portal--.zip) */}
+      {/* Sticky Bottom Mobile Navigation */}
       <nav
         aria-label="Mobile bottom navigation"
         className="fixed bottom-0 inset-x-0 z-30 lg:hidden bg-light-surface border-t border-light-outline-variant px-2 py-1.5 grid grid-cols-4 gap-1"
       >
-        {mobileBottomItems.map((item) => {
+        {mobileConfig.items.map((item) => {
           const Icon = item.icon;
+          const active =
+            location.pathname === item.to ||
+            Boolean(item.matchPaths?.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`)));
           return (
             <NavLink
               key={item.to}
               to={item.to}
-              className={({ isActive }) =>
+              className={() =>
                 `flex flex-col items-center justify-center py-1 rounded text-label-sm ${
-                  isActive ? 'text-light-primary' : 'text-light-on-surface-variant'
+                  active ? 'text-light-primary font-bold' : 'text-light-on-surface-variant'
                 }`
               }
             >
@@ -478,14 +646,16 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
             </NavLink>
           );
         })}
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(true)}
-          className="flex flex-col items-center justify-center py-1 rounded text-label-sm text-light-on-surface-variant"
-        >
-          <LayoutGrid className="w-5 h-5" />
-          <span className="mt-0.5">More</span>
-        </button>
+        {mobileConfig.showMore && (
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="flex flex-col items-center justify-center py-1 rounded text-label-sm text-light-on-surface-variant"
+          >
+            <LayoutGrid className="w-5 h-5" />
+            <span className="mt-0.5">More</span>
+          </button>
+        )}
       </nav>
 
       {/* Global Quick Search Modal */}

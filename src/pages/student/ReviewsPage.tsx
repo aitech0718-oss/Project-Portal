@@ -25,6 +25,7 @@ export function ReviewsPage() {
   const [settings, setSettings] = useState<AcademicSettings | null>(null);
 
   const [activeStage, setActiveStage] = useState<0 | 1 | 2 | 3 | null>(null);
+  const [activeTrack, setActiveTrack] = useState<'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general'>('supervisor');
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -95,16 +96,17 @@ export function ReviewsPage() {
       return;
     }
 
-    const existing = submissions.find((s) => s.stage === activeStage);
+    const existing = submissions.find((s) => s.stage === activeStage && (s.review_type || 'supervisor') === activeTrack);
     setUploading(true);
     try {
-      const uploaded = await uploadBucketFile('review-submissions', teamId, file);
+      const uploaded = await uploadBucketFile('review-submissions', `${teamId}/${activeTrack}`, file);
       const nextVersion = existing ? existing.version + 1 : 1;
 
       const { error } = await supabase.from('review_submissions').upsert(
         {
           team_id: teamId,
           stage: activeStage,
+          review_type: activeTrack,
           file_name: uploaded.fileName,
           file_path: uploaded.path,
           file_size_bytes: uploaded.size,
@@ -113,7 +115,7 @@ export function ReviewsPage() {
           status: 'submitted',
           uploaded_by: user.id,
         },
-        { onConflict: 'team_id,stage' }
+        { onConflict: 'team_id,stage,review_type' }
       );
       if (error) throw error;
 
@@ -141,8 +143,15 @@ export function ReviewsPage() {
 
   if (loading) return <LoadingState message="Loading review stages..." />;
 
-  const activeSch = activeStage !== null ? schedules.find((s) => s.stage === activeStage) : null;
-  const activeSub = activeStage !== null ? submissions.find((s) => s.stage === activeStage) : null;
+  const activeSch =
+    activeStage !== null
+      ? schedules.find((s) => s.stage === activeStage && (s.review_type || 'supervisor') === activeTrack) ||
+        schedules.find((s) => s.stage === activeStage)
+      : null;
+  const activeSub =
+    activeStage !== null
+      ? submissions.find((s) => s.stage === activeStage && (s.review_type || 'supervisor') === activeTrack)
+      : null;
   const activeMarks = activeStage !== null ? marks.filter((m) => m.stage === activeStage) : [];
   const activeRemarks = activeStage !== null ? remarks.filter((r) => r.stage === activeStage) : [];
   const isVerificationCompleted =
@@ -197,7 +206,8 @@ export function ReviewsPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {group.items.map((sch) => {
                     const stage = sch.stage;
-                    const sub = submissions.find((s) => s.stage === stage);
+                    const schTrack = sch.review_type || 'supervisor';
+                    const sub = submissions.find((s) => s.stage === stage && (s.review_type || 'supervisor') === schTrack);
                     const stageMarks = marks.filter((m) => m.stage === stage);
                     const stageRemarks = remarks.filter((r) => r.stage === stage);
                     const stageLabel = stage === 0 ? '0th Review' : stage === 1 ? '1st Review' : stage === 2 ? '2nd Review' : '3rd Review';
@@ -216,6 +226,7 @@ export function ReviewsPage() {
                         type="button"
                         onClick={() => {
                           setActiveStage(stage);
+                          setActiveTrack(schTrack);
                           setFile(null);
                           setFileError(null);
                         }}

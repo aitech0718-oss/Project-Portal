@@ -66,8 +66,10 @@ import {
 import {
   ReviewerTeamEvaluationPage,
   ReviewerSubmissionsPage,
+  ReviewerMarksEntryPage,
   ReviewerRemarksPage,
 } from '@/pages/reviewer/ReviewerEvaluationPages';
+import { ReviewerAttendancePage } from '@/pages/reviewer/ReviewerAttendancePage';
 import {
   ReviewerSdgPublicationsPage,
   ReviewerEvaluationHistoryPage,
@@ -114,8 +116,8 @@ import {
 const StudentProjectsHub = () => (
   <TabbedHub
     tabs={[
-      { id: 'available', label: 'Available Projects', path: '/student/available-projects', render: () => <AvailableProjectsPage /> },
       { id: 'my-project', label: 'My Project', path: '/student/my-project', render: () => <MyProjectPage /> },
+      { id: 'available', label: 'Available Projects', path: '/student/available-projects', render: () => <AvailableProjectsPage /> },
     ]}
   />
 );
@@ -208,7 +210,7 @@ const ReviewerScheduleHub = () => (
 const ReviewerEvalHub = () => (
   <TabbedHub
     tabs={[
-      { id: 'eval', label: 'Team Evaluation', path: '/reviewer/evaluation', render: () => <ReviewerTeamEvaluationPage /> },
+      { id: 'eval', label: 'Mark Entry', path: '/reviewer/evaluation', render: () => <ReviewerMarksEntryPage /> },
       { id: 'subs', label: 'Student Submissions', path: '/reviewer/submissions', render: () => <ReviewerSubmissionsPage /> },
       { id: 'remarks', label: 'Reviewer Remarks', path: '/reviewer/remarks', render: () => <ReviewerRemarksPage /> },
     ]}
@@ -377,6 +379,7 @@ export default function App() {
               <Route path="dashboard" element={<ReviewerDashboard />} />
               <Route path="allotted-teams" element={<ReviewerTeamsHub />} />
               <Route path="section-teams" element={<ReviewerTeamsHub />} />
+              <Route path="attendance" element={<ReviewerAttendancePage />} />
               <Route path="schedule" element={<ReviewerScheduleHub />} />
               <Route path="selection" element={<ReviewerScheduleHub />} />
               <Route path="evaluation" element={<ReviewerEvalHub />} />

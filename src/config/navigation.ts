@@ -26,9 +26,9 @@ export const STUDENT_NAV: NavItem[] = [
   { label: 'Team Formation', to: '/student/team-details', icon: Users },
   {
     label: 'Projects',
-    to: '/student/available-projects',
+    to: '/student/my-project',
     icon: FolderKanban,
-    matchPaths: ['/student/available-projects', '/student/my-project'],
+    matchPaths: ['/student/my-project', '/student/available-projects'],
   },
   {
     label: 'Reviews & PDFs',
@@ -95,6 +95,7 @@ export const REVIEWER_NAV: NavItem[] = [
     icon: Users,
     matchPaths: ['/reviewer/allotted-teams', '/reviewer/section-teams'],
   },
+  { label: 'Attendance', to: '/reviewer/attendance', icon: CalendarCheck },
   {
     label: 'Review Schedule',
     to: '/reviewer/schedule',
@@ -102,7 +103,7 @@ export const REVIEWER_NAV: NavItem[] = [
     matchPaths: ['/reviewer/schedule', '/reviewer/selection'],
   },
   {
-    label: 'Team Evaluation',
+    label: 'Mark Entry',
     to: '/reviewer/evaluation',
     icon: Award,
     matchPaths: ['/reviewer/evaluation', '/reviewer/submissions', '/reviewer/remarks'],

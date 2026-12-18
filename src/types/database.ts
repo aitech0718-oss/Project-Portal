@@ -217,6 +217,7 @@ export interface ReviewSubmission {
   uploaded_by: string;
   uploaded_at: string;
   updated_at: string;
+  review_type?: 'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general';
   team?: Team;
 }
 
