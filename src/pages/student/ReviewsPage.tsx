@@ -79,6 +79,10 @@ export function ReviewsPage() {
   }, [load]);
 
   const submissionOpen = Boolean(settings?.portal_open && settings?.submission_open);
+  const externalEnabled = Boolean(settings?.external_review_enabled);
+  const activeEvaluatorRoles: Array<'supervisor' | 'internal_reviewer' | 'external_reviewer'> = externalEnabled
+    ? ['supervisor', 'internal_reviewer', 'external_reviewer']
+    : ['supervisor', 'internal_reviewer'];
 
   const handleFileChange = (f: File | null) => {
     setFileError(null);
@@ -176,7 +180,7 @@ export function ReviewsPage() {
   const activeSch = activeScheduleId ? schedules.find((s) => s.id === activeScheduleId) || null : null;
   const activeStage = activeSch ? activeSch.stage : null;
   const activeSub = activeStage !== null ? submissions.find((s) => s.stage === activeStage) || null : null;
-  const activeMarks = activeStage !== null ? marks.filter((m) => m.stage === activeStage) : [];
+  const activeMarks = activeStage !== null ? marks.filter((m) => m.stage === activeStage && m.is_submitted) : [];
   const activeRemarks = activeStage !== null ? remarks.filter((r) => r.stage === activeStage) : [];
   const isVerificationCompleted = activeMarks.length > 0;
   const canReplace = !isVerificationCompleted && (!activeSub || ['submitted', 'revision_requested'].includes(activeSub.status));
@@ -204,7 +208,7 @@ export function ReviewsPage() {
           {schedules.map((sch) => {
             const stage = sch.stage;
             const sub = submissions.find((s) => s.stage === stage);
-            const stageMarks = marks.filter((m) => m.stage === stage);
+            const stageMarks = marks.filter((m) => m.stage === stage && m.is_submitted);
             const stageRemarks = remarks.filter((r) => r.stage === stage);
             const stageLabel = stage === 0 ? '0th Review' : stage === 1 ? '1st Review' : stage === 2 ? '2nd Review' : '3rd Review';
 
@@ -248,8 +252,8 @@ export function ReviewsPage() {
                   <StatusBadge status={sub ? sub.status : 'pending'} label={sub ? sub.status : 'Missing'} />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full">
-                  {(['supervisor', 'internal_reviewer', 'external_reviewer'] as const).map((role) => {
+                <div className={`grid grid-cols-1 ${externalEnabled ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2 w-full`}>
+                  {activeEvaluatorRoles.map((role) => {
                     const m = stageMarks.find((x) => x.evaluator_role === role);
                     const label = role === 'supervisor' ? 'Supervisor' : role === 'internal_reviewer' ? 'Internal' : 'External';
                     const ts = m?.updated_at;
@@ -310,8 +314,8 @@ export function ReviewsPage() {
             )}
 
             {/* Verification & Published Marks */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {(['supervisor', 'internal_reviewer', 'external_reviewer'] as const).map((role) => {
+            <div className={`grid grid-cols-1 ${externalEnabled ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2.5`}>
+              {activeEvaluatorRoles.map((role) => {
                 const m = activeMarks.find((x) => x.evaluator_role === role);
                 const label =
                   role === 'supervisor'

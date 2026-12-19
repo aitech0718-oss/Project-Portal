@@ -41,6 +41,7 @@ export function CoordinatorPortalSettingsPage() {
         min_team_size: 2,
         max_team_size: 3,
         allow_exclusive_projects: true,
+        external_review_enabled: false,
         review_0_max: 25,
         review_1_max: 50,
         review_2_max: 50,
@@ -69,6 +70,8 @@ export function CoordinatorPortalSettingsPage() {
       team_formation_deadline: settings.team_formation_deadline || null,
       min_team_size: settings.min_team_size || 2,
       max_team_size: settings.max_team_size || 3,
+      allow_exclusive_projects: settings.allow_exclusive_projects,
+      external_review_enabled: Boolean(settings.external_review_enabled),
       academic_year_id: settings.academic_year_id || null,
       updated_by: user.id,
       updated_at: new Date().toISOString(),
@@ -261,6 +264,32 @@ export function CoordinatorPortalSettingsPage() {
             />
           </div>
         )}
+      </div>
+
+      {/* 5. External Reviewer Control */}
+      <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Evaluation Panel</span>
+            <StatusBadge
+              status={settings.external_review_enabled ? 'open' : 'closed'}
+              label={settings.external_review_enabled ? 'ENABLED' : 'DISABLED'}
+            />
+          </div>
+          <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">External Reviewer Evaluation</h2>
+          <p className="text-body-md text-[#6B6370]">
+            Supervisor and Internal Reviewer are always required. Enable this only when an External Reviewer is also needed.
+          </p>
+        </div>
+        <label className="inline-flex items-center gap-2.5 cursor-pointer self-start sm:self-center">
+          <span className="text-label-md text-light-on-surface">{settings.external_review_enabled ? 'Enabled' : 'Disabled'}</span>
+          <input
+            type="checkbox"
+            checked={Boolean(settings.external_review_enabled)}
+            onChange={(e) => setSettings({ ...settings, external_review_enabled: e.target.checked })}
+            className="w-5 h-5 text-light-primary rounded"
+          />
+        </label>
       </div>
 
       <div className="flex justify-end">

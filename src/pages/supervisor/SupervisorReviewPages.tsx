@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Calendar, Eye, Download, ShieldAlert } from 'lucide-react';
+import { Calendar, Eye, Download, ShieldAlert, Plus, CheckCircle2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -9,7 +9,7 @@ import { MarksEntryPanel } from '@/components/MarksEntryPanel';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PdfPreviewModal } from '@/components/ui/Modal';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
-import type { Team, ReviewSchedule, ReviewSubmission, ReviewMarks } from '@/types/database';
+import type { Team, ReviewSchedule, ReviewSubmission, ReviewMarks, Meeting } from '@/types/database';
 
 function useSupervisedTeams() {
   const { faculty } = useAuth();
@@ -35,9 +35,20 @@ function useSupervisedTeams() {
 }
 
 export function SupervisorReviewManagementPage() {
+  const { user } = useAuth();
+  const toast = useToast();
   const { teams, loading: teamsLoading } = useSupervisedTeams();
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
+  const [sessions, setSessions] = useState<Meeting[]>([]);
+
+  const [sessionTeamId, setSessionTeamId] = useState('');
+  const [sessionTitle, setSessionTitle] = useState('');
+  const [sessionDate, setSessionDate] = useState('');
+  const [sessionTime, setSessionTime] = useState('10:00');
+  const [sessionLocation, setSessionLocation] = useState('');
+  const [sessionAgenda, setSessionAgenda] = useState('');
+  const [savingSession, setSavingSession] = useState(false);
 
   const loadData = useCallback(() => {
     supabase.from('review_schedules').select('*').order('stage').then(({ data }) => {
@@ -45,55 +56,204 @@ export function SupervisorReviewManagementPage() {
       setSchedules(rows);
     });
     if (teams.length) {
+      if (!sessionTeamId) setSessionTeamId(teams[0].id);
+      const ids = teams.map((t) => t.id);
       supabase
         .from('review_marks')
         .select('*')
-        .in('team_id', teams.map((t) => t.id))
+        .in('team_id', ids)
         .eq('evaluator_role', 'supervisor')
         .then(({ data }) => setMarks((data || []) as ReviewMarks[]));
+      supabase
+        .from('meetings')
+        .select('*')
+        .in('team_id', ids)
+        .order('meeting_date', { ascending: false })
+        .then(({ data }) => setSessions((data || []) as Meeting[]));
     }
-  }, [teams]);
+  }, [teams, sessionTeamId]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleScheduleSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !sessionTeamId || !sessionDate) return;
+    const team = teams.find((t) => t.id === sessionTeamId);
+    setSavingSession(true);
+    const isoDate = new Date(`${sessionDate}T${sessionTime || '10:00'}:00`).toISOString();
+    const { error } = await supabase.from('meetings').insert({
+      team_id: sessionTeamId,
+      title: sessionTitle.trim() || `Project Monitoring Session — ${team?.team_code || ''}`,
+      agenda: sessionAgenda.trim() || 'Progress review and technical guidance (no marks)',
+      meeting_date: isoDate,
+      location_or_link: sessionLocation.trim() || 'Department Cabin / Online',
+      status: 'scheduled',
+      created_by: user.id,
+    });
+    if (!error && team) {
+      await supabase.from('notifications').insert({
+        title: 'Project Monitoring Session Scheduled',
+        message: `Supervisor scheduled a progress check for ${team.team_code} on ${sessionDate} at ${sessionLocation.trim() || 'Department Cabin'}.`,
+        category: 'instruction',
+        target_role: 'student',
+        target_team_id: team.id,
+        created_by: user.id,
+      });
+    }
+    setSavingSession(false);
+    if (error) toast.error('Schedule Failed', error.message);
+    else {
+      toast.success('Monitoring Session Scheduled', 'Students have been notified.');
+      setSessionTitle('');
+      setSessionAgenda('');
+      setSessionLocation('');
+      setSessionDate('');
+      loadData();
+    }
+  };
+
+  const markSessionCompleted = async (id: string) => {
+    const { error } = await supabase.from('meetings').update({ status: 'completed' }).eq('id', id);
+    if (error) toast.error('Update Failed', error.message);
+    else loadData();
+  };
 
   if (teamsLoading) return <LoadingState />;
 
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="font-headline text-headline-md text-[#3B0764]">Review Schedule &amp; Progress</h1>
-        <p className="text-body-md text-[#6B6370]">View official review schedules published by the Coordinator and track your teams&apos; evaluation progress.</p>
+        <h1 className="font-headline text-headline-md text-[#3B0764]">Monitoring Sessions &amp; Review Schedule</h1>
+        <p className="text-body-md text-[#6B6370]">
+          Schedule informal project monitoring sessions (progress check only, no marks) and view official Coordinator review dates.
+        </p>
       </div>
 
-      {schedules.length === 0 ? (
-        <EmptyState title="No Reviews Scheduled Yet" description="Review schedules published by the Coordinator will appear here." />
-      ) : (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {schedules.map((s) => {
-          const completed = marks.filter((m) => m.stage === s.stage && m.is_submitted).length;
-          return (
-            <div key={s.id} className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
-                  Stage {s.stage}
-                </span>
-                <StatusBadge status={s.status} />
-              </div>
-              <h2 className="font-headline text-title-md text-[#3B0764] mt-1">{s.title}</h2>
-              <p className="text-body-md text-[#A16207] font-bold flex items-center gap-1.5">
-                <Calendar className="w-4 h-4 text-light-primary" />
-                {format(new Date(s.scheduled_date), 'dd MMM yyyy')} &bull; <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
-              </p>
-              <p className="text-label-md text-[#3B0764] mt-2">
-                Evaluated: {completed} / {teams.length} teams
-              </p>
+      {/* Supervisor Project Monitoring Session Form */}
+      <form onSubmit={handleScheduleSession} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="font-headline text-title-md text-[#3B0764]">Schedule Project Monitoring Session</h2>
+            <p className="text-body-md text-[#6B6370]">Guide your assigned teams and monitor project progress without assigning marks.</p>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Progress Only</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="flex flex-col gap-1">
+            <label className="text-label-sm text-[#3B0764]">Team</label>
+            <select value={sessionTeamId} onChange={(e) => setSessionTeamId(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md">
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-label-sm text-[#3B0764]">Session Title</label>
+            <input type="text" value={sessionTitle} onChange={(e) => setSessionTitle(e.target.value)} placeholder="e.g. Week 4 Progress Check" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-label-sm text-[#A16207]">Date &amp; Time *</label>
+            <div className="flex gap-2">
+              <input type="date" required value={sessionDate} onChange={(e) => setSessionDate(e.target.value)} className="w-3/5 px-2.5 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+              <input type="time" value={sessionTime} onChange={(e) => setSessionTime(e.target.value)} className="w-2/5 px-2 py-2 rounded-lg border border-light-outline-variant text-body-md" />
             </div>
-          );
-        })}
-      </div>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-label-sm text-[#3B0764]">Venue / Meet Link</label>
+            <input type="text" value={sessionLocation} onChange={(e) => setSessionLocation(e.target.value)} placeholder="Lab / Google Meet" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+          </div>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+          <input
+            type="text"
+            value={sessionAgenda}
+            onChange={(e) => setSessionAgenda(e.target.value)}
+            placeholder="Progress agenda / topics to check..."
+            className="flex-1 px-3 py-2 rounded-lg border border-light-outline-variant text-body-md"
+          />
+          <button
+            type="submit"
+            disabled={savingSession || teams.length === 0}
+            className="px-5 py-2.5 rounded-full bg-light-primary text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50 inline-flex items-center justify-center gap-1.5 shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            {savingSession ? 'Scheduling...' : 'Schedule Monitoring'}
+          </button>
+        </div>
+      </form>
+
+      {/* Scheduled Monitoring Sessions */}
+      {sessions.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <h2 className="font-headline text-title-md text-[#3B0764]">My Scheduled Monitoring Sessions</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {sessions.map((m) => {
+              const t = teams.find((x) => x.id === m.team_id);
+              return (
+                <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
+                        {t?.team_code || 'Team'}
+                      </span>
+                      <StatusBadge status={m.status} />
+                    </div>
+                    <p className="text-label-lg text-[#3B0764] mt-2">{m.title}</p>
+                    {m.agenda && <p className="text-body-md text-[#6B6370] mt-0.5">{m.agenda}</p>}
+                    <p className="text-label-md text-[#A16207] mt-1.5">
+                      {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')} &bull; <span className="text-[#6B6370]">{m.location_or_link || 'TBA'}</span>
+                    </p>
+                  </div>
+                  {m.status === 'scheduled' && (
+                    <button
+                      type="button"
+                      onClick={() => markSessionCompleted(m.id)}
+                      className="self-start px-3.5 py-1.5 rounded-full border border-[#15803D] text-[#15803D] text-label-sm font-bold hover:bg-[#DCFCE7] inline-flex items-center gap-1"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Mark Progress Checked
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
+
+      {/* Official Coordinator Review Schedules */}
+      <div className="flex flex-col gap-3">
+        <h2 className="font-headline text-title-md text-[#3B0764]">Official Coordinator Review Schedule</h2>
+        {schedules.length === 0 ? (
+          <EmptyState title="No Reviews Scheduled Yet" description="Review schedules published by the Coordinator will appear here." />
+        ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {schedules.map((s) => {
+            const completed = marks.filter((m) => m.stage === s.stage && m.is_submitted).length;
+            return (
+              <div key={s.id} className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                    Stage {s.stage}
+                  </span>
+                  <StatusBadge status={s.status} />
+                </div>
+                <h3 className="font-headline text-title-md text-[#3B0764] mt-1">{s.title}</h3>
+                <p className="text-body-md text-[#A16207] font-bold flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-light-primary" />
+                  {format(new Date(s.scheduled_date), 'dd MMM yyyy')} &bull; <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
+                </p>
+                <p className="text-label-md text-[#3B0764] mt-2">
+                  Evaluated: {completed} / {teams.length} teams
+                </p>
+              </div>
+            );
+          })}
+        </div>
+        )}
+      </div>
     </div>
   );
 }

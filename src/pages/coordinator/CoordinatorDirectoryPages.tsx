@@ -7,7 +7,7 @@ import { DataTable } from '@/components/ui/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
 import { LoadingState, EmptyState } from '@/components/ui/EmptyState';
-import type { StudentRecord, Team, FacultyRecord, ProjectAllocation, PortalRole } from '@/types/database';
+import type { StudentRecord, Team, FacultyRecord, ProjectAllocation, PortalRole, TeamMemberWithStudent, SupervisorAllocation, ReviewerAllocation } from '@/types/database';
 import type { ColumnDef } from '@tanstack/react-table';
 
 export function CoordinatorStudentManagementPage() {
@@ -232,11 +232,14 @@ export function CoordinatorStudentManagementPage() {
 
 export function CoordinatorTeamManagementPage() {
   const toast = useToast();
-  const [rows, setRows] = useState<Array<Team & { projectCode?: string; statusLabel: string }>>([]);
+  const [rows, setRows] = useState<Array<Team & { projectCode?: string; projectTitle?: string; statusLabel: string }>>([]);
   const [loading, setLoading] = useState(true);
-  const [editingTeam, setEditingTeam] = useState<(Team & { projectCode?: string }) | null>(null);
+  const [editingTeam, setEditingTeam] = useState<(Team & { projectCode?: string; projectTitle?: string }) | null>(null);
+  const [teamMembersList, setTeamMembersList] = useState<TeamMemberWithStudent[]>([]);
+  const [teamSupervisor, setTeamSupervisor] = useState<SupervisorAllocation | null>(null);
+  const [teamReviewers, setTeamReviewers] = useState<ReviewerAllocation[]>([]);
+  const [loadingTeamDetail, setLoadingTeamDetail] = useState(false);
   const [editName, setEditName] = useState('');
-  const [editSection, setEditSection] = useState('A');
   const [editFinalized, setEditFinalized] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
   const [busy, setBusy] = useState(false);
@@ -245,16 +248,17 @@ export function CoordinatorTeamManagementPage() {
     setLoading(true);
     Promise.all([
       supabase.from('teams').select('*').order('team_code'),
-      supabase.from('project_allocations').select('team_id, project:projects(project_code)'),
+      supabase.from('project_allocations').select('team_id, project:projects(project_code, title)'),
     ]).then(([tRes, aRes]) => {
-      const allocMap: Record<string, string> = {};
-      ((aRes.data || []) as unknown as Array<{ team_id: string; project?: { project_code: string } }>).forEach((a) => {
-        if (a.project?.project_code) allocMap[a.team_id] = a.project.project_code;
+      const allocMap: Record<string, { code: string; title?: string }> = {};
+      ((aRes.data || []) as unknown as Array<{ team_id: string; project?: { project_code: string; title?: string } }>).forEach((a) => {
+        if (a.project?.project_code) allocMap[a.team_id] = { code: a.project.project_code, title: a.project.title };
       });
       setRows(
         ((tRes.data || []) as Team[]).map((t) => ({
           ...t,
-          projectCode: allocMap[t.id],
+          projectCode: allocMap[t.id]?.code,
+          projectTitle: allocMap[t.id]?.title,
           statusLabel: allocMap[t.id] ? 'allocated' : 'pending',
         }))
       );
@@ -266,11 +270,20 @@ export function CoordinatorTeamManagementPage() {
     load();
   }, [load]);
 
-  const openManage = (t: Team & { projectCode?: string }) => {
+  const openManage = async (t: Team & { projectCode?: string; projectTitle?: string }) => {
     setEditingTeam(t);
     setEditName(t.team_name);
-    setEditSection(t.section || 'A');
     setEditFinalized(Boolean(t.is_finalized));
+    setLoadingTeamDetail(true);
+    const [mRes, sRes, rRes] = await Promise.all([
+      supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', t.id),
+      supabase.from('supervisor_allocations').select('*, faculty:faculty(*, profile:profiles(*))').eq('team_id', t.id).maybeSingle(),
+      supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)').eq('team_id', t.id),
+    ]);
+    setTeamMembersList((mRes.data || []) as TeamMemberWithStudent[]);
+    setTeamSupervisor((sRes.data as SupervisorAllocation) || null);
+    setTeamReviewers((rRes.data || []) as ReviewerAllocation[]);
+    setLoadingTeamDetail(false);
   };
 
   const handleUpdateTeam = async (e: React.FormEvent) => {
@@ -281,7 +294,6 @@ export function CoordinatorTeamManagementPage() {
       .from('teams')
       .update({
         team_name: editName.trim(),
-        section: editSection,
         is_finalized: editFinalized,
         finalized_at: editFinalized ? editingTeam.finalized_at || new Date().toISOString() : null,
       })
@@ -375,21 +387,68 @@ export function CoordinatorTeamManagementPage() {
         open={Boolean(editingTeam)}
         onClose={() => setEditingTeam(null)}
         title={`Manage Team — ${editingTeam?.team_code || ''}`}
-        size="md"
+        subtitle={editingTeam?.projectCode ? `Project: ${editingTeam.projectCode}${editingTeam.projectTitle ? ` • ${editingTeam.projectTitle}` : ''}` : 'No project claimed yet'}
+        size="lg"
       >
         {editingTeam && (
           <div className="flex flex-col gap-5">
-            <form onSubmit={handleUpdateTeam} className="flex flex-col gap-3.5">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-label-md text-[#3B0764]">Team Name</label>
-                <input type="text" required value={editName} onChange={(e) => setEditName(e.target.value)} className="px-3.5 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+            {/* Project ID, Members & Assigned Panel */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="p-3.5 rounded-xl bg-[#F9F6FB] border border-[#E5E0EB]">
+                <p className="text-label-sm text-[#6B6370] uppercase font-bold">Project &amp; Panel</p>
+                <div className="mt-2 flex flex-col gap-1.5 text-body-md">
+                  <p className="text-[#3B0764]">
+                    <span className="text-[#6B6370]">Project ID:</span>{' '}
+                    <span className="font-mono font-bold text-[#5B1682]">{editingTeam.projectCode || 'Not Claimed'}</span>
+                  </p>
+                  <p className="text-[#3B0764]">
+                    <span className="text-[#6B6370]">Supervisor:</span>{' '}
+                    <span className="font-semibold">{teamSupervisor?.faculty?.profile?.full_name || 'Unassigned'}</span>
+                  </p>
+                  {teamReviewers.length === 0 ? (
+                    <p className="text-[#6B6370]">Reviewers: Unassigned</p>
+                  ) : (
+                    teamReviewers.map((r) => (
+                      <p key={r.id} className="text-[#3B0764]">
+                        <span className="text-[#6B6370] capitalize">{r.reviewer_type} Reviewer:</span>{' '}
+                        <span className="font-semibold">{r.reviewer_profile?.full_name || 'Assigned'}</span>
+                      </p>
+                    ))
+                  )}
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+
+              <div className="p-3.5 rounded-xl bg-[#F9F6FB] border border-[#E5E0EB]">
+                <p className="text-label-sm text-[#6B6370] uppercase font-bold">
+                  Team Members ({loadingTeamDetail ? '...' : teamMembersList.length})
+                </p>
+                {loadingTeamDetail ? (
+                  <p className="text-body-md text-[#6B6370] mt-2">Loading members...</p>
+                ) : teamMembersList.length === 0 ? (
+                  <p className="text-body-md text-[#6B6370] mt-2">No members in this team.</p>
+                ) : (
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    {teamMembersList.map((m) => (
+                      <div key={m.id} className="flex items-center justify-between gap-2 text-body-md">
+                        <span className="text-[#3B0764] font-medium truncate">
+                          {m.student?.profile?.full_name || m.student?.register_number || 'Student'}
+                          {m.is_leader && <span className="ml-1.5 text-label-sm text-[#681B91] font-bold">(Leader)</span>}
+                        </span>
+                        <span className="font-mono text-label-sm text-[#5B1682] shrink-0">
+                          {m.student?.register_number || '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <form onSubmit={handleUpdateTeam} className="flex flex-col gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-label-md text-[#3B0764]">Section</label>
-                  <select value={editSection} onChange={(e) => setEditSection(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-light-surface text-body-md">
-                    {['A', 'B', 'C', 'D', 'E'].map((s) => <option key={s} value={s}>Section {s}</option>)}
-                  </select>
+                  <label className="text-label-md text-[#3B0764]">Team Name</label>
+                  <input type="text" required value={editName} onChange={(e) => setEditName(e.target.value)} className="px-3.5 py-2 rounded-lg border border-light-outline-variant text-body-md" />
                 </div>
                 <label className="p-3 rounded-lg border border-light-outline-variant bg-[#F9F6FB] flex items-center justify-between cursor-pointer self-end">
                   <span className="text-label-md text-[#3B0764]">Finalized</span>

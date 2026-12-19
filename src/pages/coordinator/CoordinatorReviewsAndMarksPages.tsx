@@ -140,17 +140,20 @@ export function CoordinatorStudentMarksPage() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
+  const [externalEnabled, setExternalEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([
       supabase.from('teams').select('*').order('team_code'),
-      supabase.from('review_marks').select('*'),
+      supabase.from('review_marks').select('*').eq('is_submitted', true),
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
-    ]).then(([tRes, mRes, memRes]) => {
+      supabase.from('academic_settings').select('external_review_enabled').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+    ]).then(([tRes, mRes, memRes, setRes]) => {
       setTeams((tRes.data || []) as Team[]);
       setMarks((mRes.data || []) as ReviewMarks[]);
       setMembers((memRes.data || []) as TeamMemberWithStudent[]);
+      setExternalEnabled(Boolean((setRes.data as { external_review_enabled?: boolean } | null)?.external_review_enabled));
       setLoading(false);
     });
   }, []);
@@ -336,7 +339,7 @@ export function CoordinatorStudentMarksPage() {
                 <th className="px-4 py-3">Team</th>
                 <th className="px-4 py-3">Supervisor Marks</th>
                 <th className="px-4 py-3">Internal Reviewer Marks</th>
-                <th className="px-4 py-3">External Reviewer Marks</th>
+                {externalEnabled && <th className="px-4 py-3">External Reviewer Marks</th>}
                 <th className="px-4 py-3">Average</th>
               </tr>
             </thead>
@@ -345,7 +348,7 @@ export function CoordinatorStudentMarksPage() {
                 const t = teams.find((x) => x.id === m.team_id);
                 const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
                 const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
-                const extR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer');
+                const extR = externalEnabled ? marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer') : undefined;
                 const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
                 const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
 
@@ -358,7 +361,7 @@ export function CoordinatorStudentMarksPage() {
                     </td>
                     <td className="px-4 py-3 font-mono text-mono-sm">{sup ? `${sup.total_marks}/${sup.max_marks}` : '—'}</td>
                     <td className="px-4 py-3 font-mono text-mono-sm">{intR ? `${intR.total_marks}/${intR.max_marks}` : '—'}</td>
-                    <td className="px-4 py-3 font-mono text-mono-sm">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</td>
+                    {externalEnabled && <td className="px-4 py-3 font-mono text-mono-sm">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</td>}
                     <td className="px-4 py-3 font-mono text-mono-sm font-bold text-light-primary">{avg}</td>
                   </tr>
                 );

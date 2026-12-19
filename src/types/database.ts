@@ -172,6 +172,7 @@ export interface AcademicSettings {
   min_team_size?: number;
   max_team_size: number;
   allow_exclusive_projects: boolean;
+  external_review_enabled?: boolean;
   review_0_max: number;
   review_1_max: number;
   review_2_max: number;

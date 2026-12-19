@@ -15,6 +15,7 @@ export function CoordinatorProjectManagementPage() {
   const { user } = useAuth();
   const toast = useToast();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [claimedByMap, setClaimedByMap] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Project | null>(null);
@@ -30,7 +31,18 @@ export function CoordinatorProjectManagementPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase.from('projects').select('*').order('project_code');
+    const [{ data }, { data: allocs }] = await Promise.all([
+      supabase.from('projects').select('*').order('project_code'),
+      supabase.from('project_allocations').select('project_id, team:teams(team_code)').in('status', ['allocated', 'locked']),
+    ]);
+    const cMap: Record<string, string[]> = {};
+    ((allocs || []) as unknown as Array<{ project_id: string; team?: { team_code?: string } }>).forEach((a) => {
+      if (a.team?.team_code) {
+        if (!cMap[a.project_id]) cMap[a.project_id] = [];
+        cMap[a.project_id].push(a.team.team_code);
+      }
+    });
+    setClaimedByMap(cMap);
     setProjects((data || []) as Project[]);
     setLoading(false);
   }, []);
@@ -129,6 +141,15 @@ export function CoordinatorProjectManagementPage() {
               </div>
               <h2 className="font-headline text-title-md text-light-on-surface mt-2">{p.title}</h2>
               <p className="text-body-md text-light-on-surface-variant mt-1 line-clamp-2">{p.description}</p>
+              {claimedByMap[p.id]?.length ? (
+                <div className="flex flex-wrap gap-1.5 mt-2.5">
+                  {claimedByMap[p.id].map((tc) => (
+                    <span key={tc} className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                      Claimed by: {tc}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className="flex items-center justify-between pt-3 border-t border-light-outline-variant/60">
               <span className="text-label-md text-light-on-surface-variant">{p.domain}</span>
@@ -390,6 +411,7 @@ export function CoordinatorReviewerAllocationPage() {
   const toast = useToast();
   const [teams, setTeams] = useState<TeamReviewerRow[]>([]);
   const [reviewers, setReviewers] = useState<ReviewerAccount[]>([]);
+  const [externalEnabled, setExternalEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeTeam, setActiveTeam] = useState<TeamReviewerRow | null>(null);
   const [slotType, setSlotType] = useState<'internal' | 'external'>('internal');
@@ -397,14 +419,14 @@ export function CoordinatorReviewerAllocationPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [tRes, rRes, roleRes, aRes, sRes] = await Promise.all([
+    const [tRes, setRes, roleRes, aRes, sRes] = await Promise.all([
       supabase.from('teams').select('*').order('team_code'),
-      supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)'),
+      supabase.from('academic_settings').select('external_review_enabled').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('user_roles').select('user_id').eq('role', 'reviewer').eq('is_active', true),
       supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)'),
       supabase.from('supervisor_allocations').select('team_id, faculty:faculty(user_id, profile:profiles(full_name))'),
     ]);
-    void rRes;
+    setExternalEnabled(Boolean((setRes.data as { external_review_enabled?: boolean } | null)?.external_review_enabled));
     const [revAccRes] = await Promise.all([
       supabase.from('reviewer_accounts').select('*, profile:profiles(*)').order('reviewer_code'),
     ]);
@@ -536,19 +558,32 @@ export function CoordinatorReviewerAllocationPage() {
               <h2 className="font-headline text-title-md text-light-on-surface mt-1.5">{t.team_name}</h2>
               <p className="text-body-md text-light-on-surface-variant">{t.department}</p>
 
-              <div className="flex flex-wrap gap-1.5 mt-3">
-                {t.assignedReviewers.length === 0 ? (
-                  <span className="text-label-sm text-light-outline">No reviewers assigned yet.</span>
-                ) : (
-                  t.assignedReviewers.map((a) => (
-                    <span key={a.id} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F3EFF6] text-light-on-surface text-label-sm">
-                      {a.reviewer_profile?.full_name} &bull; {a.reviewer_type}
-                      <button type="button" onClick={() => remove(a.id)} className="text-light-error hover:opacity-75 ml-0.5" aria-label="Remove reviewer">
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))
-                )}
+              <div className="flex flex-col gap-2 mt-3">
+                {(['internal', ...(externalEnabled ? (['external'] as const) : [])] as const).map((slot) => {
+                  const assigned = t.assignedReviewers.find((a) => a.reviewer_type === slot);
+                  return (
+                    <div key={slot} className="p-2.5 rounded-lg bg-[#F9F6FB] border border-[#E5E0EB] flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-label-sm text-[#6B6370] uppercase font-bold block">
+                          {slot} Reviewer (1 Faculty)
+                        </span>
+                        <span className="text-label-md text-[#3B0764] truncate block">
+                          {assigned ? assigned.reviewer_profile?.full_name : 'Unassigned'}
+                        </span>
+                      </div>
+                      {assigned && (
+                        <button
+                          type="button"
+                          onClick={() => remove(assigned.id)}
+                          className="text-light-error hover:opacity-75 p-1 shrink-0"
+                          aria-label={`Remove ${slot} reviewer`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -579,7 +614,7 @@ export function CoordinatorReviewerAllocationPage() {
         <div className="flex flex-col gap-4">
           <div className="flex items-center gap-2">
             <span className="text-label-md text-light-on-surface-variant">Slot Type:</span>
-            {(['internal', 'external'] as const).map((type) => (
+            {(['internal', ...(externalEnabled ? (['external'] as const) : [])] as const).map((type) => (
               <button
                 key={type}
                 type="button"
@@ -590,7 +625,7 @@ export function CoordinatorReviewerAllocationPage() {
                     : 'bg-light-surface border-light-outline-variant text-light-on-surface'
                 }`}
               >
-                {type} Reviewer
+                {type} Reviewer (1 Faculty)
               </button>
             ))}
           </div>
