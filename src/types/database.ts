@@ -234,6 +234,8 @@ export interface ReviewMarks {
   max_marks: number;
   is_submitted: boolean;
   is_finalized: boolean;
+  is_published?: boolean;
+  published_at?: string | null;
   finalized_by?: string | null;
   finalized_at?: string | null;
   created_at: string;

@@ -39,12 +39,18 @@ export function ReviewsPage() {
       supabase.from('review_schedules').select('*').order('stage'),
       supabase.from('academic_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
-    // Only keep schedules that have a valid date and belong to this team or are global
-    setSchedules(
-      ((schRes.data || []) as ReviewSchedule[]).filter(
-        (s) => Boolean(s.scheduled_date) && (!s.team_id || !teamId || s.team_id === teamId)
-      )
+    // Deduplicate by stage (one unified review & PDF upload per stage: 0th, 1st, 2nd, 3rd)
+    const validSch = ((schRes.data || []) as ReviewSchedule[]).filter(
+      (s) => Boolean(s.scheduled_date) && (!s.team_id || !teamId || s.team_id === teamId)
     );
+    const byStage = new Map<number, ReviewSchedule>();
+    validSch.forEach((s) => {
+      const existing = byStage.get(s.stage);
+      if (!existing || s.review_type === 'general') {
+        byStage.set(s.stage, s);
+      }
+    });
+    setSchedules(Array.from(byStage.values()).sort((a, b) => a.stage - b.stage));
     setSettings((setRes.data as AcademicSettings) || null);
 
     if (teamId) {
@@ -84,7 +90,7 @@ export function ReviewsPage() {
     const currentSch = schedules.find((s) => s.id === activeScheduleId);
     if (!currentSch || !teamId || !user) return;
     const stageToSave = currentSch.stage;
-    const trackToSave = currentSch.review_type || 'supervisor';
+    const trackToSave = 'general';
     if (!readiness.ready) {
       toast.error('Locked', 'Team must be finalized with Supervisor & Reviewer allocated before uploading.');
       return;
@@ -98,7 +104,7 @@ export function ReviewsPage() {
       return;
     }
 
-    const existing = submissions.find((s) => s.stage === stageToSave && (s.review_type || 'supervisor') === trackToSave);
+    const existing = submissions.find((s) => s.stage === stageToSave);
     setUploading(true);
     try {
       const uploaded = await uploadBucketFile('review-submissions', `${teamId}/${trackToSave}`, file);
@@ -147,28 +153,10 @@ export function ReviewsPage() {
 
   const activeSch = activeScheduleId ? schedules.find((s) => s.id === activeScheduleId) || null : null;
   const activeStage = activeSch ? activeSch.stage : null;
-  const activeTrack = activeSch?.review_type || 'supervisor';
-  const activeSub =
-    activeStage !== null
-      ? submissions.find((s) => s.stage === activeStage && (s.review_type || 'supervisor') === activeTrack)
-      : null;
+  const activeSub = activeStage !== null ? submissions.find((s) => s.stage === activeStage) || null : null;
   const activeMarks = activeStage !== null ? marks.filter((m) => m.stage === activeStage) : [];
-  const activeRemarks =
-    activeStage !== null
-      ? remarks.filter(
-          (r) =>
-            r.stage === activeStage &&
-            (activeTrack === 'general' || r.author_role === activeTrack)
-        )
-      : [];
-  const isVerificationCompleted =
-    activeSch?.review_type === 'supervisor'
-      ? activeMarks.some((m) => m.evaluator_role === 'supervisor')
-      : activeSch?.review_type === 'internal_reviewer'
-        ? activeMarks.some((m) => m.evaluator_role === 'internal_reviewer')
-        : activeSch?.review_type === 'external_reviewer'
-          ? activeMarks.some((m) => m.evaluator_role === 'external_reviewer')
-          : activeMarks.length > 0;
+  const activeRemarks = activeStage !== null ? remarks.filter((r) => r.stage === activeStage) : [];
+  const isVerificationCompleted = activeMarks.length > 0;
   const canReplace = !isVerificationCompleted && (!activeSub || ['submitted', 'revision_requested'].includes(activeSub.status));
 
   return (
@@ -190,151 +178,95 @@ export function ReviewsPage() {
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-6">
-          {[
-            {
-              heading: 'Supervisor Reviews',
-              desc: 'Reviews scheduled by your assigned Project Supervisor.',
-              items: schedules.filter((s) => s.review_type === 'supervisor'),
-            },
-            {
-              heading: 'Internal & External Reviewer Reviews',
-              desc: 'Evaluations scheduled by Internal / External Reviewers or Coordinator.',
-              items: schedules.filter((s) => s.review_type !== 'supervisor'),
-            },
-          ]
-            .filter((group) => group.items.length > 0)
-            .map((group) => (
-              <div key={group.heading} className="flex flex-col gap-3">
-                <div>
-                  <h2 className="font-headline text-title-md text-[#3B0764]">{group.heading}</h2>
-                  <p className="text-body-md text-[#6B6370]">{group.desc}</p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {schedules.map((sch) => {
+            const stage = sch.stage;
+            const sub = submissions.find((s) => s.stage === stage);
+            const stageMarks = marks.filter((m) => m.stage === stage);
+            const stageRemarks = remarks.filter((r) => r.stage === stage);
+            const stageLabel = stage === 0 ? '0th Review' : stage === 1 ? '1st Review' : stage === 2 ? '2nd Review' : '3rd Review';
+
+            return (
+              <button
+                key={sch.id}
+                type="button"
+                onClick={() => {
+                  setActiveScheduleId(sch.id);
+                  setFile(null);
+                  setFileError(null);
+                }}
+                className="text-left bg-light-surface border border-light-outline-variant hover:border-light-primary rounded-xl p-5 shadow-card flex flex-col gap-4 transition-all"
+              >
+                <div className="flex items-start justify-between gap-2 w-full">
+                  <div>
+                    <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                      {stageLabel}
+                    </span>
+                    <h3 className="font-headline text-title-md text-[#3B0764] mt-2">{sch.title}</h3>
+                  </div>
+                  <StatusBadge status={sch.status} />
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {group.items.map((sch) => {
-                    const stage = sch.stage;
-                    const schTrack = sch.review_type || 'supervisor';
-                    const sub = submissions.find((s) => s.stage === stage && (s.review_type || 'supervisor') === schTrack);
-                    const stageMarks = marks.filter((m) => m.stage === stage);
-                    const stageRemarks = remarks.filter(
-                      (r) => r.stage === stage && (schTrack === 'general' || r.author_role === schTrack)
-                    );
-                    const stageLabel = stage === 0 ? '0th Review' : stage === 1 ? '1st Review' : stage === 2 ? '2nd Review' : '3rd Review';
-                    const trackLabel =
-                      sch.review_type === 'supervisor'
-                        ? 'Supervisor'
-                        : sch.review_type === 'internal_reviewer'
-                          ? 'Internal Reviewer'
-                          : sch.review_type === 'external_reviewer'
-                            ? 'External Reviewer'
-                            : 'General';
 
+                <div className="flex flex-wrap items-center gap-4 text-body-md text-[#6B6370]">
+                  <span className="inline-flex items-center gap-1.5 text-[#A16207] font-bold">
+                    <Calendar className="w-4 h-4 text-light-primary" />
+                    {format(new Date(sch.scheduled_date), 'dd MMM yyyy')}
+                  </span>
+                  {sch.venue && <span>{sch.venue}</span>}
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#F9F6FB] border border-light-outline-variant/60 flex items-center justify-between gap-2 w-full">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 text-light-primary shrink-0" />
+                    <span className="text-body-md text-[#3B0764] truncate">
+                      {sub ? `${sub.file_name} (v${sub.version})` : 'No PDF submitted'}
+                    </span>
+                  </div>
+                  <StatusBadge status={sub ? sub.status : 'pending'} label={sub ? sub.status : 'Missing'} />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full">
+                  {(['supervisor', 'internal_reviewer', 'external_reviewer'] as const).map((role) => {
+                    const m = stageMarks.find((x) => x.evaluator_role === role);
+                    const label = role === 'supervisor' ? 'Supervisor' : role === 'internal_reviewer' ? 'Internal' : 'External';
+                    const ts = m?.updated_at;
                     return (
-                      <button
-                        key={sch.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveScheduleId(sch.id);
-                          setFile(null);
-                          setFileError(null);
-                        }}
-                        className="text-left bg-light-surface border border-light-outline-variant hover:border-light-primary rounded-xl p-5 shadow-card flex flex-col gap-4 transition-all"
+                      <div
+                        key={role}
+                        className={`p-2.5 rounded-xl border flex flex-col justify-between gap-1 ${
+                          m ? 'bg-[#F0FDF4] border-[#BBF7D0]' : 'bg-[#F9F6FB] border-light-outline-variant'
+                        }`}
                       >
-                        <div className="flex items-start justify-between gap-2 w-full">
-                          <div>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
-                                {stageLabel}
-                              </span>
-                              <span className="px-2.5 py-0.5 rounded-full bg-[#F3E8FF] text-[#681B91] text-label-sm font-semibold">
-                                {trackLabel}
-                              </span>
-                            </div>
-                            <h3 className="font-headline text-title-md text-[#3B0764] mt-2">
-                              {sch.title}
-                            </h3>
-                          </div>
-                          <StatusBadge status={sch.status} />
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-4 text-body-md text-[#6B6370]">
-                          <span className="inline-flex items-center gap-1.5 text-[#A16207] font-bold">
-                            <Calendar className="w-4 h-4 text-light-primary" />
-                            {format(new Date(sch.scheduled_date), 'dd MMM yyyy')}
-                          </span>
-                          {sch.venue && <span>{sch.venue}</span>}
-                        </div>
-
-                        <div className="p-3 rounded-xl bg-[#F9F6FB] border border-light-outline-variant/60 flex items-center justify-between gap-2 w-full">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <FileText className="w-4 h-4 text-light-primary shrink-0" />
-                            <span className="text-body-md text-[#3B0764] truncate">
-                              {sub ? `${sub.file_name} (v${sub.version})` : 'No PDF submitted'}
-                            </span>
-                          </div>
-                          <StatusBadge status={sub ? sub.status : 'pending'} label={sub ? sub.status : 'Missing'} />
-                        </div>
-
-                        <div className="w-full">
-                          {(() => {
-                            const rolesToShow: Array<'supervisor' | 'internal_reviewer' | 'external_reviewer'> =
-                              sch.review_type === 'supervisor'
-                                ? ['supervisor']
-                                : sch.review_type === 'internal_reviewer'
-                                  ? ['internal_reviewer']
-                                  : sch.review_type === 'external_reviewer'
-                                    ? ['external_reviewer']
-                                    : ['supervisor', 'internal_reviewer', 'external_reviewer'];
-                            return (
-                              <div className={`grid gap-2 w-full ${rolesToShow.length === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>
-                                {rolesToShow.map((role) => {
-                                  const m = stageMarks.find((x) => x.evaluator_role === role);
-                                  const label =
-                                    role === 'supervisor'
-                                      ? 'Supervisor Verification'
-                                      : role === 'internal_reviewer'
-                                        ? 'Internal Reviewer Verification'
-                                        : 'External Reviewer Verification';
-                                  const ts = m?.updated_at;
-                                  return (
-                                    <div
-                                      key={role}
-                                      className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
-                                        m ? 'bg-[#F0FDF4] border-[#BBF7D0]' : 'bg-[#F9F6FB] border-light-outline-variant'
-                                      }`}
-                                    >
-                                      <div className="min-w-0">
-                                        <p className="text-label-sm text-[#6B6370]">{label}</p>
-                                        <p className={`text-label-md font-bold mt-0.5 flex items-center gap-1.5 ${m ? 'text-[#15803D]' : 'text-[#A16207]'}`}>
-                                          {m ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <Clock className="w-4 h-4 shrink-0" />}
-                                          {m ? 'Completed Verification' : 'Pending Verification'}
-                                        </p>
-                                      </div>
-                                      {m && ts && (
-                                        <span className="font-mono text-label-sm text-[#15803D] bg-white px-2.5 py-1 rounded-full border border-[#BBF7D0] shrink-0">
-                                          {format(new Date(ts), 'dd MMM, hh:mm a')}
-                                        </span>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            );
-                          })()}
-                        </div>
-
-                        <div className="flex items-center justify-between w-full pt-2 border-t border-light-outline-variant/60 text-label-md text-[#5B1682]">
-                          <span>{stageRemarks.length} remark(s)</span>
-                          <span className="inline-flex items-center gap-1 font-bold">
-                            Open Details &amp; Upload <ArrowRight className="w-4 h-4" />
-                          </span>
-                        </div>
-                      </button>
+                        <p className="text-label-sm text-[#6B6370]">{label}</p>
+                        {m?.is_published ? (
+                          <p className="font-mono text-mono-sm font-bold text-[#681B91]">
+                            {m.total_marks} / {m.max_marks}
+                          </p>
+                        ) : m ? (
+                          <p className="text-label-sm font-bold text-[#15803D] flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Verified{ts ? ` • ${format(new Date(ts), 'dd MMM')}` : ''}</span>
+                          </p>
+                        ) : (
+                          <p className="text-label-sm font-bold text-[#A16207] flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>Pending</span>
+                          </p>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
-              </div>
-            ))}
+
+                <div className="flex items-center justify-between w-full pt-2 border-t border-light-outline-variant/60 text-label-md text-[#5B1682]">
+                  <span>{stageRemarks.length} remark(s)</span>
+                  <span className="inline-flex items-center gap-1 font-bold">
+                    Open Details &amp; Upload <ArrowRight className="w-4 h-4" />
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -354,52 +286,44 @@ export function ReviewsPage() {
               </p>
             )}
 
-            {/* Verification Status (Numeric marks restricted for students) */}
-            {(() => {
-              const rolesToShow: Array<'supervisor' | 'internal_reviewer' | 'external_reviewer'> =
-                activeSch?.review_type === 'supervisor'
-                  ? ['supervisor']
-                  : activeSch?.review_type === 'internal_reviewer'
-                    ? ['internal_reviewer']
-                    : activeSch?.review_type === 'external_reviewer'
-                      ? ['external_reviewer']
-                      : ['supervisor', 'internal_reviewer', 'external_reviewer'];
-              return (
-                <div className={`grid gap-2.5 ${rolesToShow.length === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>
-                  {rolesToShow.map((role) => {
-                    const m = activeMarks.find((x) => x.evaluator_role === role);
-                    const label =
-                      role === 'supervisor'
-                        ? 'Supervisor Verification'
-                        : role === 'internal_reviewer'
-                          ? 'Internal Reviewer Verification'
-                          : 'External Reviewer Verification';
-                    const ts = m?.updated_at;
-                    return (
-                      <div
-                        key={role}
-                        className={`p-3.5 rounded-xl border flex items-center justify-between gap-2 ${
-                          m ? 'bg-[#F0FDF4] border-[#BBF7D0]' : 'bg-[#F9F6FB] border-light-outline-variant'
-                        }`}
-                      >
-                        <div>
-                          <p className="text-label-sm text-[#6B6370]">{label}</p>
-                          <p className={`text-label-lg font-bold mt-0.5 flex items-center gap-1.5 ${m ? 'text-[#15803D]' : 'text-[#A16207]'}`}>
-                            {m ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <Clock className="w-4 h-4 shrink-0" />}
-                            {m ? 'Completed Verification' : 'Pending Verification'}
-                          </p>
-                        </div>
-                        {m && ts && (
-                          <span className="font-mono text-label-sm text-[#15803D] bg-white px-3 py-1 rounded-full border border-[#BBF7D0]">
-                            {format(new Date(ts), 'dd MMM yyyy, hh:mm a')}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
+            {/* Verification & Published Marks */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {(['supervisor', 'internal_reviewer', 'external_reviewer'] as const).map((role) => {
+                const m = activeMarks.find((x) => x.evaluator_role === role);
+                const label =
+                  role === 'supervisor'
+                    ? 'Supervisor'
+                    : role === 'internal_reviewer'
+                      ? 'Internal Reviewer'
+                      : 'External Reviewer';
+                const ts = m?.updated_at;
+                return (
+                  <div
+                    key={role}
+                    className={`p-3.5 rounded-xl border flex flex-col gap-1.5 ${
+                      m ? 'bg-[#F0FDF4] border-[#BBF7D0]' : 'bg-[#F9F6FB] border-light-outline-variant'
+                    }`}
+                  >
+                    <p className="text-label-sm text-[#6B6370]">{label}</p>
+                    {m?.is_published ? (
+                      <p className="font-headline text-title-md text-[#681B91]">
+                        {m.total_marks} / {m.max_marks}
+                      </p>
+                    ) : (
+                      <p className={`text-label-md font-bold flex items-center gap-1.5 ${m ? 'text-[#15803D]' : 'text-[#A16207]'}`}>
+                        {m ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <Clock className="w-4 h-4 shrink-0" />}
+                        {m ? 'Completed Verification' : 'Pending Verification'}
+                      </p>
+                    )}
+                    {m && ts && (
+                      <span className="font-mono text-label-sm text-[#15803D]">
+                        {format(new Date(ts), 'dd MMM yyyy, hh:mm a')}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
 
             {/* Remarks */}
             {activeRemarks.length > 0 && (

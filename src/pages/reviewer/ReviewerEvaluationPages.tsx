@@ -169,11 +169,7 @@ export function ReviewerSubmissionsPage() {
       .select('*, team:teams(*)')
       .order('updated_at', { ascending: false })
       .then(({ data }) => {
-        setSubmissions(
-          ((data || []) as ReviewSubmission[]).filter(
-            (s) => s.review_type === 'internal_reviewer' || s.review_type === 'external_reviewer' || s.review_type === 'general'
-          )
-        );
+        setSubmissions((data || []) as ReviewSubmission[]);
         setLoading(false);
       });
   }, []);

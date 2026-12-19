@@ -16,7 +16,7 @@ export function CoordinatorReviewSchedulingPage() {
   const toast = useToast();
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
-  const [reviewType, setReviewType] = useState<'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general'>('supervisor');
+  const [reviewType, setReviewType] = useState<'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general'>('general');
   const [title, setTitle] = useState('');
   const [date, setDate] = useState('');
   const [venue, setVenue] = useState('');
@@ -136,6 +136,7 @@ export function CoordinatorReviewSchedulingPage() {
 
 export function CoordinatorStudentMarksPage() {
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
+  const [viewMode, setViewMode] = useState<'team' | 'student'>('student');
   const [teams, setTeams] = useState<Team[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
@@ -233,25 +234,51 @@ export function CoordinatorStudentMarksPage() {
           </button>
           <button
             type="button"
-            onClick={() =>
-              exportPrintPdf(
-                `Stage ${stage} Marks Report`,
-                'Supervisor, Internal & External Reviewer Evaluation Summary',
-                ['Team Code', 'Team Name', 'Supervisor', 'Internal', 'External'],
-                teams.map((t) => {
-                  const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
-                  const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
-                  const extR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer');
-                  return [
-                    t.team_code,
-                    t.team_name,
-                    sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                    intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
-                    extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
-                  ];
-                })
-              )
-            }
+            onClick={() => {
+              if (viewMode === 'student') {
+                const teamMap = new Map(teams.map((t) => [t.id, t]));
+                exportPrintPdf(
+                  `Stage ${stage} Student-Wise Marks Report`,
+                  'Team marks allocated to each individual student member',
+                  ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'External', 'Average'],
+                  members.map((m) => {
+                    const t = teamMap.get(m.team_id);
+                    const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
+                    const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
+                    const extR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer');
+                    const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
+                    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+                    return [
+                      m.student?.register_number || '—',
+                      m.student?.profile?.full_name || 'Student',
+                      t ? `${t.team_code} (${t.team_name})` : '—',
+                      sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                      intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                      extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                      avg,
+                    ];
+                  })
+                );
+              } else {
+                exportPrintPdf(
+                  `Stage ${stage} Team-Wise Marks Report`,
+                  'Supervisor, Internal & External Reviewer Evaluation Summary',
+                  ['Team Code', 'Team Name', 'Supervisor', 'Internal', 'External'],
+                  teams.map((t) => {
+                    const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
+                    const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
+                    const extR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer');
+                    return [
+                      t.team_code,
+                      t.team_name,
+                      sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                      intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                      extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                    ];
+                  })
+                );
+              }
+            }}
             className="px-3.5 py-2 rounded-full bg-light-primary text-light-on-primary text-label-sm inline-flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" /> Print PDF
@@ -259,24 +286,86 @@ export function CoordinatorStudentMarksPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {([0, 1, 2, 3] as const).map((st) => (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {([0, 1, 2, 3] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStage(st)}
+              className={`px-4 py-1.5 rounded-full text-label-md transition-colors ${
+                stage === st
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container'
+              }`}
+            >
+              {st === 0 ? '0th Review (25)' : `${st}${st === 1 ? 'st' : st === 2 ? 'nd' : 'rd'} Review (50)`}
+            </button>
+          ))}
+        </div>
+
+        <div className="inline-flex rounded-full bg-[#F3EFF6] p-1">
           <button
-            key={st}
             type="button"
-            onClick={() => setStage(st)}
-            className={`px-4 py-1.5 rounded-full text-label-md transition-colors ${
-              stage === st
-                ? 'bg-light-primary text-light-on-primary'
-                : 'bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container'
+            onClick={() => setViewMode('student')}
+            className={`px-3.5 py-1 rounded-full text-label-sm font-bold transition-colors ${
+              viewMode === 'student' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
             }`}
           >
-            {st === 0 ? '0th Review (25)' : `${st}${st === 1 ? 'st' : st === 2 ? 'nd' : 'rd'} Review (50)`}
+            Student-Wise (Allocated)
           </button>
-        ))}
+          <button
+            type="button"
+            onClick={() => setViewMode('team')}
+            className={`px-3.5 py-1 rounded-full text-label-sm font-bold transition-colors ${
+              viewMode === 'team' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
+            }`}
+          >
+            Team-Wise
+          </button>
+        </div>
       </div>
 
-      <div className="bg-light-surface border border-light-outline-variant rounded-md overflow-x-auto shadow-card">
+      <div className="bg-light-surface border border-light-outline-variant rounded-xl overflow-x-auto shadow-card">
+        {viewMode === 'student' ? (
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
+                <th className="px-4 py-3">Register No</th>
+                <th className="px-4 py-3">Student Name</th>
+                <th className="px-4 py-3">Team</th>
+                <th className="px-4 py-3">Supervisor Marks</th>
+                <th className="px-4 py-3">Internal Reviewer Marks</th>
+                <th className="px-4 py-3">External Reviewer Marks</th>
+                <th className="px-4 py-3">Average</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant/60">
+              {members.map((m) => {
+                const t = teams.find((x) => x.id === m.team_id);
+                const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
+                const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
+                const extR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer');
+                const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
+                const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+
+                return (
+                  <tr key={m.id}>
+                    <td className="px-4 py-3 font-mono text-mono-sm text-light-primary">{m.student?.register_number || '—'}</td>
+                    <td className="px-4 py-3 text-label-lg text-light-on-surface">{m.student?.profile?.full_name || 'Student'}</td>
+                    <td className="px-4 py-3">
+                      <span className="font-mono text-mono-sm text-light-primary">{t?.team_code || '—'}</span>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-mono-sm">{sup ? `${sup.total_marks}/${sup.max_marks}` : '—'}</td>
+                    <td className="px-4 py-3 font-mono text-mono-sm">{intR ? `${intR.total_marks}/${intR.max_marks}` : '—'}</td>
+                    <td className="px-4 py-3 font-mono text-mono-sm">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</td>
+                    <td className="px-4 py-3 font-mono text-mono-sm font-bold text-light-primary">{avg}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
@@ -310,6 +399,7 @@ export function CoordinatorStudentMarksPage() {
             })}
           </tbody>
         </table>
+        )}
       </div>
     </div>
   );

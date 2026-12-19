@@ -25,13 +25,13 @@ export function exportToCsv(filename: string, rows: Array<Record<string, unknown
 }
 
 export function exportPrintPdf(title: string, subtitle: string, columns: string[], rows: Array<Array<string | number>>) {
-  const win = window.open('', '_blank', 'width=960,height=720');
+  const win = window.open('', '_blank', 'width=1024,height=760');
   if (!win) return;
   const tableRows = rows
     .map(
-      (r) =>
-        `<tr>${r
-          .map((c) => `<td style="border:1px solid #D0C2D2;padding:8px 10px;font-size:12px;">${String(c ?? '')}</td>`)
+      (r, idx) =>
+        `<tr style="background:${idx % 2 === 1 ? '#FAF8FC' : '#FFFFFF'};">${r
+          .map((c) => `<td>${String(c ?? '')}</td>`)
           .join('')}</tr>`
     )
     .join('');
@@ -39,28 +39,43 @@ export function exportPrintPdf(title: string, subtitle: string, columns: string[
   win.document.write(`<!doctype html>
 <html>
 <head>
-  <title>${title}</title>
+  <title>${title} — Project Portal</title>
   <style>
-    body { font-family: Arial, sans-serif; color: #1F1A21; padding: 24px; }
-    h1 { color: #681B91; margin: 0 0 4px 0; font-size: 20px; }
-    p { color: #4D4351; margin: 0 0 16px 0; font-size: 13px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-    th { background: #F6EAF5; color: #30004A; text-align: left; padding: 8px 10px; border: 1px solid #D0C2D2; font-size: 12px; }
-    @media print { button { display: none; } }
+    @page { margin: 14mm; size: A4 landscape; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1F1A21; margin: 0; padding: 24px; background: #FFFFFF; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 2px solid #681B91; padding-bottom: 14px; margin-bottom: 18px; }
+    .inst { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #681B91; margin-bottom: 4px; }
+    h1 { color: #3B0764; margin: 0 0 4px 0; font-size: 20px; }
+    .meta { color: #6B6370; margin: 0; font-size: 12px; }
+    .pill { display: inline-block; background: #EFE2FA; color: #5B1682; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; margin-top: 6px; }
+    .btn { background: #681B91; color: #FFFFFF; border: none; padding: 9px 18px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; border: 1px solid #E5E0EB; }
+    thead th { background: #F6EAF5; color: #3B0764; text-align: left; padding: 10px 12px; border: 1px solid #E5E0EB; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    tbody td { padding: 8px 12px; border: 1px solid #E5E0EB; font-size: 12px; color: #1F1A21; vertical-align: top; }
+    tr { page-break-inside: avoid; }
+    .footer { margin-top: 16px; font-size: 11px; color: #6B6370; display: flex; justify-content: space-between; }
+    @media print { .btn { display: none; } body { padding: 0; } }
   </style>
 </head>
 <body>
-  <div style="display:flex;justify-content:space-between;align-items:center;">
+  <div class="header">
     <div>
+      <div class="inst">Rajalakshmi Engineering College &bull; Project Portal</div>
       <h1>${title}</h1>
-      <p>${subtitle} &bull; Generated ${new Date().toLocaleString()}</p>
+      <p class="meta">${subtitle} &bull; Generated ${new Date().toLocaleString()}</p>
+      <span class="pill">${rows.length} Record(s)</span>
     </div>
-    <button onclick="window.print()" style="background:#681B91;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;">Print / Save PDF</button>
+    <button class="btn" onclick="window.print()">Print / Save PDF</button>
   </div>
   <table>
     <thead><tr>${columns.map((c) => `<th>${c}</th>`).join('')}</tr></thead>
     <tbody>${tableRows}</tbody>
   </table>
+  <div class="footer">
+    <span>Project Portal Academic Report</span>
+    <span>Official System Export</span>
+  </div>
 </body>
 </html>`);
   win.document.close();

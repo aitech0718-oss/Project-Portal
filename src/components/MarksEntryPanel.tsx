@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Save, Lock, CheckCircle2, Award, Eye, Edit3, FileText } from 'lucide-react';
+import { Save, Lock, CheckCircle2, Award, Eye, Edit3, FileText, Globe2, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -8,7 +8,7 @@ import { getSignedFileUrl } from '@/services/storageService';
 import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
 import { ConfirmDialog, Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import type { EvaluatorRole, ReviewMarks, ReviewSchedule, ReviewSubmission, Team } from '@/types/database';
+import type { EvaluatorRole, ReviewMarks, ReviewSchedule, ReviewSubmission, SdgSubmission, Team } from '@/types/database';
 
 interface MarksEntryPanelProps {
   teams: Team[];
@@ -30,9 +30,12 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
   const [remark, setRemark] = useState('');
   const [existingMark, setExistingMark] = useState<ReviewMarks | null>(null);
   const [stageSubmission, setStageSubmission] = useState<ReviewSubmission | null>(null);
+  const [sdgSubmission, setSdgSubmission] = useState<SdgSubmission | null>(null);
+  const [isPublished, setIsPublished] = useState(false);
   const [viewedDocIds, setViewedDocIds] = useState<Record<string, boolean>>({});
   const [docPreviewOpen, setDocPreviewOpen] = useState(false);
   const [docPreviewUrl, setDocPreviewUrl] = useState<string | null>(null);
+  const [docPreviewTitle, setDocPreviewTitle] = useState('Review Document');
   const [editMode, setEditMode] = useState(false);
   const [viewPopupOpen, setViewPopupOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -75,14 +78,13 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
             .filter((s) => {
               if (!s.scheduled_date || s.status === 'cancelled') return false;
               if (s.team_id && selectedTeamId && s.team_id !== selectedTeamId) return false;
-              if (s.review_type && !allowedTrack.includes(s.review_type)) return false;
               const isDueOrActive = s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed';
               return isDueOrActive;
             })
             .map((s) => s.stage)
         )
       ).sort((a, b) => a - b) as Array<0 | 1 | 2 | 3>,
-    [schedules, selectedTeamId, allowedTrack, todayStr]
+    [schedules, selectedTeamId, todayStr]
   );
 
   useEffect(() => {
@@ -96,7 +98,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
 
   const loadExisting = useCallback(async () => {
     if (!selectedTeamId) return;
-    const [{ data: markRow }, { data: remRow }, { data: subRows }] = await Promise.all([
+    const [{ data: markRow }, { data: remRow }, { data: subRows }, { data: sdgRow }] = await Promise.all([
       supabase
         .from('review_marks')
         .select('*')
@@ -117,20 +119,30 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
         .from('review_submissions')
         .select('*')
         .eq('team_id', selectedTeamId)
-        .eq('stage', stage),
+        .eq('stage', stage)
+        .order('updated_at', { ascending: false }),
+      supabase
+        .from('sdg_submissions')
+        .select('*')
+        .eq('team_id', selectedTeamId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
     ]);
 
-    const matchingSub = ((subRows || []) as ReviewSubmission[]).find((s) =>
-      allowedTrack.includes(s.review_type || 'supervisor')
-    );
-    setStageSubmission(matchingSub || null);
+    const subList = (subRows || []) as ReviewSubmission[];
+    const matchingSub = subList.find((s) => allowedTrack.includes(s.review_type || 'general')) || subList[0] || null;
+    setStageSubmission(matchingSub);
+    setSdgSubmission((sdgRow as SdgSubmission) || null);
 
     if (markRow) {
       const m = markRow as ReviewMarks;
       setExistingMark(m);
       setScores(m.criteria_scores || {});
+      setIsPublished(Boolean(m.is_published));
     } else {
       setExistingMark(null);
+      setIsPublished(false);
       const init: Record<string, number> = {};
       REVIEW_CRITERIA_MAP[stage].forEach((c) => {
         init[c.key] = 0;
@@ -148,18 +160,51 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
   const total = criteria.reduce((sum, c) => sum + (Number(scores[c.key]) || 0), 0);
   const pct = maxTotal > 0 ? Math.round((total / maxTotal) * 100) : 0;
   const isLocked = Boolean(existingMark?.is_finalized);
+  const hasReviewPdf = Boolean(stageSubmission);
+  const hasSdgUpload = Boolean(sdgSubmission);
+  const bothUploadsPresent = hasReviewPdf && hasSdgUpload;
   const docViewed = Boolean(stageSubmission && viewedDocIds[stageSubmission.id]);
-  const requiresDocView = Boolean(!existingMark?.is_submitted && (!stageSubmission || !docViewed));
+  const requiresDocView = Boolean(!existingMark?.is_submitted && (!bothUploadsPresent || !docViewed));
 
   const openSubmittedDoc = async () => {
     if (!stageSubmission) return;
     try {
       const url = await getSignedFileUrl('review-submissions', stageSubmission.file_path);
+      setDocPreviewTitle(`Stage ${stage} — ${stageSubmission.file_name}`);
       setDocPreviewUrl(url);
       setDocPreviewOpen(true);
       setViewedDocIds((prev) => ({ ...prev, [stageSubmission.id]: true }));
     } catch (e) {
       toast.error('Preview Failed', e instanceof Error ? e.message : 'Unable to open document.');
+    }
+  };
+
+  const openSdgDoc = async () => {
+    if (!sdgSubmission?.document_path) return;
+    try {
+      const url = await getSignedFileUrl('sdg-documents', sdgSubmission.document_path);
+      setDocPreviewTitle(`SDG ${sdgSubmission.sdg_number} — ${sdgSubmission.document_name || 'Supporting Document'}`);
+      setDocPreviewUrl(url);
+      setDocPreviewOpen(true);
+    } catch (e) {
+      toast.error('Preview Failed', e instanceof Error ? e.message : 'Unable to open SDG document.');
+    }
+  };
+
+  const togglePublish = async () => {
+    if (!existingMark) return;
+    const nextPub = !existingMark.is_published;
+    const { error } = await supabase
+      .from('review_marks')
+      .update({
+        is_published: nextPub,
+        published_at: nextPub ? new Date().toISOString() : null,
+      })
+      .eq('id', existingMark.id);
+    if (error) toast.error('Publish Failed', error.message);
+    else {
+      toast.success(nextPub ? 'Published to Students' : 'Hidden from Students', nextPub ? 'Students can now see this mark on their review card.' : 'Marks hidden from student cards.');
+      loadExisting();
     }
   };
 
@@ -199,6 +244,8 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
           total_marks: total,
           max_marks: maxTotal,
           is_submitted: submitFinal || Boolean(existingMark?.is_submitted),
+          is_published: isPublished,
+          published_at: isPublished ? (existingMark?.published_at || new Date().toISOString()) : null,
         },
         { onConflict: 'team_id,stage,evaluator_role' }
       );
@@ -321,6 +368,15 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
                         <span className="font-mono text-mono-sm font-bold text-[#3B0764]">
                           {existingMark.total_marks} / {existingMark.max_marks}
                         </span>
+                        {existingMark.is_published ? (
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">
+                            Published to Team
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#6B6370] text-label-sm font-semibold">
+                            Hidden from Team
+                          </span>
+                        )}
                         {isLocked && <StatusBadge status="finalized" label="Finalized" />}
                       </div>
                       <p className="text-body-md text-[#6B6370] mt-1">
@@ -330,7 +386,18 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={togglePublish}
+                      className={`px-3.5 py-2 rounded-full text-label-sm font-bold border transition-colors ${
+                        existingMark.is_published
+                          ? 'bg-white border-[#D9D2E3] text-[#6B6370] hover:bg-[#F3EFF6]'
+                          : 'bg-[#681B91] text-white border-[#681B91] hover:bg-[#521373]'
+                      }`}
+                    >
+                      {existingMark.is_published ? 'Unpublish' : 'Publish to Students'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => setViewPopupOpen(true)}
@@ -360,36 +427,83 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
               </div>
             )}
 
-            {/* Required Document Verification Gate */}
-            <div className="p-4 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-[#EFE2FA] text-[#681B91] flex items-center justify-center shrink-0">
-                  <FileText className="w-4 h-4" />
+            {/* Required Uploads Gate: Both Review PDF & SDG Upload */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${hasReviewPdf ? 'border-[#BBF7D0] bg-[#F0FDF4]' : 'border-[#FECACA] bg-[#FEF2F2]'}`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${hasReviewPdf ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}`}>
+                    {hasReviewPdf ? <FileText className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-label-md text-[#3B0764] truncate">
+                      {stageSubmission ? stageSubmission.file_name : `Missing Review PDF (Stage ${stage})`}
+                    </p>
+                    <p className="text-label-sm text-[#6B6370]">
+                      {stageSubmission
+                        ? docViewed || existingMark?.is_submitted
+                          ? 'Review PDF viewed'
+                          : 'Click View PDF before entering marks'
+                        : 'Student has not uploaded Review PDF'}
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-label-md text-[#3B0764] truncate">
-                    {stageSubmission ? stageSubmission.file_name : 'No review document uploaded for this track yet'}
-                  </p>
-                  <p className="text-label-sm text-[#6B6370]">
-                    {stageSubmission
-                      ? docViewed || existingMark?.is_submitted
-                        ? 'Document inspected — ready for mark entry'
-                        : 'Click View Document before entering or submitting marks'
-                      : 'Students must upload the document for this scheduled review before marks can be assigned'}
-                  </p>
-                </div>
+                {stageSubmission && (
+                  <button
+                    type="button"
+                    onClick={openSubmittedDoc}
+                    className="px-3.5 py-1.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    {docViewed ? 'Viewed' : 'View PDF'}
+                  </button>
+                )}
               </div>
-              {stageSubmission && (
-                <button
-                  type="button"
-                  onClick={openSubmittedDoc}
-                  className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 shrink-0"
-                >
-                  <Eye className="w-4 h-4" />
-                  {docViewed ? 'Viewed (Re-open)' : 'View Document'}
-                </button>
-              )}
+
+              <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${hasSdgUpload ? 'border-[#BBF7D0] bg-[#F0FDF4]' : 'border-[#FECACA] bg-[#FEF2F2]'}`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${hasSdgUpload ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}`}>
+                    {hasSdgUpload ? <Globe2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-label-md text-[#3B0764] truncate">
+                      {sdgSubmission ? `SDG ${sdgSubmission.sdg_number} — ${sdgSubmission.sdg_title}` : 'Missing SDG Upload'}
+                    </p>
+                    <p className="text-label-sm text-[#6B6370]">
+                      {sdgSubmission
+                        ? sdgSubmission.document_name || 'SDG alignment submitted'
+                        : 'Student has not submitted SDG upload'}
+                    </p>
+                  </div>
+                </div>
+                {sdgSubmission?.document_path && (
+                  <button
+                    type="button"
+                    onClick={openSdgDoc}
+                    className="px-3.5 py-1.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold hover:bg-[#681B91] hover:text-white inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    View SDG
+                  </button>
+                )}
+              </div>
             </div>
+
+            {!bothUploadsPresent && !existingMark?.is_submitted && (
+              <div className="p-3.5 rounded-xl bg-[#FEF9C3] border border-[#FDE047] text-[#854D0E] text-label-md flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  Marks entry is blocked until both uploads are completed:{' '}
+                  <strong>
+                    {!hasReviewPdf && !hasSdgUpload
+                      ? 'Missing Review PDF & SDG Upload'
+                      : !hasReviewPdf
+                        ? `Missing Review PDF (Stage ${stage})`
+                        : 'Missing SDG Upload'}
+                  </strong>
+                  .
+                </span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {criteria.map((c) => {
@@ -477,6 +591,18 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
                 className="px-3.5 py-2 rounded-md border border-light-outline-variant text-body-md disabled:opacity-60"
               />
             </div>
+
+            {!isLocked && (
+              <label className="inline-flex items-center gap-2.5 text-body-md text-[#3B0764] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isPublished}
+                  onChange={(e) => setIsPublished(e.target.checked)}
+                  className="w-4 h-4 rounded accent-[#681B91]"
+                />
+                <span>Publish marks to student/team (visible on student review cards)</span>
+              </label>
+            )}
 
             {!isLocked && (
               <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
@@ -572,9 +698,9 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
       <PdfPreviewModal
         open={docPreviewOpen}
         onClose={() => setDocPreviewOpen(false)}
-        title={stageSubmission ? `Stage ${stage} — ${stageSubmission.file_name}` : 'Review Document'}
+        title={docPreviewTitle}
         url={docPreviewUrl}
-        mimeType={stageSubmission?.mime_type || 'application/pdf'}
+        mimeType="application/pdf"
       />
 
       <ConfirmDialog
