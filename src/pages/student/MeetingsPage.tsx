@@ -1,18 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, MapPin, Link as LinkIcon } from 'lucide-react';
+import { Calendar, MapPin, Link as LinkIcon, FileText, Eye, UploadCloud } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/contexts/ToastContext';
+import { uploadBucketFile, getSignedFileUrl, validateFileForBucket } from '@/services/storageService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { FileUploadField } from '@/components/ui/FileUploadField';
+import { Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 import type { Meeting } from '@/types/database';
 
 export function MeetingsPage() {
-  const { teamId, student } = useAuth();
+  const { teamId, student, user } = useAuth();
+  const toast = useToast();
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeMeeting, setActiveMeeting] = useState<Meeting | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewTitle, setPreviewTitle] = useState('');
 
-  useEffect(() => {
+  const loadMeetings = () => {
     if (!teamId) {
       setLoading(false);
       return;
@@ -26,7 +38,50 @@ export function MeetingsPage() {
         setMeetings((data || []) as Meeting[]);
         setLoading(false);
       });
+  };
+
+  useEffect(() => {
+    loadMeetings();
   }, [teamId]);
+
+  const openPreview = async (m: Meeting) => {
+    if (!m.document_path) return;
+    try {
+      const url = await getSignedFileUrl('review-submissions', m.document_path);
+      setPreviewTitle(`${m.title} — ${m.document_name || 'Document'}`);
+      setPreviewUrl(url);
+      setPreviewOpen(true);
+    } catch (err) {
+      toast.error('Preview Unavailable', err instanceof Error ? err.message : 'Unable to load PDF.');
+    }
+  };
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeMeeting || !teamId || !user || !file) return;
+    setUploading(true);
+    try {
+      const uploaded = await uploadBucketFile('review-submissions', `${teamId}/monitoring/${activeMeeting.id}`, file);
+      const { error } = await supabase
+        .from('meetings')
+        .update({
+          document_name: uploaded.fileName,
+          document_path: uploaded.path,
+          uploaded_by: user.id,
+          uploaded_at: new Date().toISOString(),
+        })
+        .eq('id', activeMeeting.id);
+      if (error) throw error;
+      toast.success('Document Uploaded', `Uploaded ${uploaded.fileName}.`);
+      setFile(null);
+      setActiveMeeting(null);
+      loadMeetings();
+    } catch (err) {
+      toast.error('Upload Failed', err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  };
 
   if (loading) return <LoadingState message="Loading team meetings..." />;
 
@@ -67,6 +122,34 @@ export function MeetingsPage() {
                     </span>
                   )}
                 </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/60">
+                  <span className="text-body-sm text-[#3B0764] inline-flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-light-primary" />
+                    {m.document_name ? m.document_name : 'No document uploaded'}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {m.document_path && (
+                      <button
+                        type="button"
+                        onClick={() => openPreview(m)}
+                        className="px-3 py-1 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold inline-flex items-center gap-1"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> View
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveMeeting(m);
+                        setFile(null);
+                        setFileError(null);
+                      }}
+                      className="px-3 py-1 rounded-full bg-light-primary text-white text-label-sm font-bold inline-flex items-center gap-1"
+                    >
+                      <UploadCloud className="w-3.5 h-3.5" /> {m.document_path ? 'Replace PDF' : 'Upload PDF'}
+                    </button>
+                  </div>
+                </div>
               </div>
             ))}
           </div>
@@ -94,6 +177,43 @@ export function MeetingsPage() {
           )}
         </div>
       )}
+
+      <Modal
+        open={Boolean(activeMeeting)}
+        onClose={() => setActiveMeeting(null)}
+        title={activeMeeting ? `Upload Document — ${activeMeeting.title}` : 'Upload Document'}
+        size="md"
+      >
+        <form onSubmit={handleUpload} className="flex flex-col gap-3">
+          <FileUploadField
+            label="Session Document (PDF, Max 15 MB)"
+            accept="application/pdf,.pdf"
+            maxSizeMb={15}
+            selectedFile={file}
+            onFileSelect={(f) => {
+              setFileError(null);
+              if (f) {
+                const err = validateFileForBucket(f, 'review-submissions');
+                if (err) {
+                  setFileError(err);
+                  setFile(null);
+                  return;
+                }
+              }
+              setFile(f);
+            }}
+            error={fileError}
+          />
+          <button
+            type="submit"
+            disabled={uploading || !file}
+            className="w-full py-2.5 px-4 rounded-full bg-light-primary text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50"
+          >
+            {uploading ? 'Uploading...' : 'Upload Document'}
+          </button>
+        </form>
+      </Modal>
+      <PdfPreviewModal open={previewOpen} onClose={() => setPreviewOpen(false)} title={previewTitle} url={previewUrl} mimeType="application/pdf" />
     </div>
   );
 }

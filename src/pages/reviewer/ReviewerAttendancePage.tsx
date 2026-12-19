@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2, MessageSquare } from 'lucide-react';
+import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2, BarChart3 } from 'lucide-react';
 import { format } from 'date-fns';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -148,13 +149,56 @@ export function ReviewerAttendancePage() {
 
   if (loading) return <LoadingState message="Loading reviewer attendance..." />;
 
+  const recordedMeetings = meetings.filter(
+    (m) => m.attendance_records && Object.keys(m.attendance_records).length > 0
+  );
+
+  const teamChartData = teams.map((t) => {
+    if (attTab === 'review') {
+      const tRecs = allAttendance.filter((a) => a.team_id === t.id);
+      const pres = tRecs.filter((a) => a.status === 'present' || a.status === 'late').length;
+      return {
+        name: t.team_code,
+        pct: tRecs.length > 0 ? Math.round((pres / tRecs.length) * 100) : 0,
+      };
+    }
+    const tMtgs = recordedMeetings.filter((m) => m.team_id === t.id);
+    const vals = tMtgs.flatMap((m) => Object.values(m.attendance_records || {}));
+    const pres = vals.filter((v) => v === 'present' || v === 'late').length;
+    return {
+      name: t.team_code,
+      pct: vals.length > 0 ? Math.round((pres / vals.length) * 100) : 0,
+    };
+  });
+
+  const selectedMems = teamMembersMap[selectedTeamId] || members;
+  const studentChartData = selectedMems.map((mem) => {
+    if (attTab === 'review') {
+      const sRecs = history.filter((h) => h.student_id === mem.student_id);
+      const pres = sRecs.filter((a) => a.status === 'present' || a.status === 'late').length;
+      return {
+        name: (mem.student?.profile?.full_name || mem.student?.register_number || 'Student').split(' ')[0],
+        pct: sRecs.length > 0 ? Math.round((pres / sRecs.length) * 100) : 0,
+      };
+    }
+    const vals = recordedMeetings
+      .filter((m) => m.team_id === selectedTeamId)
+      .map((m) => m.attendance_records?.[mem.student_id])
+      .filter(Boolean);
+    const pres = vals.filter((v) => v === 'present' || v === 'late').length;
+    return {
+      name: (mem.student?.profile?.full_name || mem.student?.register_number || 'Student').split(' ')[0],
+      pct: vals.length > 0 ? Math.round((pres / vals.length) * 100) : 0,
+    };
+  });
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="font-headline text-headline-md text-[#3B0764]">Reviewer Attendance</h1>
           <p className="text-body-md text-[#6B6370]">
-            Mark attendance for allotted teams during scheduled reviewer dates and view monitoring session logs separately.
+            Mark attendance for allotted teams during scheduled reviewer dates and view monitoring session attendance separately.
           </p>
         </div>
         <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full self-start">
@@ -174,64 +218,105 @@ export function ReviewerAttendancePage() {
               attTab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
             }`}
           >
-            Monitoring Sessions ({meetings.length})
+            Monitoring Sessions ({recordedMeetings.length})
           </button>
         </div>
       </div>
 
-      {attTab === 'monitoring' ? (
-        <div className="flex flex-col gap-4">
-          {meetings.length === 0 ? (
-            <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center text-body-md text-[#6B6370]">
-              No supervisor monitoring sessions recorded for your allotted teams.
+      {/* Team-wise & Student-wise Attendance Graphs */}
+      {teams.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card">
+            <p className="text-label-md font-bold text-[#3B0764] mb-3 inline-flex items-center gap-1.5">
+              <BarChart3 className="w-4 h-4 text-[#681B91]" />
+              Team-wise Attendance (%) — {attTab === 'review' ? 'Main Reviews' : 'Monitoring Sessions'}
+            </p>
+            <div className="h-48 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={teamChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E0EB" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#3B0764' }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#6B6370' }} unit="%" />
+                  <Tooltip formatter={(v) => [`${v}%`, 'Present']} />
+                  <Bar dataKey="pct" fill="#681B91" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
+          </div>
+
+          <div className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card">
+            <p className="text-label-md font-bold text-[#3B0764] mb-3 inline-flex items-center gap-1.5">
+              <BarChart3 className="w-4 h-4 text-[#681B91]" />
+              Student-wise Attendance (%) — {teams.find((t) => t.id === selectedTeamId)?.team_code || 'Team'}
+            </p>
+            <div className="h-48 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={studentChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E0EB" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#3B0764' }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#6B6370' }} unit="%" />
+                  <Tooltip formatter={(v) => [`${v}%`, 'Present']} />
+                  <Bar dataKey="pct" fill="#5B1682" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {attTab === 'monitoring' ? (
+        <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="font-headline text-title-md text-[#3B0764]">Date-wise &amp; Session-wise Monitoring Attendance</h2>
+              <p className="text-body-md text-[#6B6370]">Only recorded monitoring session attendance is displayed below.</p>
+            </div>
+            {teams.length > 0 && (
+              <select
+                value={selectedTeamId}
+                onChange={(e) => setSelectedTeamId(e.target.value)}
+                className="px-3.5 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md self-start"
+              >
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
+                ))}
+              </select>
+            )}
+          </div>
+          {recordedMeetings.filter((m) => m.team_id === selectedTeamId).length === 0 ? (
+            <p className="text-body-md text-[#6B6370]">No monitoring attendance recorded yet for this team.</p>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {meetings.map((m) => {
-                const team = teams.find((t) => t.id === m.team_id);
-                const mems = teamMembersMap[m.team_id] || [];
-                const recs = m.attendance_records || {};
-                return (
-                  <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
-                            {team?.team_code || 'Team'}
-                          </span>
-                          <StatusBadge status={m.status} />
-                        </div>
-                        <h3 className="text-title-md text-[#3B0764] mt-1.5">{m.title}</h3>
-                        <p className="text-body-sm text-[#6B6370]">
-                          {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')}
-                        </p>
-                      </div>
-                    </div>
-                    {mems.length > 0 && (
-                      <div className="border-t border-[#F0EBF4] pt-2.5 flex flex-col gap-1.5">
-                        {mems.map((mem) => {
-                          const st = recs[mem.student_id];
-                          return (
-                            <div key={mem.id} className="flex items-center justify-between text-body-sm">
-                              <span className="text-[#3B0764]">
-                                {mem.student?.profile?.full_name || 'Student'}{' '}
-                                <span className="font-mono text-mono-sm text-[#6B6370]">({mem.student?.register_number})</span>
-                              </span>
-                              {st ? <StatusBadge status={st} /> : <span className="text-label-sm text-[#6B6370]">Pending</span>}
-                            </div>
-                          );
-                        })}
-                      </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
+                    <th className="py-2 pr-4">Date</th>
+                    <th className="py-2 pr-4">Session</th>
+                    <th className="py-2 pr-4">Student</th>
+                    <th className="py-2 pr-4">Register No</th>
+                    <th className="py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant/60">
+                  {recordedMeetings
+                    .filter((m) => m.team_id === selectedTeamId)
+                    .flatMap((m) =>
+                      (teamMembersMap[m.team_id] || []).map((mem) => {
+                        const st = m.attendance_records?.[mem.student_id];
+                        if (!st) return null;
+                        return (
+                          <tr key={`${m.id}-${mem.student_id}`}>
+                            <td className="py-2.5 pr-4 text-body-md whitespace-nowrap">{format(new Date(m.meeting_date), 'dd MMM yyyy')}</td>
+                            <td className="py-2.5 pr-4 text-body-md text-[#3B0764] font-medium">{m.title}</td>
+                            <td className="py-2.5 pr-4 text-body-md">{mem.student?.profile?.full_name}</td>
+                            <td className="py-2.5 pr-4 font-mono text-mono-sm">{mem.student?.register_number}</td>
+                            <td className="py-2.5"><StatusBadge status={st} /></td>
+                          </tr>
+                        );
+                      })
                     )}
-                    {m.notes && (
-                      <div className="p-2.5 rounded-lg bg-[#FAF5FF] border border-[#E9D5FF] text-body-sm text-[#4C1D95] flex items-start gap-2">
-                        <MessageSquare className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                        <span>{m.notes}</span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2, MessageSquare } from 'lucide-react';
+import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2, BarChart3 } from 'lucide-react';
 import { format } from 'date-fns';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -19,9 +20,11 @@ export function SupervisorAttendancePage() {
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [teamMembersMap, setTeamMembersMap] = useState<Record<string, TeamMemberWithStudent[]>>({});
   const [attTab, setAttTab] = useState<'review' | 'monitoring'>('review');
-  const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
+  const [selectedMeetingId, setSelectedMeetingId] = useState('');
+  const [monEditMode, setMonEditMode] = useState(false);
+  const [monViewOpen, setMonViewOpen] = useState(false);
+  const [monConfirmOpen, setMonConfirmOpen] = useState(false);
   const [meetingAtt, setMeetingAtt] = useState<Record<string, 'present' | 'absent' | 'late' | 'excused'>>({});
-  const [meetingNotes, setMeetingNotes] = useState('');
   const [savingMeeting, setSavingMeeting] = useState(false);
   const [selectedTeamId, setSelectedTeamId] = useState('');
   const [date, setDate] = useState('');
@@ -147,36 +150,115 @@ export function SupervisorAttendancePage() {
     }
   };
 
-  const openMeetingAttModal = (m: Meeting) => {
-    setEditingMeeting(m);
-    const mems = teamMembersMap[m.team_id] || [];
+  const teamMeetings = meetings.filter((m) => m.team_id === selectedTeamId);
+  const activeMeeting = teamMeetings.find((m) => m.id === selectedMeetingId) || teamMeetings[0] || null;
+
+  useEffect(() => {
+    if (teamMeetings.length > 0) {
+      if (!selectedMeetingId || !teamMeetings.some((m) => m.id === selectedMeetingId)) {
+        setSelectedMeetingId(teamMeetings[0].id);
+      }
+    } else {
+      setSelectedMeetingId('');
+    }
+  }, [selectedTeamId, meetings.length]);
+
+  useEffect(() => {
+    setMonEditMode(false);
+    if (!activeMeeting) return;
+    const mems = teamMembersMap[activeMeeting.team_id] || [];
     const next: Record<string, 'present' | 'absent' | 'late' | 'excused'> = {};
     mems.forEach((mem) => {
-      next[mem.student_id] = m.attendance_records?.[mem.student_id] || 'present';
+      next[mem.student_id] = activeMeeting.attendance_records?.[mem.student_id] || 'present';
     });
     setMeetingAtt(next);
-    setMeetingNotes(m.notes || '');
-  };
+  }, [activeMeeting?.id, selectedTeamId, meetings]);
 
   const saveMeetingAttendance = async () => {
-    if (!editingMeeting) return;
+    if (!activeMeeting) return;
     setSavingMeeting(true);
     const { error } = await supabase
       .from('meetings')
       .update({
         attendance_records: meetingAtt,
-        notes: meetingNotes.trim() || null,
       })
-      .eq('id', editingMeeting.id);
+      .eq('id', activeMeeting.id);
     setSavingMeeting(false);
+    setMonConfirmOpen(false);
     if (error) {
       toast.error('Failed to Save Monitoring Attendance', error.message);
     } else {
-      toast.success('Monitoring Attendance Saved', 'Updated monitoring session attendance and notes.');
-      setEditingMeeting(null);
+      toast.success('Monitoring Attendance Saved', `Recorded attendance for ${activeMeeting.title}.`);
+      setMonEditMode(false);
       loadBase();
     }
   };
+
+  const statusBtnStyle = (st: AttendanceRecord['status'], active: boolean) => {
+    if (st === 'present') {
+      return active
+        ? 'bg-[#16A34A] text-white border-[#16A34A] shadow-xs'
+        : 'bg-white text-[#15803D] border-[#BBF7D0] hover:bg-[#F0FDF4]';
+    }
+    if (st === 'absent') {
+      return active
+        ? 'bg-[#DC2626] text-white border-[#DC2626] shadow-xs'
+        : 'bg-white text-[#B91C1C] border-[#FECACA] hover:bg-[#FEF2F2]';
+    }
+    if (st === 'late') {
+      return active
+        ? 'bg-[#D97706] text-white border-[#D97706] shadow-xs'
+        : 'bg-white text-[#B45309] border-[#FDE68A] hover:bg-[#FFFBEB]';
+    }
+    return active
+      ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs'
+      : 'bg-white text-[#1D4ED8] border-[#BFDBFE] hover:bg-[#EFF6FF]';
+  };
+
+  // Charts data (Team-wise & Student-wise)
+  const recordedTeamMeetings = teamMeetings.filter(
+    (m) => m.attendance_records && Object.keys(m.attendance_records).length > 0
+  );
+
+  const teamChartData = teams.map((t) => {
+    if (attTab === 'review') {
+      const tRecs = allAttendance.filter((a) => a.team_id === t.id);
+      const pres = tRecs.filter((a) => a.status === 'present' || a.status === 'late').length;
+      return {
+        name: t.team_code,
+        pct: tRecs.length > 0 ? Math.round((pres / tRecs.length) * 100) : 0,
+      };
+    }
+    const tMtgs = meetings.filter(
+      (m) => m.team_id === t.id && m.attendance_records && Object.keys(m.attendance_records).length > 0
+    );
+    const vals = tMtgs.flatMap((m) => Object.values(m.attendance_records || {}));
+    const pres = vals.filter((v) => v === 'present' || v === 'late').length;
+    return {
+      name: t.team_code,
+      pct: vals.length > 0 ? Math.round((pres / vals.length) * 100) : 0,
+    };
+  });
+
+  const selectedMems = teamMembersMap[selectedTeamId] || members;
+  const studentChartData = selectedMems.map((mem) => {
+    if (attTab === 'review') {
+      const sRecs = history.filter((h) => h.student_id === mem.student_id);
+      const pres = sRecs.filter((a) => a.status === 'present' || a.status === 'late').length;
+      return {
+        name: (mem.student?.profile?.full_name || mem.student?.register_number || 'Student').split(' ')[0],
+        pct: sRecs.length > 0 ? Math.round((pres / sRecs.length) * 100) : 0,
+      };
+    }
+    const vals = recordedTeamMeetings
+      .map((m) => m.attendance_records?.[mem.student_id])
+      .filter(Boolean);
+    const pres = vals.filter((v) => v === 'present' || v === 'late').length;
+    return {
+      name: (mem.student?.profile?.full_name || mem.student?.register_number || 'Student').split(' ')[0],
+      pct: vals.length > 0 ? Math.round((pres / vals.length) * 100) : 0,
+    };
+  });
 
   if (loading) return <LoadingState message="Loading attendance module..." />;
 
@@ -206,76 +288,279 @@ export function SupervisorAttendancePage() {
               attTab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
             }`}
           >
-            Monitoring Sessions ({meetings.length})
+            Monitoring Sessions ({meetings.filter((m) => m.attendance_records && Object.keys(m.attendance_records).length > 0).length})
           </button>
         </div>
       </div>
 
-      {attTab === 'monitoring' ? (
-        <div className="flex flex-col gap-4">
-          {meetings.length === 0 ? (
-            <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center text-body-md text-[#6B6370]">
-              No monitoring sessions scheduled yet for your assigned teams.
+      {/* Team-wise & Student-wise Attendance Graphs */}
+      {teams.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card">
+            <p className="text-label-md font-bold text-[#3B0764] mb-3 inline-flex items-center gap-1.5">
+              <BarChart3 className="w-4 h-4 text-[#681B91]" />
+              Team-wise Attendance (%) — {attTab === 'review' ? 'Main Reviews' : 'Monitoring Sessions'}
+            </p>
+            <div className="h-48 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={teamChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E0EB" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#3B0764' }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#6B6370' }} unit="%" />
+                  <Tooltip formatter={(v) => [`${v}%`, 'Present']} />
+                  <Bar dataKey="pct" fill="#681B91" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {meetings.map((m) => {
-                const team = teams.find((t) => t.id === m.team_id);
-                const mems = teamMembersMap[m.team_id] || [];
-                const recs = m.attendance_records || {};
-                const markedCount = Object.keys(recs).length;
+          </div>
+
+          <div className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card">
+            <p className="text-label-md font-bold text-[#3B0764] mb-3 inline-flex items-center gap-1.5">
+              <BarChart3 className="w-4 h-4 text-[#681B91]" />
+              Student-wise Attendance (%) — {teams.find((t) => t.id === selectedTeamId)?.team_code || 'Team'}
+            </p>
+            <div className="h-48 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={studentChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E0EB" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#3B0764' }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#6B6370' }} unit="%" />
+                  <Tooltip formatter={(v) => [`${v}%`, 'Present']} />
+                  <Bar dataKey="pct" fill="#5B1682" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {attTab === 'monitoring' ? (
+        <>
+          {/* Team-wise Monitoring Attendance Summary */}
+          {teams.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {teams.map((t) => {
+                const tMtgs = meetings.filter(
+                  (m) => m.team_id === t.id && m.attendance_records && Object.keys(m.attendance_records).length > 0
+                );
+                const vals = tMtgs.flatMap((m) => Object.values(m.attendance_records || {}));
+                const presentCount = vals.filter((v) => v === 'present' || v === 'late').length;
+                const pct = vals.length > 0 ? Math.round((presentCount / vals.length) * 100) : 0;
+                const active = t.id === selectedTeamId;
                 return (
-                  <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
-                            {team?.team_code || 'Team'}
-                          </span>
-                          <StatusBadge status={m.status} />
-                        </div>
-                        <h3 className="text-title-md text-[#3B0764] mt-1.5">{m.title}</h3>
-                        <p className="text-body-sm text-[#6B6370]">
-                          {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openMeetingAttModal(m)}
-                        className="px-3.5 py-1.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 shrink-0"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        {markedCount > 0 ? 'Edit Attendance' : 'Mark Attendance'}
-                      </button>
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSelectedTeamId(t.id)}
+                    className={`text-left bg-white border rounded-xl p-4 shadow-card transition-all ${
+                      active ? 'border-[#681B91] ring-2 ring-[#681B91]/15' : 'border-[#E5E0EB] hover:border-[#681B91]/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
+                        {t.team_code}
+                      </span>
+                      <span className="text-label-sm font-bold text-[#15803D] bg-[#DCFCE7] px-2.5 py-0.5 rounded-full">
+                        {vals.length > 0 ? `${pct}% Present` : 'No Logs'}
+                      </span>
                     </div>
-                    {mems.length > 0 && (
-                      <div className="border-t border-[#F0EBF4] pt-2.5 flex flex-col gap-1.5">
-                        {mems.map((mem) => {
-                          const st = recs[mem.student_id];
-                          return (
-                            <div key={mem.id} className="flex items-center justify-between text-body-sm">
-                              <span className="text-[#3B0764]">
-                                {mem.student?.profile?.full_name || 'Student'}{' '}
-                                <span className="font-mono text-mono-sm text-[#6B6370]">({mem.student?.register_number})</span>
-                              </span>
-                              {st ? <StatusBadge status={st} /> : <span className="text-label-sm text-[#6B6370]">Pending</span>}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                    {m.notes && (
-                      <div className="p-2.5 rounded-lg bg-[#FAF5FF] border border-[#E9D5FF] text-body-sm text-[#4C1D95] flex items-start gap-2">
-                        <MessageSquare className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                        <span>{m.notes}</span>
-                      </div>
-                    )}
-                  </div>
+                    <p className="text-label-lg text-[#3B0764] mt-2 truncate">{t.team_name}</p>
+                    <p className="text-body-md text-[#6B6370] mt-0.5">
+                      {presentCount} / {vals.length} session records present
+                    </p>
+                  </button>
                 );
               })}
             </div>
           )}
-        </div>
+
+          {/* Mark / Edit Monitoring Attendance Card (same UI as Main Review) */}
+          <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-label-lg text-[#3B0764]">Select Team</label>
+                <select
+                  value={selectedTeamId}
+                  onChange={(e) => setSelectedTeamId(e.target.value)}
+                  className="px-3.5 py-2.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
+                >
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-label-lg text-[#3B0764]">Monitoring Session (Date &amp; Title)</label>
+                {teamMeetings.length > 0 ? (
+                  <select
+                    value={activeMeeting?.id || ''}
+                    onChange={(e) => setSelectedMeetingId(e.target.value)}
+                    className="px-3.5 py-2.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
+                  >
+                    {teamMeetings.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {format(new Date(m.meeting_date), 'dd MMM yyyy')} — {m.title}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="px-3.5 py-2.5 rounded-lg border border-[#FDE047] bg-[#FEF9C3] text-[#854D0E] text-body-md flex items-center gap-2">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>No monitoring sessions created for this team yet.</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {activeMeeting && (() => {
+              const mems = teamMembersMap[activeMeeting.team_id] || [];
+              const savedRecs = activeMeeting.attendance_records || {};
+              const isSaved = Object.keys(savedRecs).length > 0;
+              const presentCnt = Object.values(savedRecs).filter((s) => s === 'present').length;
+              const absentCnt = Object.values(savedRecs).filter((s) => s === 'absent').length;
+              const lateCnt = Object.values(savedRecs).filter((s) => s === 'late').length;
+              const excusedCnt = Object.values(savedRecs).filter((s) => s === 'excused').length;
+
+              if (isSaved && !monEditMode) {
+                return (
+                  <div className="p-4 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] text-[#15803D] flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-label-sm font-bold">
+                            Attendance Saved
+                          </span>
+                          <span className="font-mono text-label-sm font-bold text-[#3B0764]">
+                            {format(new Date(activeMeeting.meeting_date), 'dd MMM yyyy')} • {activeMeeting.title}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 mt-1.5 text-label-sm">
+                          <span className="text-[#15803D] font-bold">Present: {presentCnt}</span>
+                          <span className="text-[#DC2626] font-bold">Absent: {absentCnt}</span>
+                          <span className="text-[#D97706] font-bold">Late: {lateCnt}</span>
+                          <span className="text-[#2563EB] font-bold">Excused: {excusedCnt}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setMonViewOpen(true)}
+                        className="px-4 py-2 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-md font-bold hover:bg-light-primary hover:text-white transition-colors inline-flex items-center gap-1.5"
+                      >
+                        <Eye className="w-4 h-4" />
+                        View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMonEditMode(true)}
+                        className="px-4 py-2 rounded-full border border-light-primary text-light-primary text-label-md font-bold hover:bg-light-primary hover:text-white transition-colors inline-flex items-center gap-1.5"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                        Edit
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <>
+                  <div className="flex flex-col gap-2.5">
+                    {mems.map((m) => (
+                      <div key={m.id} className="p-3.5 rounded-xl border border-light-outline-variant bg-light-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <p className="text-label-lg text-[#3B0764]">{m.student?.profile?.full_name}</p>
+                          <p className="font-mono text-mono-sm text-light-primary">{m.student?.register_number}</p>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(['present', 'absent', 'late', 'excused'] as const).map((st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              onClick={() => setMeetingAtt((prev) => ({ ...prev, [m.student_id]: st }))}
+                              className={`px-3.5 py-1.5 rounded-full text-label-md font-semibold capitalize border transition-colors ${statusBtnStyle(
+                                st,
+                                meetingAtt[m.student_id] === st
+                              )}`}
+                            >
+                              {st}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    {isSaved && (
+                      <button
+                        type="button"
+                        onClick={() => setMonEditMode(false)}
+                        className="px-4 py-2.5 rounded-full border border-light-outline-variant text-label-md text-[#3B0764] hover:bg-light-surface-container"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={mems.length === 0}
+                      onClick={() => setMonConfirmOpen(true)}
+                      className="px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary text-label-lg hover:bg-[#521373] inline-flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <Save className="w-4 h-4" />
+                      Save Attendance
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+
+          {/* Date-wise & Session-wise Monitoring Attendance Logs ONLY */}
+          <div className="bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card">
+            <h2 className="font-headline text-title-md text-light-on-surface flex items-center gap-2 mb-3">
+              <CalendarCheck className="w-5 h-5 text-light-primary" />
+              Date-wise &amp; Session-wise Monitoring Attendance
+            </h2>
+            {recordedTeamMeetings.length === 0 ? (
+              <p className="text-body-md text-light-on-surface-variant">No monitoring attendance recorded yet for this team.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
+                      <th className="py-2 pr-4">Date</th>
+                      <th className="py-2 pr-4">Session</th>
+                      <th className="py-2 pr-4">Student</th>
+                      <th className="py-2 pr-4">Register No</th>
+                      <th className="py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-light-outline-variant/60">
+                    {recordedTeamMeetings.flatMap((m) =>
+                      (teamMembersMap[m.team_id] || []).map((mem) => {
+                        const st = m.attendance_records?.[mem.student_id];
+                        if (!st) return null;
+                        return (
+                          <tr key={`${m.id}-${mem.student_id}`}>
+                            <td className="py-2.5 pr-4 text-body-md whitespace-nowrap">{format(new Date(m.meeting_date), 'dd MMM yyyy')}</td>
+                            <td className="py-2.5 pr-4 text-body-md text-[#3B0764] font-medium">{m.title}</td>
+                            <td className="py-2.5 pr-4 text-body-md">{mem.student?.profile?.full_name}</td>
+                            <td className="py-2.5 pr-4 font-mono text-mono-sm">{mem.student?.register_number}</td>
+                            <td className="py-2.5"><StatusBadge status={st} /></td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
       ) : (
         <>
 
@@ -517,82 +802,61 @@ export function SupervisorAttendancePage() {
       )}
 
       <Modal
-        open={Boolean(editingMeeting)}
-        onClose={() => setEditingMeeting(null)}
-        title={`Monitoring Attendance — ${teams.find((t) => t.id === editingMeeting?.team_id)?.team_code || ''}`}
-        subtitle={editingMeeting ? `${editingMeeting.title} • ${format(new Date(editingMeeting.meeting_date), 'dd MMM yyyy, hh:mm a')}` : undefined}
+        open={monViewOpen}
+        onClose={() => setMonViewOpen(false)}
+        title={`Monitoring Attendance — ${teams.find((t) => t.id === selectedTeamId)?.team_code || ''}`}
+        subtitle={activeMeeting ? `${activeMeeting.title} • ${format(new Date(activeMeeting.meeting_date), 'dd MMM yyyy')}` : undefined}
         size="md"
         footer={
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setEditingMeeting(null)}
-              className="px-4 py-2 rounded-full border border-[#E5E0EB] text-[#6B6370] text-label-md font-semibold"
+              onClick={() => {
+                setMonViewOpen(false);
+                setMonEditMode(true);
+              }}
+              className="px-4 py-2 rounded-full border border-light-primary text-light-primary text-label-md font-bold hover:bg-light-primary hover:text-white inline-flex items-center gap-1.5"
             >
-              Cancel
+              <Edit3 className="w-4 h-4" />
+              Edit Attendance
             </button>
             <button
               type="button"
-              disabled={savingMeeting}
-              onClick={saveMeetingAttendance}
-              className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50"
+              onClick={() => setMonViewOpen(false)}
+              className="px-4 py-2 rounded-full bg-light-primary text-white text-label-md font-bold hover:bg-[#521373]"
             >
-              {savingMeeting ? 'Saving...' : 'Save Attendance'}
+              Close
             </button>
           </div>
         }
       >
-        {editingMeeting && (
-          <div className="flex flex-col gap-4">
-            {(teamMembersMap[editingMeeting.team_id] || []).map((mem) => {
-              const cur = meetingAtt[mem.student_id] || 'present';
+        {activeMeeting && (
+          <div className="flex flex-col gap-2.5">
+            {(teamMembersMap[activeMeeting.team_id] || []).map((mem) => {
+              const st = activeMeeting.attendance_records?.[mem.student_id];
               return (
-                <div key={mem.id} className="p-3 rounded-xl border border-[#E5E0EB] bg-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <div key={mem.id} className="p-3 rounded-xl border border-[#E5E0EB] bg-white flex items-center justify-between gap-3">
                   <div>
                     <p className="text-label-lg text-[#3B0764]">{mem.student?.profile?.full_name || 'Student'}</p>
                     <p className="font-mono text-mono-sm text-[#5B1682]">{mem.student?.register_number || '—'}</p>
                   </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {(['present', 'absent', 'late', 'excused'] as const).map((st) => {
-                      const active = cur === st;
-                      const activeCls =
-                        st === 'present'
-                          ? 'bg-[#15803D] text-white border-[#15803D]'
-                          : st === 'absent'
-                          ? 'bg-[#DC2626] text-white border-[#DC2626]'
-                          : st === 'late'
-                          ? 'bg-[#D97706] text-white border-[#D97706]'
-                          : 'bg-[#2563EB] text-white border-[#2563EB]';
-                      return (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => setMeetingAtt((prev) => ({ ...prev, [mem.student_id]: st }))}
-                          className={`px-3 py-1 rounded-full text-label-sm font-bold border capitalize transition-colors ${
-                            active ? activeCls : 'bg-white text-[#6B6370] border-[#E5E0EB] hover:bg-[#FAF7FC]'
-                          }`}
-                        >
-                          {st}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {st ? <StatusBadge status={st} /> : <span className="text-label-sm text-[#6B6370]">Not Marked</span>}
                 </div>
               );
             })}
-            <div className="flex flex-col gap-1.5">
-              <label className="text-label-md text-[#3B0764]">Session Notes / Comments</label>
-              <textarea
-                rows={3}
-                value={meetingNotes}
-                onChange={(e) => setMeetingNotes(e.target.value)}
-                placeholder="Progress summary or remarks..."
-                className="px-3.5 py-2.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
-              />
-            </div>
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={monConfirmOpen}
+        onClose={() => setMonConfirmOpen(false)}
+        onConfirm={saveMeetingAttendance}
+        loading={savingMeeting}
+        title="Confirm Monitoring Attendance"
+        message={`Save monitoring attendance for ${(teamMembersMap[activeMeeting?.team_id || ''] || []).length} student(s) in "${activeMeeting?.title || ''}"?`}
+        confirmLabel="Confirm & Save"
+      />
 
       <Modal
         open={viewPopupOpen}

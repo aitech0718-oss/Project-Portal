@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Calendar, Eye, Download, ShieldAlert, Plus, CheckCircle2 } from 'lucide-react';
+import { Calendar, Eye, Download, ShieldAlert, Plus, CheckCircle2, Trash2, Edit3, FileText } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -7,7 +7,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
 import { MarksEntryPanel } from '@/components/MarksEntryPanel';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { Modal, PdfPreviewModal } from '@/components/ui/Modal';
+import { ConfirmDialog, Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 import type { Team, TeamMemberWithStudent, ReviewSchedule, ReviewSubmission, ReviewMarks, Meeting } from '@/types/database';
 
@@ -41,6 +41,7 @@ export function SupervisorReviewManagementPage() {
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [sessions, setSessions] = useState<Meeting[]>([]);
+  const [viewTab, setViewTab] = useState<'monitoring' | 'reviews'>('monitoring');
 
   const [sessionTeamId, setSessionTeamId] = useState('');
   const [sessionTitle, setSessionTitle] = useState('');
@@ -49,6 +50,20 @@ export function SupervisorReviewManagementPage() {
   const [sessionLocation, setSessionLocation] = useState('');
   const [sessionAgenda, setSessionAgenda] = useState('');
   const [savingSession, setSavingSession] = useState(false);
+
+  const [managingSession, setManagingSession] = useState<Meeting | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editTime, setEditTime] = useState('10:00');
+  const [editLocation, setEditLocation] = useState('');
+  const [editAgenda, setEditAgenda] = useState('');
+  const [editStatus, setEditStatus] = useState<Meeting['status']>('scheduled');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Meeting | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [docPreviewUrl, setDocPreviewUrl] = useState<string | null>(null);
+  const [docPreviewTitle, setDocPreviewTitle] = useState('');
+  const [docPreviewOpen, setDocPreviewOpen] = useState(false);
 
   const [completingSession, setCompletingSession] = useState<Meeting | null>(null);
   const [sessionMembers, setSessionMembers] = useState<TeamMemberWithStudent[]>([]);
@@ -157,16 +172,102 @@ export function SupervisorReviewManagementPage() {
     }
   };
 
+  const openManagePopup = (m: Meeting) => {
+    setManagingSession(m);
+    setEditTitle(m.title);
+    const dt = new Date(m.meeting_date);
+    setEditDate(format(dt, 'yyyy-MM-dd'));
+    setEditTime(format(dt, 'HH:mm'));
+    setEditLocation(m.location_or_link || '');
+    setEditAgenda(m.agenda || '');
+    setEditStatus(m.status);
+  };
+
+  const handleUpdateSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!managingSession || !editDate) return;
+    setSavingEdit(true);
+    const isoDate = new Date(`${editDate}T${editTime || '10:00'}:00`).toISOString();
+    const { error } = await supabase
+      .from('meetings')
+      .update({
+        title: editTitle.trim() || managingSession.title,
+        agenda: editAgenda.trim() || null,
+        meeting_date: isoDate,
+        location_or_link: editLocation.trim() || null,
+        status: editStatus,
+      })
+      .eq('id', managingSession.id);
+    setSavingEdit(false);
+    if (error) toast.error('Update Failed', error.message);
+    else {
+      toast.success('Schedule Updated', 'Monitoring session schedule updated.');
+      setManagingSession(null);
+      loadData();
+    }
+  };
+
+  const handleDeleteSession = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    const { error } = await supabase.from('meetings').delete().eq('id', deleteTarget.id);
+    setDeleting(false);
+    setDeleteTarget(null);
+    setManagingSession(null);
+    if (error) toast.error('Delete Failed', error.message);
+    else {
+      toast.success('Session Deleted', 'Monitoring session removed.');
+      loadData();
+    }
+  };
+
+  const openSessionDocPreview = async (m: Meeting) => {
+    if (!m.document_path) return;
+    try {
+      const url = await getSignedFileUrl('review-submissions', m.document_path);
+      setDocPreviewTitle(`${m.title} — ${m.document_name || 'Document'}`);
+      setDocPreviewUrl(url);
+      setDocPreviewOpen(true);
+    } catch (err) {
+      toast.error('Preview Unavailable', err instanceof Error ? err.message : 'Could not load document.');
+    }
+  };
+
   if (teamsLoading) return <LoadingState />;
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-headline text-headline-md text-[#3B0764]">Monitoring Sessions &amp; Review Schedule</h1>
-        <p className="text-body-md text-[#6B6370]">
-          Schedule informal project monitoring sessions (progress check only, no marks) and view official Coordinator review dates.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Monitoring Sessions &amp; Review Schedule</h1>
+          <p className="text-body-md text-[#6B6370]">
+            Switch between your Monitoring Sessions (progress check, edit/delete/attendance) and Official Coordinator Review Dates.
+          </p>
+        </div>
+        <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full self-start">
+          <button
+            type="button"
+            onClick={() => setViewTab('monitoring')}
+            className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+              viewTab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
+            }`}
+          >
+            Monitoring Sessions ({sessions.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewTab('reviews')}
+            className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+              viewTab === 'reviews' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
+            }`}
+          >
+            Official Review Schedule ({schedules.length})
+          </button>
+        </div>
       </div>
+
+      {viewTab === 'monitoring' ? (
+        <>
 
       {/* Supervisor Project Monitoring Session Form */}
       <form onSubmit={handleScheduleSession} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-4">
@@ -229,7 +330,11 @@ export function SupervisorReviewManagementPage() {
             {sessions.map((m) => {
               const t = teams.find((x) => x.id === m.team_id);
               return (
-                <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col justify-between gap-3">
+                <div
+                  key={m.id}
+                  onClick={() => openManagePopup(m)}
+                  className="cursor-pointer bg-white border border-[#E5E0EB] hover:border-[#681B91] rounded-xl p-4 shadow-card flex flex-col justify-between gap-3 transition-all"
+                >
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
@@ -242,6 +347,24 @@ export function SupervisorReviewManagementPage() {
                     <p className="text-label-md text-[#A16207] mt-1.5">
                       {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')} &bull; <span className="text-[#6B6370]">{m.location_or_link || 'TBA'}</span>
                     </p>
+                    {m.document_name && (
+                      <div className="mt-2 p-2 rounded-lg bg-[#F9F6FB] border border-[#E5E0EB] flex items-center justify-between gap-2">
+                        <span className="text-label-sm text-[#3B0764] truncate inline-flex items-center gap-1.5">
+                          <FileText className="w-3.5 h-3.5 text-[#681B91]" />
+                          {m.document_name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openSessionDocPreview(m);
+                          }}
+                          className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold hover:bg-[#681B91] hover:text-white shrink-0"
+                        >
+                          View PDF
+                        </button>
+                      </div>
+                    )}
                     {m.notes && (
                       <p className="text-body-md text-[#3B0764] bg-[#F9F6FB] p-2.5 rounded-lg mt-2 border border-[#E5E0EB]">
                         <strong>Progress Notes:</strong> {m.notes}
@@ -253,52 +376,69 @@ export function SupervisorReviewManagementPage() {
                       </p>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openCompletePopup(m)}
-                    className="self-start px-3.5 py-1.5 rounded-full border border-[#15803D] text-[#15803D] text-label-sm font-bold hover:bg-[#DCFCE7] inline-flex items-center gap-1"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {m.status === 'completed' ? 'View / Edit Progress & Attendance' : 'Complete & Record Attendance'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCompletePopup(m);
+                      }}
+                      className="px-3.5 py-1.5 rounded-full border border-[#15803D] text-[#15803D] text-label-sm font-bold hover:bg-[#DCFCE7] inline-flex items-center gap-1"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {m.status === 'completed' ? 'Progress & Attendance' : 'Complete & Attendance'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openManagePopup(m);
+                      }}
+                      className="px-3.5 py-1.5 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#EFE2FA] inline-flex items-center gap-1"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      Edit / Delete
+                    </button>
+                  </div>
                 </div>
               );
             })}
           </div>
         </div>
       )}
-
-      {/* Official Coordinator Review Schedules */}
-      <div className="flex flex-col gap-3">
-        <h2 className="font-headline text-title-md text-[#3B0764]">Official Coordinator Review Schedule</h2>
-        {schedules.length === 0 ? (
-          <EmptyState title="No Reviews Scheduled Yet" description="Review schedules published by the Coordinator will appear here." />
-        ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {schedules.map((s) => {
-            const completed = marks.filter((m) => m.stage === s.stage && m.is_submitted).length;
-            return (
-              <div key={s.id} className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
-                    Stage {s.stage}
-                  </span>
-                  <StatusBadge status={s.status} />
-                </div>
-                <h3 className="font-headline text-title-md text-[#3B0764] mt-1">{s.title}</h3>
-                <p className="text-body-md text-[#A16207] font-bold flex items-center gap-1.5">
-                  <Calendar className="w-4 h-4 text-light-primary" />
-                  {format(new Date(s.scheduled_date), 'dd MMM yyyy')} &bull; <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
-                </p>
-                <p className="text-label-md text-[#3B0764] mt-2">
-                  Evaluated: {completed} / {teams.length} teams
-                </p>
-              </div>
-            );
-          })}
+        </>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <h2 className="font-headline text-title-md text-[#3B0764]">Official Coordinator Review Schedule</h2>
+          {schedules.length === 0 ? (
+            <EmptyState title="No Reviews Scheduled Yet" description="Review schedules published by the Coordinator will appear here." />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {schedules.map((s) => {
+                const completed = marks.filter((m) => m.stage === s.stage && m.is_submitted).length;
+                return (
+                  <div key={s.id} className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                        Stage {s.stage}
+                      </span>
+                      <StatusBadge status={s.status} />
+                    </div>
+                    <h3 className="font-headline text-title-md text-[#3B0764] mt-1">{s.title}</h3>
+                    <p className="text-body-md text-[#A16207] font-bold flex items-center gap-1.5">
+                      <Calendar className="w-4 h-4 text-light-primary" />
+                      {format(new Date(s.scheduled_date), 'dd MMM yyyy')} &bull; <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
+                    </p>
+                    <p className="text-label-md text-[#3B0764] mt-2">
+                      Evaluated: {completed} / {teams.length} teams
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-        )}
-      </div>
+      )}
 
       {/* Complete Monitoring Session Popup */}
       <Modal
@@ -365,6 +505,96 @@ export function SupervisorReviewManagementPage() {
           </button>
         </form>
       </Modal>
+      {/* Manage / Edit / Delete Monitoring Session Popup */}
+      <Modal
+        open={Boolean(managingSession)}
+        onClose={() => setManagingSession(null)}
+        title={`Manage Schedule — ${managingSession?.title || ''}`}
+        subtitle="Update session details, view student-uploaded PDF, or delete this monitoring session."
+        size="md"
+      >
+        {managingSession && (
+          <form onSubmit={handleUpdateSession} className="flex flex-col gap-3.5">
+            {managingSession.document_path && (
+              <div className="p-3 rounded-xl bg-[#F9F6FB] border border-[#E5E0EB] flex items-center justify-between gap-2">
+                <span className="text-label-md text-[#3B0764] truncate inline-flex items-center gap-1.5">
+                  <FileText className="w-4 h-4 text-[#681B91]" />
+                  {managingSession.document_name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openSessionDocPreview(managingSession)}
+                  className="px-3 py-1 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold hover:bg-[#681B91] hover:text-white shrink-0"
+                >
+                  View Document
+                </button>
+              </div>
+            )}
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm text-[#3B0764]">Session Title</label>
+              <input type="text" required value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1">
+                <label className="text-label-sm text-[#3B0764]">Date</label>
+                <input type="date" required value={editDate} onChange={(e) => setEditDate(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-label-sm text-[#3B0764]">Time</label>
+                <input type="time" value={editTime} onChange={(e) => setEditTime(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1">
+                <label className="text-label-sm text-[#3B0764]">Venue / Meet Link</label>
+                <input type="text" value={editLocation} onChange={(e) => setEditLocation(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-label-sm text-[#3B0764]">Status</label>
+                <select value={editStatus} onChange={(e) => setEditStatus(e.target.value as Meeting['status'])} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md">
+                  <option value="scheduled">Scheduled</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm text-[#3B0764]">Agenda</label>
+              <textarea rows={2} value={editAgenda} onChange={(e) => setEditAgenda(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(managingSession)}
+                className="px-4 py-2 rounded-full border border-[#DC2626] text-[#DC2626] text-label-md font-bold hover:bg-[#FEE2E2] inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete Schedule
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="px-5 py-2 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50"
+              >
+                {savingEdit ? 'Saving...' : 'Update Schedule'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteSession}
+        loading={deleting}
+        variant="danger"
+        title="Delete Monitoring Schedule?"
+        message={`Remove "${deleteTarget?.title}"? This action cannot be undone.`}
+        confirmLabel="Delete"
+      />
+
+      <PdfPreviewModal open={docPreviewOpen} onClose={() => setDocPreviewOpen(false)} title={docPreviewTitle} url={docPreviewUrl} mimeType="application/pdf" />
     </div>
   );
 }

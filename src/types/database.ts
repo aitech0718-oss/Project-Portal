@@ -353,6 +353,10 @@ export interface Meeting {
   status: 'scheduled' | 'completed' | 'cancelled';
   notes?: string | null;
   attendance_records?: Record<string, 'present' | 'absent' | 'late' | 'excused'> | null;
+  document_name?: string | null;
+  document_path?: string | null;
+  uploaded_by?: string | null;
+  uploaded_at?: string | null;
   created_at: string;
 }
 

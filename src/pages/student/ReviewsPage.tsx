@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, UploadCloud, FileText, Eye, Lock, ArrowRight, CheckCircle2, Clock, Globe2 } from 'lucide-react';
+import { Calendar, UploadCloud, FileText, Eye, Lock, ArrowRight, CheckCircle2, Clock, Globe2, MapPin, Link as LinkIcon, MessageSquare } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -11,7 +11,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { FileUploadField } from '@/components/ui/FileUploadField';
 import { Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { ReviewSchedule, ReviewSubmission, ReviewMarks, ReviewRemark, AcademicSettings, SdgSubmission } from '@/types/database';
+import type { ReviewSchedule, ReviewSubmission, ReviewMarks, ReviewRemark, AcademicSettings, SdgSubmission, Meeting } from '@/types/database';
 
 export function ReviewsPage() {
   const { teamId, user } = useAuth();
@@ -20,7 +20,9 @@ export function ReviewsPage() {
   const readiness = useTeamReadiness(teamId);
 
   const [loading, setLoading] = useState(true);
+  const [viewTab, setViewTab] = useState<'reviews' | 'monitoring'>('reviews');
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
   const [sdgSubmissions, setSdgSubmissions] = useState<SdgSubmission[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
@@ -28,6 +30,10 @@ export function ReviewsPage() {
   const [settings, setSettings] = useState<AcademicSettings | null>(null);
 
   const [activeScheduleId, setActiveScheduleId] = useState<string | null>(null);
+  const [activeMeeting, setActiveMeeting] = useState<Meeting | null>(null);
+  const [meetingFile, setMeetingFile] = useState<File | null>(null);
+  const [meetingFileError, setMeetingFileError] = useState<string | null>(null);
+  const [uploadingMeetingDoc, setUploadingMeetingDoc] = useState(false);
   const [selectedSdgId, setSelectedSdgId] = useState<string>('');
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -58,15 +64,17 @@ export function ReviewsPage() {
     setSettings((setRes.data as AcademicSettings) || null);
 
     if (teamId) {
-      const [subRes, mrkRes, remRes, sdgRes] = await Promise.all([
+      const [subRes, mrkRes, remRes, sdgRes, mtgRes] = await Promise.all([
         supabase.from('review_submissions').select('*').eq('team_id', teamId),
         supabase.from('review_marks').select('*').eq('team_id', teamId),
         supabase.from('review_remarks').select('*, author:profiles(full_name)').eq('team_id', teamId),
         supabase.from('sdg_submissions').select('*').eq('team_id', teamId).order('created_at', { ascending: false }),
+        supabase.from('meetings').select('*').eq('team_id', teamId).order('meeting_date', { ascending: false }),
       ]);
       setSubmissions((subRes.data || []) as ReviewSubmission[]);
       setMarks((mrkRes.data || []) as ReviewMarks[]);
       setRemarks((remRes.data || []) as ReviewRemark[]);
+      setMeetings((mtgRes.data || []) as Meeting[]);
       const sdgs = (sdgRes.data || []) as SdgSubmission[];
       setSdgSubmissions(sdgs);
       if (sdgs.length > 0 && !selectedSdgId) setSelectedSdgId(sdgs[0].id);
@@ -175,6 +183,58 @@ export function ReviewsPage() {
     }
   };
 
+  const handleMeetingFileChange = (f: File | null) => {
+    setMeetingFileError(null);
+    if (f) {
+      const err = validateFileForBucket(f, 'review-submissions');
+      if (err) {
+        setMeetingFileError(err);
+        setMeetingFile(null);
+        return;
+      }
+    }
+    setMeetingFile(f);
+  };
+
+  const handleUploadMeetingDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeMeeting || !teamId || !user || !meetingFile) return;
+    setUploadingMeetingDoc(true);
+    try {
+      const uploaded = await uploadBucketFile('review-submissions', `${teamId}/monitoring/${activeMeeting.id}`, meetingFile);
+      const { error } = await supabase
+        .from('meetings')
+        .update({
+          document_name: uploaded.fileName,
+          document_path: uploaded.path,
+          uploaded_by: user.id,
+          uploaded_at: new Date().toISOString(),
+        })
+        .eq('id', activeMeeting.id);
+      if (error) throw error;
+      toast.success('Document Uploaded', `Uploaded ${uploaded.fileName} for ${activeMeeting.title}.`);
+      setMeetingFile(null);
+      setActiveMeeting(null);
+      load();
+    } catch (err) {
+      toast.error('Upload Failed', err instanceof Error ? err.message : 'Could not upload document.');
+    } finally {
+      setUploadingMeetingDoc(false);
+    }
+  };
+
+  const openMeetingDocPreview = async (m: Meeting) => {
+    if (!m.document_path) return;
+    try {
+      const url = await getSignedFileUrl('review-submissions', m.document_path);
+      setPreviewTitle(`${m.title} — ${m.document_name || 'Document'}`);
+      setPreviewUrl(url);
+      setPreviewOpen(true);
+    } catch (err) {
+      toast.error('Preview Unavailable', err instanceof Error ? err.message : 'Unable to load PDF.');
+    }
+  };
+
   if (loading) return <LoadingState message="Loading review stages..." />;
 
   const activeSch = activeScheduleId ? schedules.find((s) => s.id === activeScheduleId) || null : null;
@@ -187,16 +247,100 @@ export function ReviewsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-headline text-headline-md text-[#3B0764]">Project Reviews &amp; PDF Submissions</h1>
-        <p className="text-body-md text-[#6B6370]">
-          Click any scheduled review card to view full details, marks, remarks, and upload or view your review PDF.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Project Reviews &amp; Monitoring Sessions</h1>
+          <p className="text-body-md text-[#6B6370]">
+            Switch between official Coordinator Review Stages and Supervisor Monitoring Sessions.
+          </p>
+        </div>
+        <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full self-start">
+          <button
+            type="button"
+            onClick={() => setViewTab('reviews')}
+            className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+              viewTab === 'reviews' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
+            }`}
+          >
+            Main Reviews ({schedules.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewTab('monitoring')}
+            className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+              viewTab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
+            }`}
+          >
+            Monitoring Sessions ({meetings.length})
+          </button>
+        </div>
       </div>
 
       <SubmissionLockBanner readiness={readiness} actionLabel="Review PDF Upload" />
 
-      {schedules.length === 0 ? (
+      {viewTab === 'monitoring' ? (
+        meetings.length === 0 ? (
+          <div className="bg-light-surface border border-light-outline-variant rounded-xl p-8 text-center">
+            <p className="font-headline text-title-md text-[#3B0764]">No Monitoring Sessions Scheduled Yet</p>
+            <p className="text-body-md text-[#6B6370] mt-1">
+              Progress monitoring sessions scheduled by your Supervisor will appear here.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {meetings.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setActiveMeeting(m);
+                  setMeetingFile(null);
+                  setMeetingFileError(null);
+                }}
+                className="text-left bg-light-surface border border-light-outline-variant hover:border-light-primary rounded-xl p-5 shadow-card flex flex-col gap-3 transition-all"
+              >
+                <div className="flex items-start justify-between gap-2 w-full">
+                  <div>
+                    <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                      Monitoring Session
+                    </span>
+                    <h3 className="font-headline text-title-md text-[#3B0764] mt-2">{m.title}</h3>
+                  </div>
+                  <StatusBadge status={m.status} />
+                </div>
+                {m.agenda && <p className="text-body-md text-[#6B6370]">{m.agenda}</p>}
+                <div className="flex flex-wrap items-center gap-4 text-body-md text-[#6B6370]">
+                  <span className="inline-flex items-center gap-1.5 text-[#A16207] font-bold">
+                    <Calendar className="w-4 h-4 text-light-primary" />
+                    {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')}
+                  </span>
+                  {m.location_or_link && (
+                    <span className="inline-flex items-center gap-1.5">
+                      {m.location_or_link.startsWith('http') ? <LinkIcon className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
+                      {m.location_or_link}
+                    </span>
+                  )}
+                </div>
+                <div className="p-3 rounded-xl bg-[#F9F6FB] border border-light-outline-variant/60 flex items-center justify-between gap-2 w-full">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 text-light-primary shrink-0" />
+                    <span className="text-body-md text-[#3B0764] truncate">
+                      {m.document_name ? m.document_name : 'No document uploaded'}
+                    </span>
+                  </div>
+                  <StatusBadge status={m.document_name ? 'submitted' : 'pending'} label={m.document_name ? 'Uploaded' : 'Upload Needed'} />
+                </div>
+                {m.notes && (
+                  <div className="p-2.5 rounded-lg bg-[#FAF5FF] border border-[#E9D5FF] text-body-sm text-[#4C1D95] flex items-start gap-2 w-full">
+                    <MessageSquare className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                    <span>{m.notes}</span>
+                  </div>
+                )}
+              </button>
+            ))}
+          </div>
+        )
+      ) : schedules.length === 0 ? (
         <div className="bg-light-surface border border-light-outline-variant rounded-xl p-8 text-center">
           <p className="font-headline text-title-md text-[#3B0764]">No Review Schedules Published Yet</p>
           <p className="text-body-md text-[#6B6370] mt-1">
@@ -476,6 +620,68 @@ export function ReviewsPage() {
                 >
                   <UploadCloud className="w-4 h-4" />
                   <span>{uploading ? 'Uploading...' : activeSub ? 'Replace Review PDF' : 'Upload Review PDF'}</span>
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(activeMeeting)}
+        onClose={() => setActiveMeeting(null)}
+        title={activeMeeting?.title || 'Monitoring Session'}
+        subtitle={activeMeeting ? format(new Date(activeMeeting.meeting_date), 'dd MMM yyyy, hh:mm a') : undefined}
+        size="md"
+      >
+        {activeMeeting && (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-body-md text-[#6B6370]">{activeMeeting.agenda || 'Progress monitoring session'}</span>
+              <StatusBadge status={activeMeeting.status} />
+            </div>
+            {activeMeeting.notes && (
+              <div className="p-3 rounded-xl bg-[#FAF5FF] border border-[#E9D5FF] text-body-md text-[#4C1D95]">
+                <strong>Supervisor Progress Notes:</strong> {activeMeeting.notes}
+              </div>
+            )}
+            {activeMeeting.document_path && (
+              <div className="p-3.5 rounded-xl bg-[#F9F6FB] border border-light-outline-variant flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-label-md text-[#3B0764] truncate">Uploaded: {activeMeeting.document_name}</p>
+                  <StatusBadge status="submitted" label="Uploaded" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openMeetingDocPreview(activeMeeting)}
+                  className="px-3.5 py-1.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold hover:bg-light-primary hover:text-white inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <Eye className="w-3.5 h-3.5" /> View Document
+                </button>
+              </div>
+            )}
+            {!readiness.ready ? (
+              <div className="p-3 rounded-xl bg-[#FEF9C3] text-[#854D0E] text-label-md flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>Finalize your team and receive Supervisor allocation to upload documents.</span>
+              </div>
+            ) : (
+              <form onSubmit={handleUploadMeetingDoc} className="flex flex-col gap-3 pt-2 border-t border-light-outline-variant">
+                <FileUploadField
+                  label={activeMeeting.document_path ? 'Replace Session Document (PDF, Max 15 MB)' : 'Upload Session Document (PDF, Max 15 MB)'}
+                  accept="application/pdf,.pdf"
+                  maxSizeMb={15}
+                  selectedFile={meetingFile}
+                  onFileSelect={handleMeetingFileChange}
+                  error={meetingFileError}
+                />
+                <button
+                  type="submit"
+                  disabled={uploadingMeetingDoc || !meetingFile}
+                  className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <UploadCloud className="w-4 h-4" />
+                  <span>{uploadingMeetingDoc ? 'Uploading...' : activeMeeting.document_path ? 'Replace Document' : 'Upload Document'}</span>
                 </button>
               </form>
             )}

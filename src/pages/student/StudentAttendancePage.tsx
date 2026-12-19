@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarCheck, Calendar, MapPin, Link as LinkIcon } from 'lucide-react';
+import { CalendarCheck, Calendar, BarChart3 } from 'lucide-react';
 import { format } from 'date-fns';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
-import type { AttendanceRecord, ReviewSchedule, Meeting } from '@/types/database';
+import type { AttendanceRecord, ReviewSchedule, Meeting, TeamMemberWithStudent } from '@/types/database';
 
 export function StudentAttendancePage() {
   const { teamId, student } = useAuth();
@@ -14,6 +15,7 @@ export function StudentAttendancePage() {
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -33,10 +35,15 @@ export function StudentAttendancePage() {
         .select('*')
         .eq('team_id', teamId)
         .order('meeting_date', { ascending: false }),
-    ]).then(([aRes, sRes, mRes]) => {
+      supabase
+        .from('team_members')
+        .select('*, student:students(*, profile:profiles(*))')
+        .eq('team_id', teamId),
+    ]).then(([aRes, sRes, mRes, memRes]) => {
       setAttendance((aRes.data || []) as AttendanceRecord[]);
       setSchedules(((sRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date)));
       setMeetings((mRes.data || []) as Meeting[]);
+      setMembers((memRes.data || []) as TeamMemberWithStudent[]);
       setLoading(false);
     });
   }, [teamId]);
@@ -47,6 +54,30 @@ export function StudentAttendancePage() {
   const activeReviewList = viewMode === 'mine' ? myAttendance : attendance;
   const reviewPresent = activeReviewList.filter((a) => a.status === 'present' || a.status === 'late').length;
   const reviewPct = activeReviewList.length > 0 ? Math.round((reviewPresent / activeReviewList.length) * 100) : 0;
+
+  const recordedMeetings = meetings.filter(
+    (m) => m.attendance_records && Object.keys(m.attendance_records).length > 0
+  );
+
+  const studentReviewChartData = members.map((mem) => {
+    const recs = attendance.filter((a) => a.student_id === mem.student_id);
+    const pres = recs.filter((a) => a.status === 'present' || a.status === 'late').length;
+    return {
+      name: (mem.student?.profile?.full_name || mem.student?.register_number || 'Student').split(' ')[0],
+      pct: recs.length > 0 ? Math.round((pres / recs.length) * 100) : 0,
+    };
+  });
+
+  const studentMonChartData = members.map((mem) => {
+    const recs = recordedMeetings
+      .map((m) => m.attendance_records?.[mem.student_id])
+      .filter(Boolean);
+    const pres = recs.filter((st) => st === 'present' || st === 'late').length;
+    return {
+      name: (mem.student?.profile?.full_name || mem.student?.register_number || 'Student').split(' ')[0],
+      pct: recs.length > 0 ? Math.round((pres / recs.length) * 100) : 0,
+    };
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -75,7 +106,7 @@ export function StudentAttendancePage() {
               tab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
             }`}
           >
-            Monitoring Sessions ({meetings.length})
+            Monitoring Sessions ({recordedMeetings.length})
           </button>
         </div>
       </div>
@@ -117,6 +148,26 @@ export function StudentAttendancePage() {
               </div>
             </div>
           </div>
+
+          {studentReviewChartData.length > 0 && attendance.length > 0 && (
+            <div className="p-4 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC]">
+              <p className="text-label-md font-bold text-[#3B0764] mb-3 inline-flex items-center gap-1.5">
+                <BarChart3 className="w-4 h-4 text-[#681B91]" />
+                Student-wise Review Attendance (%)
+              </p>
+              <div className="h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={studentReviewChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E5E0EB" />
+                    <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#3B0764' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: '#6B6370' }} unit="%" />
+                    <Tooltip formatter={(v) => [`${v}%`, 'Present']} />
+                    <Bar dataKey="pct" fill="#681B91" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
 
           {activeReviewList.length === 0 ? (
             <p className="text-body-md text-[#6B6370]">No review attendance recorded yet.</p>
@@ -167,41 +218,59 @@ export function StudentAttendancePage() {
           )}
         </div>
       ) : (
-        <div className="flex flex-col gap-4">
-          {meetings.length === 0 ? (
+        <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-4">
+          <div>
+            <h2 className="font-headline text-title-md text-[#3B0764]">Monitoring Sessions — Date &amp; Session-wise Attendance</h2>
+            <p className="text-body-md text-[#6B6370]">Only recorded monitoring session attendance is shown below (separate from Main 4 Reviews).</p>
+          </div>
+
+          {studentMonChartData.length > 0 && recordedMeetings.length > 0 && (
+            <div className="p-4 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC]">
+              <p className="text-label-md font-bold text-[#3B0764] mb-3 inline-flex items-center gap-1.5">
+                <BarChart3 className="w-4 h-4 text-[#681B91]" />
+                Student-wise Monitoring Attendance (%)
+              </p>
+              <div className="h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={studentMonChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E5E0EB" />
+                    <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#3B0764' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: '#6B6370' }} unit="%" />
+                    <Tooltip formatter={(v) => [`${v}%`, 'Present']} />
+                    <Bar dataKey="pct" fill="#681B91" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+
+          {recordedMeetings.length === 0 ? (
             <EmptyState
               icon={Calendar}
-              title="No Monitoring Sessions Scheduled"
-              description="Supervisor project monitoring sessions and their separate attendance will appear here."
+              title="No Monitoring Attendance Recorded Yet"
+              description="Date-wise and session-wise monitoring attendance will appear here once marked by your Supervisor."
             />
           ) : (
-            meetings.map((m) => {
-              const myMonitoringStatus = student?.id ? m.attendance_records?.[student.id] : undefined;
-              return (
-                <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="font-headline text-title-md text-[#3B0764]">{m.title}</h2>
-                    <div className="flex items-center gap-2">
-                      {myMonitoringStatus && <StatusBadge status={myMonitoringStatus} label={`Attendance: ${myMonitoringStatus}`} />}
-                      <StatusBadge status={m.status} />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {recordedMeetings.map((m) => {
+                const myMonitoringStatus = student?.id ? m.attendance_records?.[student.id] : undefined;
+                return (
+                  <div key={m.id} className="p-3.5 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC] flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-mono text-label-sm font-bold text-[#5B1682]">
+                        {format(new Date(m.meeting_date), 'dd MMM yyyy')}
+                      </p>
+                      <p className="text-label-md text-[#3B0764] truncate mt-0.5">{m.title}</p>
                     </div>
-                  </div>
-                  <p className="text-body-md text-[#6B6370]">{m.notes || m.agenda || 'Project progress monitoring session'}</p>
-                  <div className="flex flex-wrap items-center gap-4 text-label-md text-[#A16207] font-bold">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Calendar className="w-4 h-4 text-[#681B91]" />
-                      {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')}
-                    </span>
-                    {m.location_or_link && (
-                      <span className="inline-flex items-center gap-1.5 text-[#6B6370] font-normal">
-                        {m.location_or_link.startsWith('http') ? <LinkIcon className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
-                        {m.location_or_link}
-                      </span>
+                    {myMonitoringStatus ? (
+                      <StatusBadge status={myMonitoringStatus} />
+                    ) : (
+                      <span className="text-label-sm text-[#6B6370]">Not Marked</span>
                     )}
                   </div>
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
           )}
         </div>
       )}
