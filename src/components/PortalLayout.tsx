@@ -19,6 +19,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { useAuth, getRoleHomePath } from '@/contexts/AuthContext';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { getNotificationTargetRoute } from '@/lib/notificationRoute';
 import type { NotificationItem, PortalRole } from '@/types/database';
 import { Modal } from '@/components/ui/Modal';
 
@@ -181,33 +182,6 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
     setDrawerOpen(false);
   }, [location.pathname]);
 
-  const getNotifRoute = (category: NotificationItem['category']): string => {
-    const r = activeRole || role;
-    if (r === 'student') {
-      if (category === 'review' || category === 'submission') return '/student/reviews';
-      if (category === 'instruction') return '/student/instructions';
-      if (category === 'allocation') return '/student/team-details';
-      return '/student/dashboard';
-    }
-    if (r === 'supervisor') {
-      if (category === 'review') return '/supervisor/review-management';
-      if (category === 'submission') return '/supervisor/submissions';
-      if (category === 'instruction') return '/supervisor/instructions';
-      if (category === 'allocation') return '/supervisor/my-teams';
-      return '/supervisor/dashboard';
-    }
-    if (r === 'reviewer') {
-      if (category === 'review') return '/reviewer/schedule';
-      if (category === 'submission') return '/reviewer/submissions';
-      if (category === 'allocation') return '/reviewer/allotted-teams';
-      return '/reviewer/dashboard';
-    }
-    if (category === 'review') return '/coordinator/review-scheduling';
-    if (category === 'submission') return '/coordinator/submissions';
-    if (category === 'allocation') return '/coordinator/teams';
-    return '/coordinator/dashboard';
-  };
-
   const handleOpenTopNotif = async (n: NotificationItem) => {
     if (user && !n.is_read) {
       await supabase
@@ -216,7 +190,7 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
       loadNotifications();
     }
     setNotifMenuOpen(false);
-    navigate(getNotifRoute(n.category));
+    navigate(getNotificationTargetRoute(n, activeRole || role));
   };
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;

@@ -5,37 +5,10 @@ import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
-import type { NotificationItem, PortalRole } from '@/types/database';
+import { getNotificationTargetRoute } from '@/lib/notificationRoute';
+import type { NotificationItem } from '@/types/database';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
-
-function getNotificationRoute(category: NotificationItem['category'], role: PortalRole | null): string {
-  const r = role || 'student';
-  if (r === 'student') {
-    if (category === 'review' || category === 'submission') return '/student/reviews';
-    if (category === 'instruction') return '/student/instructions';
-    if (category === 'allocation') return '/student/team-details';
-    return '/student/dashboard';
-  }
-  if (r === 'supervisor') {
-    if (category === 'review') return '/supervisor/reviews';
-    if (category === 'submission') return '/supervisor/submissions';
-    if (category === 'instruction') return '/supervisor/instructions';
-    if (category === 'allocation') return '/supervisor/my-teams';
-    return '/supervisor/dashboard';
-  }
-  if (r === 'reviewer') {
-    if (category === 'review') return '/reviewer/schedule';
-    if (category === 'submission') return '/reviewer/submissions';
-    if (category === 'allocation') return '/reviewer/allotted-teams';
-    return '/reviewer/dashboard';
-  }
-  // coordinator
-  if (category === 'review') return '/coordinator/review-scheduling';
-  if (category === 'submission') return '/coordinator/submissions';
-  if (category === 'allocation') return '/coordinator/teams';
-  return '/coordinator/dashboard';
-}
 
 export function NotificationsPage() {
   const { user, activeRole } = useAuth();
@@ -91,7 +64,7 @@ export function NotificationsPage() {
         .from('notification_reads')
         .upsert({ notification_id: item.id, user_id: user.id }, { onConflict: 'notification_id,user_id' });
     }
-    navigate(getNotificationRoute(item.category, activeRole));
+    navigate(getNotificationTargetRoute(item, activeRole));
   };
 
   const visible = filter === 'unread' ? items.filter((i) => !i.is_read) : items;
