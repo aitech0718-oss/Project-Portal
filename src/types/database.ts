@@ -352,6 +352,7 @@ export interface Meeting {
   location_or_link?: string | null;
   status: 'scheduled' | 'completed' | 'cancelled';
   notes?: string | null;
+  attendance_records?: Record<string, 'present' | 'absent' | 'late' | 'excused'> | null;
   created_at: string;
 }
 

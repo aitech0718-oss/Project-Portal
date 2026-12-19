@@ -8,7 +8,7 @@ import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 import type { Meeting } from '@/types/database';
 
 export function MeetingsPage() {
-  const { teamId } = useAuth();
+  const { teamId, student } = useAuth();
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -36,9 +36,9 @@ export function MeetingsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">Meetings</h1>
-        <p className="text-body-md text-light-on-surface-variant">
-          Upcoming supervisor syncs, meeting agendas, and past meeting records.
+        <h1 className="font-headline text-headline-md text-[#3B0764]">Supervisor Monitoring Sessions</h1>
+        <p className="text-body-md text-[#6B6370]">
+          Progress monitoring sessions scheduled by your Supervisor (separate from the 4 main reviews), with progress comments and monitoring attendance.
         </p>
       </div>
 
@@ -74,16 +74,22 @@ export function MeetingsPage() {
           {history.length > 0 && (
             <div className="flex flex-col gap-3">
               <h2 className="font-headline text-title-md text-light-on-surface">Meeting History ({history.length})</h2>
-              {history.map((m) => (
-                <div key={m.id} className="bg-light-surface-container-low border border-light-outline-variant rounded-md p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-label-lg text-light-on-surface">{m.title}</p>
-                    <StatusBadge status={m.status} />
+              {history.map((m) => {
+                const myAtt = student?.id ? m.attendance_records?.[student.id] : undefined;
+                return (
+                  <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-label-lg text-[#3B0764] font-bold">{m.title}</p>
+                      <div className="flex items-center gap-2">
+                        {myAtt && <StatusBadge status={myAtt} label={`Monitoring: ${myAtt}`} />}
+                        <StatusBadge status={m.status} />
+                      </div>
+                    </div>
+                    <p className="text-body-md text-[#6B6370]">{m.notes || m.agenda}</p>
+                    <p className="text-label-sm text-[#A16207] font-bold">{format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')}</p>
                   </div>
-                  <p className="text-body-md text-light-on-surface-variant mt-1">{m.notes || m.agenda}</p>
-                  <p className="text-label-sm text-light-outline mt-1.5">{format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

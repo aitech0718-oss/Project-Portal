@@ -7,9 +7,9 @@ import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
 import { MarksEntryPanel } from '@/components/MarksEntryPanel';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { PdfPreviewModal } from '@/components/ui/Modal';
+import { Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
-import type { Team, ReviewSchedule, ReviewSubmission, ReviewMarks, Meeting } from '@/types/database';
+import type { Team, TeamMemberWithStudent, ReviewSchedule, ReviewSubmission, ReviewMarks, Meeting } from '@/types/database';
 
 function useSupervisedTeams() {
   const { faculty } = useAuth();
@@ -49,6 +49,12 @@ export function SupervisorReviewManagementPage() {
   const [sessionLocation, setSessionLocation] = useState('');
   const [sessionAgenda, setSessionAgenda] = useState('');
   const [savingSession, setSavingSession] = useState(false);
+
+  const [completingSession, setCompletingSession] = useState<Meeting | null>(null);
+  const [sessionMembers, setSessionMembers] = useState<TeamMemberWithStudent[]>([]);
+  const [sessionAttendance, setSessionAttendance] = useState<Record<string, 'present' | 'absent' | 'late' | 'excused'>>({});
+  const [sessionComments, setSessionComments] = useState('');
+  const [savingComplete, setSavingComplete] = useState(false);
 
   const loadData = useCallback(() => {
     supabase.from('review_schedules').select('*').order('stage').then(({ data }) => {
@@ -114,10 +120,41 @@ export function SupervisorReviewManagementPage() {
     }
   };
 
-  const markSessionCompleted = async (id: string) => {
-    const { error } = await supabase.from('meetings').update({ status: 'completed' }).eq('id', id);
+  const openCompletePopup = async (m: Meeting) => {
+    setCompletingSession(m);
+    setSessionComments(m.notes || '');
+    const { data } = await supabase
+      .from('team_members')
+      .select('*, student:students(*, profile:profiles(*))')
+      .eq('team_id', m.team_id);
+    const mems = (data || []) as TeamMemberWithStudent[];
+    setSessionMembers(mems);
+    const initial: Record<string, 'present' | 'absent' | 'late' | 'excused'> = {};
+    mems.forEach((mem) => {
+      initial[mem.student_id] = m.attendance_records?.[mem.student_id] || 'present';
+    });
+    setSessionAttendance(initial);
+  };
+
+  const handleCompleteSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!completingSession) return;
+    setSavingComplete(true);
+    const { error } = await supabase
+      .from('meetings')
+      .update({
+        status: 'completed',
+        notes: sessionComments.trim() || 'Progress checked',
+        attendance_records: sessionAttendance,
+      })
+      .eq('id', completingSession.id);
+    setSavingComplete(false);
     if (error) toast.error('Update Failed', error.message);
-    else loadData();
+    else {
+      toast.success('Monitoring Session Completed', 'Progress comments and monitoring attendance saved.');
+      setCompletingSession(null);
+      loadData();
+    }
   };
 
   if (teamsLoading) return <LoadingState />;
@@ -205,17 +242,25 @@ export function SupervisorReviewManagementPage() {
                     <p className="text-label-md text-[#A16207] mt-1.5">
                       {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')} &bull; <span className="text-[#6B6370]">{m.location_or_link || 'TBA'}</span>
                     </p>
+                    {m.notes && (
+                      <p className="text-body-md text-[#3B0764] bg-[#F9F6FB] p-2.5 rounded-lg mt-2 border border-[#E5E0EB]">
+                        <strong>Progress Notes:</strong> {m.notes}
+                      </p>
+                    )}
+                    {m.attendance_records && Object.keys(m.attendance_records).length > 0 && (
+                      <p className="text-label-sm text-[#15803D] font-bold mt-1.5">
+                        Monitoring Attendance: {Object.values(m.attendance_records).filter((v) => v === 'present' || v === 'late').length} / {Object.keys(m.attendance_records).length} Present
+                      </p>
+                    )}
                   </div>
-                  {m.status === 'scheduled' && (
-                    <button
-                      type="button"
-                      onClick={() => markSessionCompleted(m.id)}
-                      className="self-start px-3.5 py-1.5 rounded-full border border-[#15803D] text-[#15803D] text-label-sm font-bold hover:bg-[#DCFCE7] inline-flex items-center gap-1"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Mark Progress Checked
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => openCompletePopup(m)}
+                    className="self-start px-3.5 py-1.5 rounded-full border border-[#15803D] text-[#15803D] text-label-sm font-bold hover:bg-[#DCFCE7] inline-flex items-center gap-1"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {m.status === 'completed' ? 'View / Edit Progress & Attendance' : 'Complete & Record Attendance'}
+                  </button>
                 </div>
               );
             })}
@@ -254,6 +299,72 @@ export function SupervisorReviewManagementPage() {
         </div>
         )}
       </div>
+
+      {/* Complete Monitoring Session Popup */}
+      <Modal
+        open={Boolean(completingSession)}
+        onClose={() => setCompletingSession(null)}
+        title={`Complete Monitoring Session — ${completingSession?.title || ''}`}
+        subtitle="Record separate monitoring attendance (not mixed with 4 main review attendance) and progress comments."
+        size="lg"
+      >
+        <form onSubmit={handleCompleteSession} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <label className="text-label-md text-[#3B0764] font-bold">Monitoring Attendance</label>
+            {sessionMembers.map((mem) => (
+              <div key={mem.id} className="p-3 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div>
+                  <p className="text-label-md text-[#3B0764]">{mem.student?.profile?.full_name || 'Student'}</p>
+                  <p className="font-mono text-label-sm text-[#5B1682]">{mem.student?.register_number}</p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(['present', 'absent', 'late', 'excused'] as const).map((st) => {
+                    const active = sessionAttendance[mem.student_id] === st;
+                    const cls =
+                      st === 'present'
+                        ? active ? 'bg-[#16A34A] text-white border-[#16A34A]' : 'bg-white text-[#15803D] border-[#BBF7D0]'
+                        : st === 'absent'
+                          ? active ? 'bg-[#DC2626] text-white border-[#DC2626]' : 'bg-white text-[#B91C1C] border-[#FECACA]'
+                          : st === 'late'
+                            ? active ? 'bg-[#D97706] text-white border-[#D97706]' : 'bg-white text-[#B45309] border-[#FDE68A]'
+                            : active ? 'bg-[#2563EB] text-white border-[#2563EB]' : 'bg-white text-[#1D4ED8] border-[#BFDBFE]';
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setSessionAttendance((prev) => ({ ...prev, [mem.student_id]: st }))}
+                        className={`px-3 py-1 rounded-full text-label-sm font-bold capitalize border ${cls}`}
+                      >
+                        {st}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-label-md text-[#3B0764] font-bold">Progress Comments</label>
+            <textarea
+              rows={3}
+              required
+              value={sessionComments}
+              onChange={(e) => setSessionComments(e.target.value)}
+              placeholder="Summarize project progress, blockers, and next steps..."
+              className="px-3.5 py-2.5 rounded-xl border border-[#D9D2E3] text-body-md"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingComplete}
+            className="py-2.5 px-5 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50"
+          >
+            {savingComplete ? 'Saving...' : 'Mark Done & Save Monitoring'}
+          </button>
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download } from 'lucide-react';
+import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download, Plus, Edit3, LayoutGrid, Table as TableIcon } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -7,24 +7,32 @@ import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
 import { exportToCsv, exportPrintPdf } from '@/services/exportService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { PdfPreviewModal } from '@/components/ui/Modal';
+import { Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { ReviewSchedule, ReviewMarks, ReviewSubmission, Team, TeamMemberWithStudent } from '@/types/database';
+import type { ReviewSchedule, ReviewMarks, ReviewSubmission, Team, TeamMemberWithStudent, Meeting } from '@/types/database';
 
 export function CoordinatorReviewSchedulingPage() {
   const { user } = useAuth();
   const toast = useToast();
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
+  const [monitoringSessions, setMonitoringSessions] = useState<Array<Meeting & { team?: Team }>>([]);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<ReviewSchedule | null>(null);
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
-  const [reviewType, setReviewType] = useState<'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general'>('general');
   const [title, setTitle] = useState('');
   const [date, setDate] = useState('');
   const [venue, setVenue] = useState('');
+  const [status, setStatus] = useState<ReviewSchedule['status']>('scheduled');
+  const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from('review_schedules').select('*').order('stage');
+    const [{ data }, { data: mData }] = await Promise.all([
+      supabase.from('review_schedules').select('*').order('stage'),
+      supabase.from('meetings').select('*, team:teams(team_code, team_name)').order('meeting_date', { ascending: false }).limit(20),
+    ]);
     setSchedules((data || []) as ReviewSchedule[]);
+    setMonitoringSessions((mData || []) as Array<Meeting & { team?: Team }>);
     setLoading(false);
   }, []);
 
@@ -32,9 +40,51 @@ export function CoordinatorReviewSchedulingPage() {
     load();
   }, [load]);
 
+  const openNew = () => {
+    setEditing(null);
+    setStage(0);
+    setTitle('');
+    setDate('');
+    setVenue('');
+    setStatus('scheduled');
+    setModalOpen(true);
+  };
+
+  const openEdit = (s: ReviewSchedule) => {
+    setEditing(s);
+    setStage(s.stage);
+    setTitle(s.title);
+    setDate(s.scheduled_date);
+    setVenue(s.venue || '');
+    setStatus(s.status);
+    setModalOpen(true);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !date) return;
+    setSaving(true);
+    if (editing) {
+      const { error } = await supabase
+        .from('review_schedules')
+        .update({
+          stage,
+          title: title.trim(),
+          scheduled_date: date,
+          venue: venue.trim() || 'TBA',
+          status,
+        })
+        .eq('id', editing.id);
+      setSaving(false);
+      if (error) toast.error('Update Failed', error.message);
+      else {
+        toast.success('Review Schedule Updated');
+        setModalOpen(false);
+        load();
+      }
+      return;
+    }
+
     const { error } = await supabase.from('review_schedules').insert({
       stage,
       title: title.trim(),
@@ -42,9 +92,11 @@ export function CoordinatorReviewSchedulingPage() {
       start_time: '09:30:00',
       end_time: '16:30:00',
       venue: venue.trim() || 'TBA',
-      review_type: reviewType,
+      review_type: 'general',
+      status,
       created_by: user?.id,
     });
+    setSaving(false);
     if (error) toast.error('Schedule Failed', error.message);
     else {
       await supabase.from('notifications').insert({
@@ -54,9 +106,7 @@ export function CoordinatorReviewSchedulingPage() {
         created_by: user?.id,
       });
       toast.success('Review Scheduled & Users Notified');
-      setTitle('');
-      setDate('');
-      setVenue('');
+      setModalOpen(false);
       load();
     }
   };
@@ -65,71 +115,132 @@ export function CoordinatorReviewSchedulingPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">Review Scheduling</h1>
-        <p className="text-body-md text-light-on-surface-variant">Configure 0th, 1st, 2nd, and 3rd review schedules and notify participants.</p>
-      </div>
-
-      <form onSubmit={handleSave} className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-        <div className="flex flex-col gap-1">
-          <label className="text-label-md">Review Track</label>
-          <select value={reviewType} onChange={(e) => setReviewType(e.target.value as 'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general')} className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md">
-            <option value="supervisor">Supervisor Review</option>
-            <option value="internal_reviewer">Internal Reviewer</option>
-            <option value="external_reviewer">External Reviewer</option>
-            <option value="general">General</option>
-          </select>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Review Scheduling</h1>
+          <p className="text-body-md text-[#6B6370]">Schedule 0th, 1st, 2nd, and 3rd reviews and notify all participants.</p>
         </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-label-md">Stage</label>
-          <select value={stage} onChange={(e) => setStage(Number(e.target.value) as 0 | 1 | 2 | 3)} className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md">
-            <option value={0}>0th Review</option>
-            <option value={1}>1st Review</option>
-            <option value={2}>2nd Review</option>
-            <option value={3}>3rd Review</option>
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-label-md">Title</label>
-          <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Review title" className="px-3 py-2 rounded border border-light-outline-variant text-body-md" />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-label-md">Date &amp; Venue</label>
-          <div className="flex gap-2">
-            <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="w-1/2 px-2 py-2 rounded border border-light-outline-variant text-body-md" />
-            <input type="text" value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="Venue" className="w-1/2 px-2 py-2 rounded border border-light-outline-variant text-body-md" />
-          </div>
-        </div>
-        <button type="submit" className="py-2 px-4 rounded bg-light-primary text-light-on-primary text-label-lg">
-          Schedule &amp; Notify
+        <button
+          type="button"
+          onClick={openNew}
+          className="px-4 py-2.5 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] inline-flex items-center gap-2 self-start"
+        >
+          <Plus className="w-4 h-4" /> Schedule Review
         </button>
-      </form>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {schedules.map((s) => (
-          <div key={s.id} className="bg-light-surface border border-light-outline-variant rounded-xl p-4 shadow-card flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-mono-sm text-light-primary">Stage {s.stage}</span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-semibold">
-                  {s.review_type === 'supervisor'
-                    ? 'Supervisor Review'
-                    : s.review_type === 'internal_reviewer'
-                      ? 'Internal Reviewer'
-                      : s.review_type === 'external_reviewer'
-                        ? 'External Reviewer'
-                        : 'General'}
-                </span>
-              </div>
-              <p className="text-label-lg text-light-on-surface mt-1">{s.title}</p>
-              <p className="text-body-md text-light-on-surface-variant flex items-center gap-1.5 mt-0.5">
-                <Calendar className="w-4 h-4" /> {format(new Date(s.scheduled_date), 'dd MMM yyyy')} &bull; {s.venue}
-              </p>
-            </div>
-            <StatusBadge status={s.status} />
-          </div>
-        ))}
       </div>
+
+      {schedules.length === 0 ? (
+        <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center">
+          <p className="font-headline text-title-md text-[#3B0764]">No Reviews Scheduled Yet</p>
+          <p className="text-body-md text-[#6B6370] mt-1">Click &ldquo;Schedule Review&rdquo; above to publish 0th, 1st, 2nd, or 3rd review dates.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {schedules.map((s) => (
+            <div key={s.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col justify-between gap-4">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                    {s.stage === 0 ? '0th Review' : s.stage === 1 ? '1st Review' : s.stage === 2 ? '2nd Review' : '3rd Review'}
+                  </span>
+                  <StatusBadge status={s.status} />
+                </div>
+                <h2 className="font-headline text-title-md text-[#3B0764] mt-2">{s.title}</h2>
+                <p className="text-body-md text-[#A16207] font-bold flex items-center gap-1.5 mt-1">
+                  <Calendar className="w-4 h-4 text-[#681B91]" />
+                  {format(new Date(s.scheduled_date), 'dd MMM yyyy')} &bull;{' '}
+                  <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
+                </p>
+              </div>
+              <div className="pt-3 border-t border-[#E5E0EB]/70 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => openEdit(s)}
+                  className="px-3.5 py-1.5 rounded-full border border-[#D9D2E3] text-label-sm font-bold text-[#3B0764] hover:border-[#681B91] hover:text-[#681B91] inline-flex items-center gap-1.5"
+                >
+                  <Edit3 className="w-3.5 h-3.5" /> Edit Schedule
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? 'Edit Review Schedule' : 'Schedule New Review'}
+        subtitle="Configure stage, date, venue, and notify all students and faculty."
+        size="md"
+      >
+        <form onSubmit={handleSave} className="flex flex-col gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm text-[#3B0764]">Review Stage</label>
+              <select value={stage} onChange={(e) => setStage(Number(e.target.value) as 0 | 1 | 2 | 3)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md">
+                <option value={0}>0th Review (Max 25)</option>
+                <option value={1}>1st Review (Max 50)</option>
+                <option value={2}>2nd Review (Max 50)</option>
+                <option value={3}>3rd Review (Max 50)</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm text-[#3B0764]">Status</label>
+              <select value={status} onChange={(e) => setStatus(e.target.value as ReviewSchedule['status'])} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md">
+                <option value="scheduled">Scheduled</option>
+                <option value="ongoing">Ongoing</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-label-sm text-[#3B0764]">Review Title</label>
+            <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. 0th Review — Problem Statement & SDG" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm text-[#A16207]">Scheduled Date *</label>
+              <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm text-[#3B0764]">Venue / Link</label>
+              <input type="text" value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="Seminar Hall / Lab" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+            </div>
+          </div>
+          <button type="submit" disabled={saving} className="py-2.5 px-4 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50 mt-1">
+            {saving ? 'Saving...' : editing ? 'Save Changes' : 'Schedule & Notify'}
+          </button>
+        </form>
+      </Modal>
+
+      {/* Synced Supervisor Monitoring Sessions */}
+      {monitoringSessions.length > 0 && (
+        <div className="flex flex-col gap-3 pt-2">
+          <div>
+            <h2 className="font-headline text-title-md text-[#3B0764]">Supervisor Monitoring Sessions (Synced)</h2>
+            <p className="text-body-md text-[#6B6370]">Progress-only sessions scheduled by Supervisors (separate from the 4 main reviews).</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {monitoringSessions.map((m) => (
+              <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                    {m.team?.team_code || 'Team'}
+                  </span>
+                  <StatusBadge status={m.status} />
+                </div>
+                <p className="text-label-lg text-[#3B0764] mt-1">{m.title}</p>
+                {m.notes && <p className="text-body-md text-[#6B6370]">{m.notes}</p>}
+                <p className="text-label-sm text-[#A16207] font-bold">
+                  {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')} &bull;{' '}
+                  <span className="font-normal text-[#6B6370]">{m.location_or_link || 'TBA'}</span>
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -137,6 +248,7 @@ export function CoordinatorReviewSchedulingPage() {
 export function CoordinatorStudentMarksPage() {
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
   const [viewMode, setViewMode] = useState<'team' | 'student'>('student');
+  const [viewLayout, setViewLayout] = useState<'table' | 'cards'>('table');
   const [teams, setTeams] = useState<Team[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
@@ -150,9 +262,13 @@ export function CoordinatorStudentMarksPage() {
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
       supabase.from('academic_settings').select('external_review_enabled').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
     ]).then(([tRes, mRes, memRes, setRes]) => {
-      setTeams((tRes.data || []) as Team[]);
+      const sortedTeams = ((tRes.data || []) as Team[]).sort((a, b) => (a.team_code || '').localeCompare(b.team_code || ''));
+      const sortedMembers = ((memRes.data || []) as TeamMemberWithStudent[]).sort((a, b) =>
+        (a.student?.register_number || '').localeCompare(b.student?.register_number || '')
+      );
+      setTeams(sortedTeams);
       setMarks((mRes.data || []) as ReviewMarks[]);
-      setMembers((memRes.data || []) as TeamMemberWithStudent[]);
+      setMembers(sortedMembers);
       setExternalEnabled(Boolean((setRes.data as { external_review_enabled?: boolean } | null)?.external_review_enabled));
       setLoading(false);
     });
@@ -307,28 +423,134 @@ export function CoordinatorStudentMarksPage() {
           ))}
         </div>
 
-        <div className="inline-flex rounded-full bg-[#F3EFF6] p-1">
-          <button
-            type="button"
-            onClick={() => setViewMode('student')}
-            className={`px-3.5 py-1 rounded-full text-label-sm font-bold transition-colors ${
-              viewMode === 'student' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
-            }`}
-          >
-            Student-Wise (Allocated)
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('team')}
-            className={`px-3.5 py-1 rounded-full text-label-sm font-bold transition-colors ${
-              viewMode === 'team' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
-            }`}
-          >
-            Team-Wise
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-full bg-[#F3EFF6] p-1">
+            <button
+              type="button"
+              onClick={() => setViewLayout('table')}
+              className={`px-3 py-1 rounded-full text-label-sm font-bold inline-flex items-center gap-1 transition-colors ${
+                viewLayout === 'table' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
+              }`}
+            >
+              <TableIcon className="w-3.5 h-3.5" /> Table
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewLayout('cards')}
+              className={`px-3 py-1 rounded-full text-label-sm font-bold inline-flex items-center gap-1 transition-colors ${
+                viewLayout === 'cards' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" /> Cards
+            </button>
+          </div>
+
+          <div className="inline-flex rounded-full bg-[#F3EFF6] p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('student')}
+              className={`px-3.5 py-1 rounded-full text-label-sm font-bold transition-colors ${
+                viewMode === 'student' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
+              }`}
+            >
+              Roll No Order
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('team')}
+              className={`px-3.5 py-1 rounded-full text-label-sm font-bold transition-colors ${
+                viewMode === 'team' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
+              }`}
+            >
+              Team ID Order
+            </button>
+          </div>
         </div>
       </div>
 
+      {viewLayout === 'cards' ? (
+        viewMode === 'student' ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {members.map((m) => {
+              const t = teams.find((x) => x.id === m.team_id);
+              const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
+              const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
+              const extR = externalEnabled ? marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer') : undefined;
+              const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
+              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+              return (
+                <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
+                      {m.student?.register_number || '—'}
+                    </span>
+                    <span className="font-mono text-label-sm text-[#6B6370]">{t?.team_code || '—'}</span>
+                  </div>
+                  <p className="text-label-lg text-[#3B0764] truncate">{m.student?.profile?.full_name || 'Student'}</p>
+                  <div className={`grid ${externalEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-center`}>
+                    <div className="p-2 rounded-lg bg-[#F9F6FB]">
+                      <p className="text-label-sm text-[#6B6370]">Supervisor</p>
+                      <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{sup ? `${sup.total_marks}/${sup.max_marks}` : '—'}</p>
+                    </div>
+                    <div className="p-2 rounded-lg bg-[#F9F6FB]">
+                      <p className="text-label-sm text-[#6B6370]">Internal</p>
+                      <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{intR ? `${intR.total_marks}/${intR.max_marks}` : '—'}</p>
+                    </div>
+                    {externalEnabled && (
+                      <div className="p-2 rounded-lg bg-[#F9F6FB]">
+                        <p className="text-label-sm text-[#6B6370]">External</p>
+                        <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</p>
+                      </div>
+                    )}
+                  </div>
+                  <div className="pt-2 border-t border-[#E5E0EB] flex items-center justify-between">
+                    <span className="text-label-sm text-[#6B6370]">Average</span>
+                    <span className="font-mono text-mono-sm font-bold text-[#681B91]">{avg}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {teams.map((t) => {
+              const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
+              const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
+              const extR = externalEnabled ? marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer') : undefined;
+              const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
+              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+              return (
+                <div key={t.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-3">
+                  <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full self-start">
+                    {t.team_code}
+                  </span>
+                  <p className="text-label-lg text-[#3B0764] truncate">{t.team_name}</p>
+                  <div className={`grid ${externalEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-center`}>
+                    <div className="p-2 rounded-lg bg-[#F9F6FB]">
+                      <p className="text-label-sm text-[#6B6370]">Supervisor</p>
+                      <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{sup ? `${sup.total_marks}/${sup.max_marks}` : '—'}</p>
+                    </div>
+                    <div className="p-2 rounded-lg bg-[#F9F6FB]">
+                      <p className="text-label-sm text-[#6B6370]">Internal</p>
+                      <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{intR ? `${intR.total_marks}/${intR.max_marks}` : '—'}</p>
+                    </div>
+                    {externalEnabled && (
+                      <div className="p-2 rounded-lg bg-[#F9F6FB]">
+                        <p className="text-label-sm text-[#6B6370]">External</p>
+                        <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</p>
+                      </div>
+                    )}
+                  </div>
+                  <div className="pt-2 border-t border-[#E5E0EB] flex items-center justify-between">
+                    <span className="text-label-sm text-[#6B6370]">Average</span>
+                    <span className="font-mono text-mono-sm font-bold text-[#681B91]">{avg}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : (
       <div className="bg-light-surface border border-light-outline-variant rounded-xl overflow-x-auto shadow-card">
         {viewMode === 'student' ? (
           <table className="w-full text-left border-collapse">
@@ -404,6 +626,7 @@ export function CoordinatorStudentMarksPage() {
         </table>
         )}
       </div>
+      )}
     </div>
   );
 }

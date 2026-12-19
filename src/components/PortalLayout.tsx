@@ -175,6 +175,50 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
     }
   };
 
+  useEffect(() => {
+    setNotifMenuOpen(false);
+    setProfileMenuOpen(false);
+    setDrawerOpen(false);
+  }, [location.pathname]);
+
+  const getNotifRoute = (category: NotificationItem['category']): string => {
+    const r = activeRole || role;
+    if (r === 'student') {
+      if (category === 'review' || category === 'submission') return '/student/reviews';
+      if (category === 'instruction') return '/student/instructions';
+      if (category === 'allocation') return '/student/team-details';
+      return '/student/dashboard';
+    }
+    if (r === 'supervisor') {
+      if (category === 'review') return '/supervisor/review-management';
+      if (category === 'submission') return '/supervisor/submissions';
+      if (category === 'instruction') return '/supervisor/instructions';
+      if (category === 'allocation') return '/supervisor/my-teams';
+      return '/supervisor/dashboard';
+    }
+    if (r === 'reviewer') {
+      if (category === 'review') return '/reviewer/schedule';
+      if (category === 'submission') return '/reviewer/submissions';
+      if (category === 'allocation') return '/reviewer/allotted-teams';
+      return '/reviewer/dashboard';
+    }
+    if (category === 'review') return '/coordinator/review-scheduling';
+    if (category === 'submission') return '/coordinator/submissions';
+    if (category === 'allocation') return '/coordinator/teams';
+    return '/coordinator/dashboard';
+  };
+
+  const handleOpenTopNotif = async (n: NotificationItem) => {
+    if (user && !n.is_read) {
+      await supabase
+        .from('notification_reads')
+        .upsert({ notification_id: n.id, user_id: user.id }, { onConflict: 'notification_id,user_id' });
+      loadNotifications();
+    }
+    setNotifMenuOpen(false);
+    navigate(getNotifRoute(n.category));
+  };
+
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   const markAllRead = async () => {
@@ -459,43 +503,56 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
               </button>
 
               {notifMenuOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[90vw] bg-light-surface border border-light-outline-variant rounded-md shadow-ambient z-40 overflow-hidden">
-                  <div className="px-4 py-3 border-b border-light-outline-variant flex items-center justify-between">
-                    <span className="text-label-lg text-light-on-surface">Notifications</span>
-                    {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={markAllRead}
-                        className="inline-flex items-center gap-1 text-label-md text-light-primary hover:underline"
-                      >
-                        <CheckCheck className="w-3.5 h-3.5" />
-                        Mark all read
-                      </button>
-                    )}
+                <>
+                  <div
+                    className="fixed inset-0 z-30 bg-black/20 sm:bg-transparent"
+                    onClick={() => setNotifMenuOpen(false)}
+                  />
+                  <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-80 bg-white border border-[#E5E0EB] rounded-2xl shadow-ambient z-40 overflow-hidden">
+                    <div className="px-4 py-3 border-b border-[#E5E0EB] flex items-center justify-between">
+                      <span className="text-label-lg text-[#3B0764] font-bold">Notifications</span>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllRead}
+                          className="inline-flex items-center gap-1 text-label-md text-light-primary hover:underline"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" />
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-72 overflow-y-auto divide-y divide-[#E5E0EB]/60">
+                      {notifications.length === 0 ? (
+                        <p className="p-4 text-body-md text-[#6B6370] text-center">No notifications yet.</p>
+                      ) : (
+                        notifications.slice(0, 6).map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => handleOpenTopNotif(n)}
+                            className={`w-full text-left px-4 py-3 transition-colors hover:bg-[#F3EFF6] ${
+                              n.is_read ? 'bg-white' : 'bg-[#FAF6FD]'
+                            }`}
+                          >
+                            <p className="text-label-md text-[#3B0764] font-semibold">{n.title}</p>
+                            <p className="text-body-md text-[#6B6370] line-clamp-2 mt-0.5">{n.message}</p>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifMenuOpen(false);
+                        navigate(`/${role}/notifications`);
+                      }}
+                      className="w-full py-2.5 text-center text-label-md font-bold text-[#681B91] bg-[#FAF8FC] border-t border-[#E5E0EB] hover:bg-[#F3EFF6]"
+                    >
+                      View all notifications
+                    </button>
                   </div>
-                  <div className="max-h-72 overflow-y-auto divide-y divide-light-outline-variant/60">
-                    {notifications.length === 0 ? (
-                      <p className="p-4 text-body-md text-light-on-surface-variant text-center">No notifications yet.</p>
-                    ) : (
-                      notifications.slice(0, 6).map((n) => (
-                        <div key={n.id} className={`px-4 py-3 ${n.is_read ? 'bg-light-surface' : 'bg-light-surface-container-low'}`}>
-                          <p className="text-label-md text-light-on-surface">{n.title}</p>
-                          <p className="text-body-md text-light-on-surface-variant line-clamp-2 mt-0.5">{n.message}</p>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNotifMenuOpen(false);
-                      navigate(`/${role}/notifications`);
-                    }}
-                    className="w-full py-2.5 text-center text-label-md text-light-primary bg-light-surface-container-low border-t border-light-outline-variant hover:bg-light-surface-container"
-                  >
-                    View all notifications
-                  </button>
-                </div>
+                </>
               )}
             </div>
 
