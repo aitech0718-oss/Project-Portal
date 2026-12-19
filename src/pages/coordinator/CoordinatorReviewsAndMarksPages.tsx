@@ -16,6 +16,7 @@ export function CoordinatorReviewSchedulingPage() {
   const toast = useToast();
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [monitoringSessions, setMonitoringSessions] = useState<Array<Meeting & { team?: Team }>>([]);
+  const [viewTab, setViewTab] = useState<'reviews' | 'monitoring'>('reviews');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ReviewSchedule | null>(null);
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
@@ -117,50 +118,100 @@ export function CoordinatorReviewSchedulingPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-headline text-headline-md text-[#3B0764]">Review Scheduling</h1>
-          <p className="text-body-md text-[#6B6370]">Schedule 0th, 1st, 2nd, and 3rd reviews and notify all participants.</p>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Review Scheduling &amp; Monitoring</h1>
+          <p className="text-body-md text-[#6B6370]">Switch between official Main Reviews (0th–3rd) and synced Supervisor Monitoring Sessions.</p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="px-4 py-2.5 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] inline-flex items-center gap-2 self-start"
-        >
-          <Plus className="w-4 h-4" /> Schedule Review
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
+          <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full">
+            <button
+              type="button"
+              onClick={() => setViewTab('reviews')}
+              className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+                viewTab === 'reviews' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
+              }`}
+            >
+              Main Reviews ({schedules.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('monitoring')}
+              className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+                viewTab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
+              }`}
+            >
+              Monitoring Sessions ({monitoringSessions.length})
+            </button>
+          </div>
+          {viewTab === 'reviews' && (
+            <button
+              type="button"
+              onClick={openNew}
+              className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] inline-flex items-center gap-2"
+            >
+              <Plus className="w-4 h-4" /> Schedule Review
+            </button>
+          )}
+        </div>
       </div>
 
-      {schedules.length === 0 ? (
+      {viewTab === 'reviews' ? (
+        schedules.length === 0 ? (
+          <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center">
+            <p className="font-headline text-title-md text-[#3B0764]">No Reviews Scheduled Yet</p>
+            <p className="text-body-md text-[#6B6370] mt-1">Click &ldquo;Schedule Review&rdquo; above to publish 0th, 1st, 2nd, or 3rd review dates.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {schedules.map((s) => (
+              <div key={s.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                      {s.stage === 0 ? '0th Review' : s.stage === 1 ? '1st Review' : s.stage === 2 ? '2nd Review' : '3rd Review'}
+                    </span>
+                    <StatusBadge status={s.status} />
+                  </div>
+                  <h2 className="font-headline text-title-md text-[#3B0764] mt-2">{s.title}</h2>
+                  <p className="text-body-md text-[#A16207] font-bold flex items-center gap-1.5 mt-1">
+                    <Calendar className="w-4 h-4 text-[#681B91]" />
+                    {format(new Date(s.scheduled_date), 'dd MMM yyyy')} &bull;{' '}
+                    <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
+                  </p>
+                </div>
+                <div className="pt-3 border-t border-[#E5E0EB]/70 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(s)}
+                    className="px-3.5 py-1.5 rounded-full border border-[#D9D2E3] text-label-sm font-bold text-[#3B0764] hover:border-[#681B91] hover:text-[#681B91] inline-flex items-center gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Edit Schedule
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      ) : monitoringSessions.length === 0 ? (
         <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center">
-          <p className="font-headline text-title-md text-[#3B0764]">No Reviews Scheduled Yet</p>
-          <p className="text-body-md text-[#6B6370] mt-1">Click &ldquo;Schedule Review&rdquo; above to publish 0th, 1st, 2nd, or 3rd review dates.</p>
+          <p className="font-headline text-title-md text-[#3B0764]">No Monitoring Sessions Scheduled Yet</p>
+          <p className="text-body-md text-[#6B6370] mt-1">Supervisor project monitoring sessions will appear here once scheduled.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {schedules.map((s) => (
-            <div key={s.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
-                    {s.stage === 0 ? '0th Review' : s.stage === 1 ? '1st Review' : s.stage === 2 ? '2nd Review' : '3rd Review'}
-                  </span>
-                  <StatusBadge status={s.status} />
-                </div>
-                <h2 className="font-headline text-title-md text-[#3B0764] mt-2">{s.title}</h2>
-                <p className="text-body-md text-[#A16207] font-bold flex items-center gap-1.5 mt-1">
-                  <Calendar className="w-4 h-4 text-[#681B91]" />
-                  {format(new Date(s.scheduled_date), 'dd MMM yyyy')} &bull;{' '}
-                  <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
-                </p>
+          {monitoringSessions.map((m) => (
+            <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                  {m.team?.team_code || 'Team'}
+                </span>
+                <StatusBadge status={m.status} />
               </div>
-              <div className="pt-3 border-t border-[#E5E0EB]/70 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => openEdit(s)}
-                  className="px-3.5 py-1.5 rounded-full border border-[#D9D2E3] text-label-sm font-bold text-[#3B0764] hover:border-[#681B91] hover:text-[#681B91] inline-flex items-center gap-1.5"
-                >
-                  <Edit3 className="w-3.5 h-3.5" /> Edit Schedule
-                </button>
-              </div>
+              <p className="text-label-lg text-[#3B0764] mt-1">{m.title}</p>
+              {m.notes && <p className="text-body-md text-[#6B6370]">{m.notes}</p>}
+              <p className="text-label-sm text-[#A16207] font-bold">
+                {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')} &bull;{' '}
+                <span className="font-normal text-[#6B6370]">{m.location_or_link || 'TBA'}</span>
+              </p>
             </div>
           ))}
         </div>
@@ -213,34 +264,6 @@ export function CoordinatorReviewSchedulingPage() {
           </button>
         </form>
       </Modal>
-
-      {/* Synced Supervisor Monitoring Sessions */}
-      {monitoringSessions.length > 0 && (
-        <div className="flex flex-col gap-3 pt-2">
-          <div>
-            <h2 className="font-headline text-title-md text-[#3B0764]">Supervisor Monitoring Sessions (Synced)</h2>
-            <p className="text-body-md text-[#6B6370]">Progress-only sessions scheduled by Supervisors (separate from the 4 main reviews).</p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {monitoringSessions.map((m) => (
-              <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
-                    {m.team?.team_code || 'Team'}
-                  </span>
-                  <StatusBadge status={m.status} />
-                </div>
-                <p className="text-label-lg text-[#3B0764] mt-1">{m.title}</p>
-                {m.notes && <p className="text-body-md text-[#6B6370]">{m.notes}</p>}
-                <p className="text-label-sm text-[#A16207] font-bold">
-                  {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')} &bull;{' '}
-                  <span className="font-normal text-[#6B6370]">{m.location_or_link || 'TBA'}</span>
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
