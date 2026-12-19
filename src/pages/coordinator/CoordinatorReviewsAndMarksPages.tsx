@@ -27,53 +27,19 @@ export function CoordinatorReviewSchedulingPage() {
   const [venue, setVenue] = useState('');
   const [status, setStatus] = useState<ReviewSchedule['status']>('scheduled');
   const [isPublished, setIsPublished] = useState(true);
-  const [externalReviewEnabled, setExternalReviewEnabled] = useState(false);
-  const [settingsId, setSettingsId] = useState<string | null>(null);
-  const [togglingExt, setTogglingExt] = useState(false);
+  const [externalForStage, setExternalForStage] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    const [{ data }, { data: mData }, { data: setData }] = await Promise.all([
+    const [{ data }, { data: mData }] = await Promise.all([
       supabase.from('review_schedules').select('*').order('stage'),
       supabase.from('meetings').select('*, team:teams(team_code, team_name)').order('meeting_date', { ascending: false }).limit(20),
-      supabase.from('academic_settings').select('id, external_review_enabled').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
     setSchedules((data || []) as ReviewSchedule[]);
     setMonitoringSessions((mData || []) as Array<Meeting & { team?: Team }>);
-    if (setData) {
-      setSettingsId((setData as { id: string }).id);
-      setExternalReviewEnabled(Boolean((setData as { external_review_enabled?: boolean }).external_review_enabled));
-    }
     setLoading(false);
   }, []);
-
-  const toggleExternalReview = async () => {
-    if (!settingsId) return;
-    const next = !externalReviewEnabled;
-    setTogglingExt(true);
-    const { error } = await supabase
-      .from('academic_settings')
-      .update({ external_review_enabled: next, updated_by: user?.id })
-      .eq('id', settingsId);
-    setTogglingExt(false);
-    if (error) {
-      toast.error('Update Failed', error.message);
-      return;
-    }
-    setExternalReviewEnabled(next);
-    toast.success(
-      next ? 'External Review Enabled' : 'External Review Disabled',
-      next ? 'External Reviewer evaluation & marks columns are now active.' : 'External Review is now hidden.'
-    );
-    void logActivity({
-      actorId: user?.id,
-      actorRole: 'coordinator',
-      action: next ? 'external_review_enabled' : 'external_review_disabled',
-      entityType: 'academic_settings',
-      entityId: settingsId,
-    });
-  };
 
   useEffect(() => {
     load();
@@ -87,6 +53,7 @@ export function CoordinatorReviewSchedulingPage() {
     setVenue('');
     setStatus('scheduled');
     setIsPublished(false);
+    setExternalForStage(false);
     setModalOpen(true);
   };
 
@@ -98,7 +65,33 @@ export function CoordinatorReviewSchedulingPage() {
     setVenue(s.venue || '');
     setStatus(s.status);
     setIsPublished(s.is_published !== false);
+    setExternalForStage(Boolean(s.external_review_enabled));
     setModalOpen(true);
+  };
+
+  const toggleScheduleExternalReview = async (s: ReviewSchedule) => {
+    const nextExt = !s.external_review_enabled;
+    const { error } = await supabase
+      .from('review_schedules')
+      .update({ external_review_enabled: nextExt })
+      .eq('id', s.id);
+    if (error) {
+      toast.error('Update Failed', error.message);
+      return;
+    }
+    toast.success(
+      nextExt ? `External Review Enabled (Stage ${s.stage})` : `External Review Disabled (Stage ${s.stage})`,
+      nextExt ? 'External Reviewer evaluation is active for this review.' : 'External Reviewer evaluation hidden for this review.'
+    );
+    void logActivity({
+      actorId: user?.id,
+      actorRole: 'coordinator',
+      action: nextExt ? 'review_external_enabled' : 'review_external_disabled',
+      entityType: 'review_schedules',
+      entityId: s.id,
+      details: { stage: s.stage, title: s.title },
+    });
+    load();
   };
 
   const togglePublishSchedule = async (s: ReviewSchedule) => {
@@ -153,6 +146,7 @@ export function CoordinatorReviewSchedulingPage() {
           venue: venue.trim() || 'TBA',
           status,
           is_published: finalPublished,
+          external_review_enabled: externalForStage,
         })
         .eq('id', editing.id);
       setSaving(false);
@@ -183,6 +177,7 @@ export function CoordinatorReviewSchedulingPage() {
       review_type: 'general',
       status,
       is_published: finalPublished,
+      external_review_enabled: externalForStage,
       created_by: user?.id,
     });
     setSaving(false);
@@ -240,27 +235,13 @@ export function CoordinatorReviewSchedulingPage() {
             </button>
           </div>
           {viewTab === 'reviews' && (
-            <>
-              <button
-                type="button"
-                disabled={togglingExt || !settingsId}
-                onClick={toggleExternalReview}
-                className={`px-3.5 py-2 rounded-full text-label-sm font-bold border transition-colors ${
-                  externalReviewEnabled
-                    ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
-                    : 'bg-white border-[#D9D2E3] text-[#6B6370] hover:border-[#681B91]'
-                }`}
-              >
-                External Review: {externalReviewEnabled ? 'Enabled' : 'Disabled'}
-              </button>
-              <button
-                type="button"
-                onClick={openNew}
-                className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] inline-flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" /> Schedule Review
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={openNew}
+              className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] inline-flex items-center gap-2"
+            >
+              <Plus className="w-4 h-4" /> Schedule Review
+            </button>
           )}
         </div>
       </div>
@@ -298,25 +279,38 @@ export function CoordinatorReviewSchedulingPage() {
                     <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
                   </p>
                 </div>
-                <div className="pt-3 border-t border-[#E5E0EB]/70 flex items-center justify-end gap-2">
+                <div className="pt-3 border-t border-[#E5E0EB]/70 flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => togglePublishSchedule(s)}
-                    className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold inline-flex items-center gap-1.5 ${
-                      s.is_published === false
-                        ? 'bg-[#681B91] text-white hover:bg-[#521373]'
-                        : 'border border-[#D9D2E3] text-[#6B6370] hover:bg-[#FAF5FF]'
+                    onClick={() => toggleScheduleExternalReview(s)}
+                    className={`px-3 py-1.5 rounded-full text-label-sm font-bold border transition-colors ${
+                      s.external_review_enabled
+                        ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                        : 'bg-white border-[#D9D2E3] text-[#6B6370] hover:border-[#681B91]'
                     }`}
                   >
-                    {s.is_published === false ? 'Publish' : 'Unpublish'}
+                    External: {s.external_review_enabled ? 'On' : 'Off'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => openEdit(s)}
-                    className="px-3.5 py-1.5 rounded-full border border-[#D9D2E3] text-label-sm font-bold text-[#3B0764] hover:border-[#681B91] hover:text-[#681B91] inline-flex items-center gap-1.5"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" /> Edit Schedule
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => togglePublishSchedule(s)}
+                      className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold inline-flex items-center gap-1.5 ${
+                        s.is_published === false
+                          ? 'bg-[#681B91] text-white hover:bg-[#521373]'
+                          : 'border border-[#D9D2E3] text-[#6B6370] hover:bg-[#FAF5FF]'
+                      }`}
+                    >
+                      {s.is_published === false ? 'Publish' : 'Unpublish'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(s)}
+                      className="px-3.5 py-1.5 rounded-full border border-[#D9D2E3] text-label-sm font-bold text-[#3B0764] hover:border-[#681B91] hover:text-[#681B91] inline-flex items-center gap-1.5"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" /> Edit Schedule
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -435,6 +429,18 @@ export function CoordinatorReviewSchedulingPage() {
               <input type="text" value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="Seminar Hall / Lab" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
             </div>
           </div>
+          <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={externalForStage}
+              onChange={(e) => setExternalForStage(e.target.checked)}
+              className="w-4 h-4 accent-[#681B91]"
+            />
+            <div>
+              <span className="text-label-md font-bold text-[#3B0764] block">Enable External Review for this Stage</span>
+              <span className="text-body-sm text-[#6B6370]">Allow External Reviewer evaluation and marks column for this review.</span>
+            </div>
+          </label>
           <div className="flex flex-wrap items-center justify-end gap-2 mt-2 pt-2 border-t border-[#EFEAF4]">
             <button
               type="button"
@@ -466,7 +472,7 @@ export function CoordinatorStudentMarksPage() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
-  const [externalEnabled, setExternalEnabled] = useState(false);
+  const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -474,8 +480,8 @@ export function CoordinatorStudentMarksPage() {
       supabase.from('teams').select('*').order('team_code'),
       supabase.from('review_marks').select('*').eq('is_submitted', true),
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
-      supabase.from('academic_settings').select('external_review_enabled').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
-    ]).then(([tRes, mRes, memRes, setRes]) => {
+      supabase.from('review_schedules').select('*'),
+    ]).then(([tRes, mRes, memRes, schRes]) => {
       const sortedTeams = ((tRes.data || []) as Team[]).sort((a, b) => (a.team_code || '').localeCompare(b.team_code || ''));
       const sortedMembers = ((memRes.data || []) as TeamMemberWithStudent[]).sort((a, b) =>
         (a.student?.register_number || '').localeCompare(b.student?.register_number || '')
@@ -483,10 +489,12 @@ export function CoordinatorStudentMarksPage() {
       setTeams(sortedTeams);
       setMarks((mRes.data || []) as ReviewMarks[]);
       setMembers(sortedMembers);
-      setExternalEnabled(Boolean((setRes.data as { external_review_enabled?: boolean } | null)?.external_review_enabled));
+      setSchedules((schRes.data || []) as ReviewSchedule[]);
       setLoading(false);
     });
   }, []);
+
+  const externalEnabled = schedules.some((s) => s.stage === stage && Boolean(s.external_review_enabled));
 
   if (loading) return <LoadingState />;
 

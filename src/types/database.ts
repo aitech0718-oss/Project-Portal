@@ -196,6 +196,7 @@ export interface ReviewSchedule {
   review_type?: 'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general';
   team_id?: string | null;
   is_published?: boolean;
+  external_review_enabled?: boolean;
 }
 
 export interface ReviewCriterion {

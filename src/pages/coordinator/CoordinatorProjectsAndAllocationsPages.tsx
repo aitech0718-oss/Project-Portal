@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Plus, Edit3, UserPlus, Trash2, Check, ClipboardCheck } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { projectSchema } from '@/lib/validation';
@@ -8,7 +9,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { DataTable } from '@/components/ui/DataTable';
 import { Modal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { Project, Team, FacultyRecord, SupervisorAllocation, ReviewerAllocation, ReviewerAccount } from '@/types/database';
+import type { Project, Team, FacultyRecord, SupervisorAllocation, ReviewerAllocation, ReviewerAccount, Profile } from '@/types/database';
 import type { ColumnDef } from '@tanstack/react-table';
 
 export function CoordinatorProjectManagementPage() {
@@ -411,25 +412,26 @@ export function CoordinatorReviewerAllocationPage() {
   const toast = useToast();
   const [teams, setTeams] = useState<TeamReviewerRow[]>([]);
   const [reviewers, setReviewers] = useState<ReviewerAccount[]>([]);
-  const [externalEnabled, setExternalEnabled] = useState(false);
+  const [coordinators, setCoordinators] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTeam, setActiveTeam] = useState<TeamReviewerRow | null>(null);
-  const [slotType, setSlotType] = useState<'internal' | 'external'>('internal');
+  const [slotType, setSlotType] = useState<'internal' | 'external' | 'verifier'>('internal');
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [tRes, setRes, roleRes, aRes, sRes] = await Promise.all([
+    const [tRes, roleRes, coordRes, aRes, sRes, revAccRes] = await Promise.all([
       supabase.from('teams').select('*').order('team_code'),
-      supabase.from('academic_settings').select('external_review_enabled').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('user_roles').select('user_id').eq('role', 'reviewer').eq('is_active', true),
+      supabase.from('user_roles').select('user_id, profile:profiles(*)').eq('role', 'coordinator').eq('is_active', true),
       supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)'),
       supabase.from('supervisor_allocations').select('team_id, faculty:faculty(user_id, profile:profiles(full_name))'),
-    ]);
-    setExternalEnabled(Boolean((setRes.data as { external_review_enabled?: boolean } | null)?.external_review_enabled));
-    const [revAccRes] = await Promise.all([
       supabase.from('reviewer_accounts').select('*, profile:profiles(*)').order('reviewer_code'),
     ]);
+    const coordProfiles = ((coordRes.data || []) as unknown as Array<{ profile: Profile | null }>)
+      .map((r) => r.profile)
+      .filter((p): p is Profile => Boolean(p));
+    setCoordinators(coordProfiles);
 
     const reviewerUserIds = new Set(((roleRes.data || []) as Array<{ user_id: string }>).map((r) => r.user_id));
     setReviewers(((revAccRes.data || []) as ReviewerAccount[]).filter((r) => reviewerUserIds.has(r.user_id)));
@@ -456,7 +458,7 @@ export function CoordinatorReviewerAllocationPage() {
   }, [load]);
 
   const assignReviewer = async (rev: ReviewerAccount) => {
-    if (!activeTeam || !user) return;
+    if (!activeTeam || !user || slotType === 'verifier') return;
     if (activeTeam.supervisorUserId && activeTeam.supervisorUserId === rev.user_id) {
       toast.error('Different Faculty Required', `${rev.profile?.full_name || 'This faculty'} is already the Supervisor for ${activeTeam.team_code}.`);
       return;
@@ -487,6 +489,36 @@ export function CoordinatorReviewerAllocationPage() {
       setActiveTeam(null);
       load();
     }
+  };
+
+  const assignVerifier = async (coord: Profile) => {
+    if (!activeTeam || !user) return;
+    setSaving(true);
+    const { error } = await supabase
+      .from('teams')
+      .update({ verification_coordinator_id: coord.id })
+      .eq('id', activeTeam.id);
+    setSaving(false);
+    if (error) toast.error('Assignment Failed', error.message);
+    else {
+      toast.success('Verification Coordinator Assigned', `${coord.full_name} assigned to verify Main Review PDFs for ${activeTeam.team_code}.`);
+      void logActivity({
+        actorId: user.id,
+        actorRole: 'coordinator',
+        action: 'coordinator_assigned_to_team',
+        entityType: 'teams',
+        entityId: activeTeam.id,
+        details: { team_code: activeTeam.team_code, verification_coordinator_id: coord.id },
+      });
+      setActiveTeam(null);
+      load();
+    }
+  };
+
+  const removeVerifier = async (teamId: string) => {
+    const { error } = await supabase.from('teams').update({ verification_coordinator_id: null }).eq('id', teamId);
+    if (error) toast.error('Remove Failed', error.message);
+    else load();
   };
 
   const remove = async (id: string) => {
@@ -538,9 +570,9 @@ export function CoordinatorReviewerAllocationPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">Reviewer Allocation</h1>
+        <h1 className="font-headline text-headline-md text-light-on-surface">Panel &amp; Verifier Allocation</h1>
         <p className="text-body-md text-light-on-surface-variant">
-          Click a team card to assign Internal or External reviewers. Only users with the Reviewer role ({reviewers.length}) are shown.
+          Assign Internal Reviewer, External Reviewer, and Verification Coordinator (for Main Review PDFs) per team.
         </p>
       </div>
 
@@ -559,7 +591,7 @@ export function CoordinatorReviewerAllocationPage() {
               <p className="text-body-md text-light-on-surface-variant">{t.department}</p>
 
               <div className="flex flex-col gap-2 mt-3">
-                {(['internal', ...(externalEnabled ? (['external'] as const) : [])] as const).map((slot) => {
+                {(['internal', 'external'] as const).map((slot) => {
                   const assigned = t.assignedReviewers.find((a) => a.reviewer_type === slot);
                   return (
                     <div key={slot} className="p-2.5 rounded-lg bg-[#F9F6FB] border border-[#E5E0EB] flex items-center justify-between gap-2">
@@ -584,6 +616,31 @@ export function CoordinatorReviewerAllocationPage() {
                     </div>
                   );
                 })}
+                {(() => {
+                  const assignedCoord = coordinators.find((c) => c.id === t.verification_coordinator_id);
+                  return (
+                    <div className="p-2.5 rounded-lg bg-[#FAF5FF] border border-[#E9D5FF] flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-label-sm text-[#681B91] uppercase font-bold block">
+                          Verification Coordinator
+                        </span>
+                        <span className="text-label-md text-[#3B0764] truncate block">
+                          {assignedCoord ? assignedCoord.full_name : 'Unassigned'}
+                        </span>
+                      </div>
+                      {assignedCoord && (
+                        <button
+                          type="button"
+                          onClick={() => removeVerifier(t.id)}
+                          className="text-light-error hover:opacity-75 p-1 shrink-0"
+                          aria-label="Remove verification coordinator"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -607,30 +664,63 @@ export function CoordinatorReviewerAllocationPage() {
       <Modal
         open={Boolean(activeTeam)}
         onClose={() => setActiveTeam(null)}
-        title={`Assign Reviewer — ${activeTeam?.team_code || ''}`}
-        subtitle="Showing users with the Reviewer role. Select Internal or External slot, then click a reviewer card."
+        title={`Assign Panel & Verifier — ${activeTeam?.team_code || ''}`}
+        subtitle="Select Internal Reviewer, External Reviewer, or Verification Coordinator slot, then click a card."
         size="lg"
       >
         <div className="flex flex-col gap-4">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-label-md text-light-on-surface-variant">Slot Type:</span>
-            {(['internal', ...(externalEnabled ? (['external'] as const) : [])] as const).map((type) => (
+            {([
+              { id: 'internal', label: 'Internal Reviewer' },
+              { id: 'external', label: 'External Reviewer' },
+              { id: 'verifier', label: 'Verification Coordinator' },
+            ] as const).map((slot) => (
               <button
-                key={type}
+                key={slot.id}
                 type="button"
-                onClick={() => setSlotType(type)}
-                className={`px-3.5 py-1.5 rounded-full text-label-md capitalize border ${
-                  slotType === type
+                onClick={() => setSlotType(slot.id)}
+                className={`px-3.5 py-1.5 rounded-full text-label-md border ${
+                  slotType === slot.id
                     ? 'bg-light-primary text-light-on-primary border-light-primary'
                     : 'bg-light-surface border-light-outline-variant text-light-on-surface'
                 }`}
               >
-                {type} Reviewer (1 Faculty)
+                {slot.label}
               </button>
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-80 overflow-y-auto">
+          {slotType === 'verifier' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-80 overflow-y-auto">
+              {coordinators.map((c) => {
+                const isSame = activeTeam?.verification_coordinator_id === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => assignVerifier(c)}
+                    className={`p-4 rounded-xl border text-left transition-colors ${
+                      isSame
+                        ? 'border-light-primary bg-light-primary-container/50'
+                        : 'border-light-outline-variant bg-light-surface hover:border-light-primary hover:bg-light-surface-container-low'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-label-sm text-light-primary">COORDINATOR</span>
+                      {isSame && (
+                        <span className="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary text-label-sm">Assigned</span>
+                      )}
+                    </div>
+                    <p className="text-label-lg text-light-on-surface truncate mt-1">{c.full_name}</p>
+                    <p className="text-body-md text-light-on-surface-variant truncate">{c.email}</p>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-80 overflow-y-auto">
             {reviewers.map((r) => {
               const isSupervisor = Boolean(activeTeam?.supervisorUserId && activeTeam.supervisorUserId === r.user_id);
               const otherSlot = slotType === 'internal' ? 'external' : 'internal';
@@ -668,7 +758,8 @@ export function CoordinatorReviewerAllocationPage() {
                 </button>
               );
             })}
-          </div>
+            </div>
+          )}
         </div>
       </Modal>
     </div>

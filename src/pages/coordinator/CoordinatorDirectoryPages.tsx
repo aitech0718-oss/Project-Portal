@@ -1,14 +1,13 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Check, Plus, Users, Settings2, Trash2, AlertTriangle, Edit3 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { DataTable } from '@/components/ui/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
 import { LoadingState, EmptyState } from '@/components/ui/EmptyState';
-import type { StudentRecord, Team, FacultyRecord, ProjectAllocation, PortalRole, TeamMemberWithStudent, SupervisorAllocation, ReviewerAllocation, Profile } from '@/types/database';
+import type { StudentRecord, Team, FacultyRecord, ProjectAllocation, PortalRole, TeamMemberWithStudent, SupervisorAllocation, ReviewerAllocation } from '@/types/database';
 import type { ColumnDef } from '@tanstack/react-table';
 
 export function CoordinatorStudentManagementPage() {
@@ -239,11 +238,9 @@ export function CoordinatorTeamManagementPage() {
   const [teamMembersList, setTeamMembersList] = useState<TeamMemberWithStudent[]>([]);
   const [teamSupervisor, setTeamSupervisor] = useState<SupervisorAllocation | null>(null);
   const [teamReviewers, setTeamReviewers] = useState<ReviewerAllocation[]>([]);
-  const [coordinatorOptions, setCoordinatorOptions] = useState<Profile[]>([]);
   const [loadingTeamDetail, setLoadingTeamDetail] = useState(false);
   const [editName, setEditName] = useState('');
   const [editFinalized, setEditFinalized] = useState(false);
-  const [editVerifierId, setEditVerifierId] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -252,12 +249,7 @@ export function CoordinatorTeamManagementPage() {
     Promise.all([
       supabase.from('teams').select('*').order('team_code'),
       supabase.from('project_allocations').select('team_id, project:projects(project_code, title)'),
-      supabase.from('user_roles').select('user_id, profile:profiles(*)').eq('role', 'coordinator').eq('is_active', true),
-    ]).then(([tRes, aRes, cRes]) => {
-      const coords = ((cRes.data || []) as unknown as Array<{ profile: Profile | null }>)
-        .map((r) => r.profile)
-        .filter((p): p is Profile => Boolean(p));
-      setCoordinatorOptions(coords);
+    ]).then(([tRes, aRes]) => {
       const allocMap: Record<string, { code: string; title?: string }> = {};
       ((aRes.data || []) as unknown as Array<{ team_id: string; project?: { project_code: string; title?: string } }>).forEach((a) => {
         if (a.project?.project_code) allocMap[a.team_id] = { code: a.project.project_code, title: a.project.title };
@@ -282,7 +274,6 @@ export function CoordinatorTeamManagementPage() {
     setEditingTeam(t);
     setEditName(t.team_name);
     setEditFinalized(Boolean(t.is_finalized));
-    setEditVerifierId(t.verification_coordinator_id || '');
     setLoadingTeamDetail(true);
     const [mRes, sRes, rRes] = await Promise.all([
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', t.id),
@@ -305,22 +296,12 @@ export function CoordinatorTeamManagementPage() {
         team_name: editName.trim(),
         is_finalized: editFinalized,
         finalized_at: editFinalized ? editingTeam.finalized_at || new Date().toISOString() : null,
-        verification_coordinator_id: editVerifierId || null,
       })
       .eq('id', editingTeam.id);
     setBusy(false);
     if (error) toast.error('Update Failed', error.message);
     else {
       toast.success('Team Updated');
-      if (editVerifierId !== (editingTeam.verification_coordinator_id || '')) {
-        void logActivity({
-          actorRole: 'coordinator',
-          action: 'coordinator_assigned_to_team',
-          entityType: 'teams',
-          entityId: editingTeam.id,
-          details: { team_code: editingTeam.team_code, verification_coordinator_id: editVerifierId || null },
-        });
-      }
       setEditingTeam(null);
       load();
     }
@@ -473,21 +454,6 @@ export function CoordinatorTeamManagementPage() {
                   <span className="text-label-md text-[#3B0764]">Finalized</span>
                   <input type="checkbox" checked={editFinalized} onChange={(e) => setEditFinalized(e.target.checked)} className="w-4 h-4 text-light-primary rounded" />
                 </label>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-label-md text-[#3B0764]">Assigned Verification Coordinator (Main Review PDFs)</label>
-                <select
-                  value={editVerifierId}
-                  onChange={(e) => setEditVerifierId(e.target.value)}
-                  className="px-3.5 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md"
-                >
-                  <option value="">Unassigned (Must assign to verify uploads)</option>
-                  {coordinatorOptions.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.full_name} ({c.email})
-                    </option>
-                  ))}
-                </select>
               </div>
               <button type="submit" disabled={busy} className="py-2.5 px-4 rounded-full bg-light-primary text-white text-label-md hover:bg-[#521373]">
                 {busy ? 'Saving...' : 'Save Team Changes'}
