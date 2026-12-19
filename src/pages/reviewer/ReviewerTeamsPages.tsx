@@ -160,94 +160,19 @@ export function ReviewerSectionTeamsPage() {
 }
 
 export function ReviewerSchedulePage() {
-  const { user } = useAuth();
-  const toast = useToast();
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
-  const [teams, setTeams] = useState<Team[]>([]);
-  const [allocTypeMap, setAllocTypeMap] = useState<Record<string, 'internal' | 'external'>>({});
-  const [selectedTeamId, setSelectedTeamId] = useState('');
-  const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
-  const [scheduledDate, setScheduledDate] = useState('');
-  const [venue, setVenue] = useState('');
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  const load = useCallback(() => {
-    if (!user) {
-      setLoading(false);
-      return;
-    }
-    Promise.all([
-      supabase.from('review_schedules').select('*').order('scheduled_date'),
-      supabase.from('reviewer_allocations').select('reviewer_type, team:teams(*)').eq('reviewer_id', user.id),
-    ]).then(([sRes, tRes]) => {
-      setSchedules(
-        ((sRes.data || []) as ReviewSchedule[]).filter(
-          (s) =>
-            Boolean(s.scheduled_date) &&
-            (!s.review_type || s.review_type === 'internal_reviewer' || s.review_type === 'external_reviewer' || s.review_type === 'general')
-        )
-      );
-      const map: Record<string, 'internal' | 'external'> = {};
-      const list: Team[] = [];
-      ((tRes.data || []) as unknown as Array<{ reviewer_type: 'internal' | 'external'; team: Team | null }>).forEach((r) => {
-        if (r.team && r.team.is_finalized) {
-          list.push(r.team);
-          map[r.team.id] = r.reviewer_type;
-        }
-      });
-      setAllocTypeMap(map);
-      const tList = Array.from(new Map(list.map((t) => [t.id, t])).values());
-      setTeams(tList);
-      if (!selectedTeamId && tList.length) setSelectedTeamId(tList[0].id);
-      setLoading(false);
-    });
-  }, [selectedTeamId, user]);
 
   useEffect(() => {
-    load();
-  }, [load]);
-
-  const handleSchedule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!scheduledDate) {
-      toast.error('Date Required', 'Select a date before scheduling a review.');
-      return;
-    }
-    const team = teams.find((t) => t.id === selectedTeamId);
-    const revKind = allocTypeMap[selectedTeamId] === 'external' ? 'external_reviewer' : 'internal_reviewer';
-    const revLabel = revKind === 'external_reviewer' ? 'External Reviewer' : 'Internal Reviewer';
-    setSaving(true);
-    const { error } = await supabase.from('review_schedules').insert({
-      stage,
-      title: `${revLabel} Stage ${stage} — ${team?.team_code || 'Allotted Team'}`,
-      scheduled_date: scheduledDate,
-      start_time: '09:30:00',
-      end_time: '16:30:00',
-      venue: venue.trim() || 'TBA',
-      review_type: revKind,
-      team_id: team?.id || null,
-      created_by: user?.id,
-    });
-    if (!error && team) {
-      await supabase.from('notifications').insert({
-        title: `Reviewer Scheduled Stage ${stage} Review`,
-        message: `${team.team_code} review scheduled on ${scheduledDate} at ${venue.trim() || 'TBA'}.`,
-        category: 'review',
-        target_role: 'student',
-        target_team_id: team.id,
-        created_by: user?.id,
+    supabase
+      .from('review_schedules')
+      .select('*')
+      .order('stage')
+      .then(({ data }) => {
+        setSchedules(((data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date)));
+        setLoading(false);
       });
-    }
-    setSaving(false);
-    if (error) toast.error('Schedule Failed', error.message);
-    else {
-      toast.success('Review Scheduled');
-      setScheduledDate('');
-      setVenue('');
-      load();
-    }
-  };
+  }, []);
 
   if (loading) return <LoadingState />;
 
@@ -255,54 +180,19 @@ export function ReviewerSchedulePage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="font-headline text-headline-md text-[#3B0764]">Review Schedule</h1>
-        <p className="text-body-md text-[#6B6370]">Schedule reviews for your allotted teams (date required) and view official slots.</p>
+        <p className="text-body-md text-[#6B6370]">Official review schedules published by the Coordinator.</p>
       </div>
 
-      <form onSubmit={handleSchedule} className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-        <div className="flex flex-col gap-1">
-          <label className="text-label-sm text-[#3B0764]">Team</label>
-          <select value={selectedTeamId} onChange={(e) => setSelectedTeamId(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-light-surface text-body-md">
-            {teams.map((t) => (
-              <option key={t.id} value={t.id}>{t.team_code}</option>
-            ))}
-          </select>
+      {schedules.length === 0 ? (
+        <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center text-body-md text-[#6B6370]">
+          No reviews scheduled by the Coordinator yet.
         </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-label-sm text-[#3B0764]">Stage</label>
-          <select value={stage} onChange={(e) => setStage(Number(e.target.value) as 0 | 1 | 2 | 3)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-light-surface text-body-md">
-            <option value={0}>0th Review</option>
-            <option value={1}>1st Review</option>
-            <option value={2}>2nd Review</option>
-            <option value={3}>3rd Review</option>
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-label-sm text-[#A16207]">Review Date *</label>
-          <input type="date" required value={scheduledDate} onChange={(e) => setScheduledDate(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-label-sm text-[#3B0764]">Venue / Link</label>
-          <input type="text" value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="Hall / Meet link" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
-        </div>
-        <button type="submit" disabled={saving || teams.length === 0} className="py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] disabled:opacity-50">
-          {saving ? 'Saving...' : 'Schedule Review'}
-        </button>
-      </form>
-
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {schedules.map((s) => (
           <div key={s.id} className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">Stage {s.stage}</span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#F3E8FF] text-[#681B91] text-label-sm font-semibold">
-                  {s.review_type === 'external_reviewer'
-                    ? 'External Reviewer'
-                    : s.review_type === 'internal_reviewer'
-                      ? 'Internal Reviewer'
-                      : 'General Review'}
-                </span>
-              </div>
+              <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">Stage {s.stage}</span>
               <StatusBadge status={s.status} />
             </div>
             <h2 className="font-headline text-title-md text-[#3B0764] mt-1">{s.title}</h2>
@@ -314,6 +204,7 @@ export function ReviewerSchedulePage() {
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 }

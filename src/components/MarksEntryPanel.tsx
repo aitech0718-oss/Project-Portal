@@ -133,7 +133,17 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
     const subList = (subRows || []) as ReviewSubmission[];
     const matchingSub = subList.find((s) => allowedTrack.includes(s.review_type || 'general')) || subList[0] || null;
     setStageSubmission(matchingSub);
-    setSdgSubmission((sdgRow as SdgSubmission) || null);
+
+    if (matchingSub?.sdg_submission_id) {
+      const { data: attachedSdg } = await supabase
+        .from('sdg_submissions')
+        .select('*')
+        .eq('id', matchingSub.sdg_submission_id)
+        .maybeSingle();
+      setSdgSubmission((attachedSdg as SdgSubmission) || (sdgRow as SdgSubmission) || null);
+    } else {
+      setSdgSubmission((sdgRow as SdgSubmission) || null);
+    }
 
     if (markRow) {
       const m = markRow as ReviewMarks;

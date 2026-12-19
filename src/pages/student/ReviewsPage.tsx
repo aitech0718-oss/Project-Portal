@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Calendar, UploadCloud, FileText, Eye, Lock, ArrowRight, CheckCircle2, Clock } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Calendar, UploadCloud, FileText, Eye, Lock, ArrowRight, CheckCircle2, Clock, Globe2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -10,21 +11,24 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { FileUploadField } from '@/components/ui/FileUploadField';
 import { Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { ReviewSchedule, ReviewSubmission, ReviewMarks, ReviewRemark, AcademicSettings } from '@/types/database';
+import type { ReviewSchedule, ReviewSubmission, ReviewMarks, ReviewRemark, AcademicSettings, SdgSubmission } from '@/types/database';
 
 export function ReviewsPage() {
   const { teamId, user } = useAuth();
+  const navigate = useNavigate();
   const toast = useToast();
   const readiness = useTeamReadiness(teamId);
 
   const [loading, setLoading] = useState(true);
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
+  const [sdgSubmissions, setSdgSubmissions] = useState<SdgSubmission[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [remarks, setRemarks] = useState<ReviewRemark[]>([]);
   const [settings, setSettings] = useState<AcademicSettings | null>(null);
 
   const [activeScheduleId, setActiveScheduleId] = useState<string | null>(null);
+  const [selectedSdgId, setSelectedSdgId] = useState<string>('');
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -54,14 +58,18 @@ export function ReviewsPage() {
     setSettings((setRes.data as AcademicSettings) || null);
 
     if (teamId) {
-      const [subRes, mrkRes, remRes] = await Promise.all([
+      const [subRes, mrkRes, remRes, sdgRes] = await Promise.all([
         supabase.from('review_submissions').select('*').eq('team_id', teamId),
         supabase.from('review_marks').select('*').eq('team_id', teamId),
         supabase.from('review_remarks').select('*, author:profiles(full_name)').eq('team_id', teamId),
+        supabase.from('sdg_submissions').select('*').eq('team_id', teamId).order('created_at', { ascending: false }),
       ]);
       setSubmissions((subRes.data || []) as ReviewSubmission[]);
       setMarks((mrkRes.data || []) as ReviewMarks[]);
       setRemarks((remRes.data || []) as ReviewRemark[]);
+      const sdgs = (sdgRes.data || []) as SdgSubmission[];
+      setSdgSubmissions(sdgs);
+      if (sdgs.length > 0 && !selectedSdgId) setSelectedSdgId(sdgs[0].id);
     }
     setLoading(false);
   }, [teamId]);
@@ -121,9 +129,10 @@ export function ReviewsPage() {
           mime_type: uploaded.mimeType,
           version: nextVersion,
           status: 'submitted',
+          sdg_submission_id: selectedSdgId || sdgSubmissions[0]?.id || null,
           uploaded_by: user.id,
         },
-        { onConflict: 'team_id,stage,review_type' }
+        { onConflict: 'team_id,stage' }
       );
       if (error) throw error;
 
@@ -135,6 +144,19 @@ export function ReviewsPage() {
       toast.error('Upload Failed', err instanceof Error ? err.message : 'Could not upload PDF.');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleAttachSdg = async () => {
+    if (!activeSub || !selectedSdgId) return;
+    const { error } = await supabase
+      .from('review_submissions')
+      .update({ sdg_submission_id: selectedSdgId })
+      .eq('id', activeSub.id);
+    if (error) toast.error('Attach Failed', error.message);
+    else {
+      toast.success('SDG Attached', 'Your SDG submission is now attached to this review.');
+      load();
     }
   };
 
@@ -192,6 +214,7 @@ export function ReviewsPage() {
                 type="button"
                 onClick={() => {
                   setActiveScheduleId(sch.id);
+                  setSelectedSdgId(sub?.sdg_submission_id || sdgSubmissions[0]?.id || '');
                   setFile(null);
                   setFileError(null);
                 }}
@@ -337,6 +360,61 @@ export function ReviewsPage() {
                 ))}
               </div>
             )}
+
+            {/* Attach SDG Submission (Uploaded separately first) */}
+            <div className="p-3.5 rounded-xl bg-[#F9F6FB] border border-light-outline-variant flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-label-md text-[#3B0764] flex items-center gap-1.5 font-bold">
+                  <Globe2 className="w-4 h-4 text-[#681B91]" />
+                  Attached SDG Submission
+                </span>
+                {activeSub?.sdg_submission_id && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-label-sm font-bold">
+                    Attached
+                  </span>
+                )}
+              </div>
+
+              {sdgSubmissions.length === 0 ? (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-body-md text-[#854D0E] bg-[#FEF9C3] p-3 rounded-lg">
+                  <span>Upload your SDG submission separately first, then attach it here.</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveScheduleId(null);
+                      navigate('/student/sdg-submission');
+                    }}
+                    className="px-3 py-1.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold shrink-0"
+                  >
+                    Go to SDG Upload
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={selectedSdgId}
+                    onChange={(e) => setSelectedSdgId(e.target.value)}
+                    disabled={!canReplace}
+                    className="flex-1 px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md disabled:opacity-60"
+                  >
+                    {sdgSubmissions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        SDG {s.sdg_number} — {s.sdg_title} ({s.status})
+                      </option>
+                    ))}
+                  </select>
+                  {activeSub && canReplace && (
+                    <button
+                      type="button"
+                      onClick={handleAttachSdg}
+                      className="px-3.5 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#681B91] hover:text-white shrink-0"
+                    >
+                      {activeSub.sdg_submission_id === selectedSdgId ? 'SDG Attached' : 'Attach SDG'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Current PDF + View Only */}
             {activeSub && (

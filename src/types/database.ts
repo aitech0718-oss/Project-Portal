@@ -218,6 +218,7 @@ export interface ReviewSubmission {
   uploaded_at: string;
   updated_at: string;
   review_type?: 'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general';
+  sdg_submission_id?: string | null;
   team?: Team;
 }
 
