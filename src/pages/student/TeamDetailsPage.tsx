@@ -26,8 +26,6 @@ import type {
   ReviewerAllocation,
   AcademicSettings,
   TeamLeaveRequest,
-  AttendanceRecord,
-  ReviewSchedule,
 } from '@/types/database';
 
 export function TeamDetailsPage() {
@@ -41,9 +39,6 @@ export function TeamDetailsPage() {
   const [supervisor, setSupervisor] = useState<SupervisorAllocation | null>(null);
   const [reviewers, setReviewers] = useState<ReviewerAllocation[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<TeamLeaveRequest[]>([]);
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
-  const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
-  const [attendanceTab, setAttendanceTab] = useState<'mine' | 'team'>('mine');
 
   const [newTeamName, setNewTeamName] = useState('');
   const [joinCodeInput, setJoinCodeInput] = useState('');
@@ -68,20 +63,16 @@ export function TeamDetailsPage() {
       setSupervisor(null);
       setReviewers([]);
       setLeaveRequests([]);
-      setAttendance([]);
-      setSchedules([]);
       setLoading(false);
       return;
     }
 
-    const [tRes, mRes, sRes, rRes, lRes, aRes, schRes] = await Promise.all([
+    const [tRes, mRes, sRes, rRes, lRes] = await Promise.all([
       supabase.from('teams').select('*').eq('id', teamId).maybeSingle(),
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', teamId),
       supabase.from('supervisor_allocations').select('*, faculty:faculty(*, profile:profiles(*))').eq('team_id', teamId).maybeSingle(),
       supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)').eq('team_id', teamId),
       supabase.from('team_leave_requests').select('*, student:students(*, profile:profiles(*))').eq('team_id', teamId).order('created_at', { ascending: false }),
-      supabase.from('attendance').select('*, student:students(*, profile:profiles(*))').eq('team_id', teamId).order('attendance_date', { ascending: false }),
-      supabase.from('review_schedules').select('*').order('scheduled_date', { ascending: false }),
     ]);
 
     setTeam((tRes.data as Team) || null);
@@ -89,8 +80,6 @@ export function TeamDetailsPage() {
     setSupervisor((sRes.data as SupervisorAllocation) || null);
     setReviewers((rRes.data || []) as ReviewerAllocation[]);
     setLeaveRequests((lRes.data || []) as TeamLeaveRequest[]);
-    setAttendance((aRes.data || []) as AttendanceRecord[]);
-    setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date)));
     setLoading(false);
   }, [teamId]);
 
@@ -569,117 +558,6 @@ export function TeamDetailsPage() {
               )}
             </div>
           )}
-
-          {/* Day-wise & Individual Scheduled Review Attendance */}
-          {(() => {
-            const myAttendance = attendance.filter((a) => a.student_id === student?.id);
-            const activeList = attendanceTab === 'mine' ? myAttendance : attendance;
-            const presentCount = activeList.filter((a) => a.status === 'present' || a.status === 'late').length;
-            const pct = activeList.length > 0 ? Math.round((presentCount / activeList.length) * 100) : 0;
-
-            return (
-              <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card">
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                  <div>
-                    <h2 className="font-headline text-title-md text-[#3B0764]">Review Attendance (Scheduled Dates)</h2>
-                    <p className="text-body-md text-[#6B6370]">
-                      View your individual attendance or full team logs on scheduled review dates.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {activeList.length > 0 && (
-                      <span className="px-3 py-1 rounded-full bg-[#DCFCE7] text-[#15803D] text-label-sm font-bold">
-                        {pct}% Present
-                      </span>
-                    )}
-                    <div className="inline-flex rounded-full bg-[#F3EFF6] p-1">
-                      <button
-                        type="button"
-                        onClick={() => setAttendanceTab('mine')}
-                        className={`px-3 py-1 rounded-full text-label-sm font-bold transition-colors ${
-                          attendanceTab === 'mine' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
-                        }`}
-                      >
-                        My Attendance
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAttendanceTab('team')}
-                        className={`px-3 py-1 rounded-full text-label-sm font-bold transition-colors ${
-                          attendanceTab === 'team' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
-                        }`}
-                      >
-                        Team Logs
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {activeList.length === 0 ? (
-                  <p className="text-body-md text-[#6B6370]">
-                    {attendanceTab === 'mine'
-                      ? 'No individual review attendance recorded for your register number yet.'
-                      : 'No team review attendance recorded yet.'}
-                  </p>
-                ) : attendanceTab === 'mine' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {myAttendance.map((a) => {
-                      const matchedSch = schedules.find(
-                        (s) => s.scheduled_date === a.attendance_date && (!s.team_id || s.team_id === team.id)
-                      );
-                      return (
-                        <div
-                          key={a.id}
-                          className="p-3.5 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC] flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="font-mono text-label-sm font-bold text-[#5B1682]">
-                              {format(new Date(a.attendance_date), 'dd MMM yyyy')}
-                            </p>
-                            <p className="text-label-md text-[#3B0764] truncate mt-0.5">
-                              {matchedSch ? `Stage ${matchedSch.stage} • ${matchedSch.title}` : 'Scheduled Review'}
-                            </p>
-                          </div>
-                          <StatusBadge status={a.status} />
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-[#E5E0EB] text-label-sm text-[#6B6370] uppercase">
-                          <th className="py-2 pr-4">Date</th>
-                          <th className="py-2 pr-4">Member</th>
-                          <th className="py-2 pr-4">Register No</th>
-                          <th className="py-2">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E5E0EB]/60">
-                        {attendance.map((a) => (
-                          <tr key={a.id}>
-                            <td className="py-2.5 pr-4 text-body-md font-bold text-[#3B0764] whitespace-nowrap">
-                              {format(new Date(a.attendance_date), 'dd MMM yyyy')}
-                            </td>
-                            <td className="py-2.5 pr-4 text-body-md text-[#3B0764]">
-                              {a.student?.profile?.full_name || 'Student'}
-                            </td>
-                            <td className="py-2.5 pr-4 font-mono text-mono-sm text-[#5B1682]">
-                              {a.student?.register_number || '—'}
-                            </td>
-                            <td className="py-2.5">
-                              <StatusBadge status={a.status} />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
         </div>
 
         <div className="lg:col-span-4 flex flex-col gap-5 self-start">

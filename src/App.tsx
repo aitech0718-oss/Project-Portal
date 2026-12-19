@@ -24,6 +24,7 @@ import { StudentDashboard } from '@/pages/student/StudentDashboard';
 import { MyProjectPage } from '@/pages/student/MyProjectPage';
 import { AvailableProjectsPage } from '@/pages/student/AvailableProjectsPage';
 import { TeamDetailsPage } from '@/pages/student/TeamDetailsPage';
+import { StudentAttendancePage } from '@/pages/student/StudentAttendancePage';
 import { ReviewsPage } from '@/pages/student/ReviewsPage';
 import { SdgSubmissionPage } from '@/pages/student/SdgSubmissionPage';
 import { PublicationsPage } from '@/pages/student/PublicationsPage';
@@ -320,6 +321,7 @@ export default function App() {
               <Route index element={<Navigate to="dashboard" replace />} />
               <Route path="dashboard" element={<StudentDashboard />} />
               <Route path="team-details" element={<TeamDetailsPage />} />
+              <Route path="attendance" element={<StudentAttendancePage />} />
               <Route path="available-projects" element={<StudentProjectsHub />} />
               <Route path="my-project" element={<StudentProjectsHub />} />
               <Route path="reviews" element={<StudentReviewsHub />} />

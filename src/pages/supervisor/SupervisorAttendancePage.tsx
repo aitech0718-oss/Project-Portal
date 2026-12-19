@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2 } from 'lucide-react';
+import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2, MessageSquare } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -7,7 +7,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmDialog, Modal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { Team, TeamMemberWithStudent, AttendanceRecord, ReviewSchedule } from '@/types/database';
+import type { Team, TeamMemberWithStudent, AttendanceRecord, ReviewSchedule, Meeting } from '@/types/database';
 
 export function SupervisorAttendancePage() {
   const { faculty, user } = useAuth();
@@ -16,6 +16,13 @@ export function SupervisorAttendancePage() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [allAttendance, setAllAttendance] = useState<AttendanceRecord[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [teamMembersMap, setTeamMembersMap] = useState<Record<string, TeamMemberWithStudent[]>>({});
+  const [attTab, setAttTab] = useState<'review' | 'monitoring'>('review');
+  const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
+  const [meetingAtt, setMeetingAtt] = useState<Record<string, 'present' | 'absent' | 'late' | 'excused'>>({});
+  const [meetingNotes, setMeetingNotes] = useState('');
+  const [savingMeeting, setSavingMeeting] = useState(false);
   const [selectedTeamId, setSelectedTeamId] = useState('');
   const [date, setDate] = useState('');
   const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
@@ -52,12 +59,20 @@ export function SupervisorAttendancePage() {
     setSchedules(schList);
 
     if (list.length > 0 && user) {
-      const { data: attData } = await supabase
-        .from('attendance')
-        .select('*')
-        .in('team_id', list.map((t) => t.id))
-        .eq('marked_by', user.id);
-      setAllAttendance((attData || []) as AttendanceRecord[]);
+      const teamIds = list.map((t) => t.id);
+      const [attRes, mtgRes, memRes] = await Promise.all([
+        supabase.from('attendance').select('*').in('team_id', teamIds).eq('marked_by', user.id),
+        supabase.from('meetings').select('*').in('team_id', teamIds).order('meeting_date', { ascending: false }),
+        supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').in('team_id', teamIds),
+      ]);
+      setAllAttendance((attRes.data || []) as AttendanceRecord[]);
+      setMeetings((mtgRes.data || []) as Meeting[]);
+      const map: Record<string, TeamMemberWithStudent[]> = {};
+      ((memRes.data || []) as TeamMemberWithStudent[]).forEach((m) => {
+        if (!map[m.team_id]) map[m.team_id] = [];
+        map[m.team_id].push(m);
+      });
+      setTeamMembersMap(map);
     }
     setLoading(false);
   }, [faculty, selectedTeamId, todayStr]);
@@ -132,16 +147,137 @@ export function SupervisorAttendancePage() {
     }
   };
 
+  const openMeetingAttModal = (m: Meeting) => {
+    setEditingMeeting(m);
+    const mems = teamMembersMap[m.team_id] || [];
+    const next: Record<string, 'present' | 'absent' | 'late' | 'excused'> = {};
+    mems.forEach((mem) => {
+      next[mem.student_id] = m.attendance_records?.[mem.student_id] || 'present';
+    });
+    setMeetingAtt(next);
+    setMeetingNotes(m.notes || '');
+  };
+
+  const saveMeetingAttendance = async () => {
+    if (!editingMeeting) return;
+    setSavingMeeting(true);
+    const { error } = await supabase
+      .from('meetings')
+      .update({
+        attendance_records: meetingAtt,
+        notes: meetingNotes.trim() || null,
+      })
+      .eq('id', editingMeeting.id);
+    setSavingMeeting(false);
+    if (error) {
+      toast.error('Failed to Save Monitoring Attendance', error.message);
+    } else {
+      toast.success('Monitoring Attendance Saved', 'Updated monitoring session attendance and notes.');
+      setEditingMeeting(null);
+      loadBase();
+    }
+  };
+
   if (loading) return <LoadingState message="Loading attendance module..." />;
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-headline text-headline-md text-[#3B0764]">Review Attendance Management</h1>
-        <p className="text-body-md text-[#6B6370]">
-          Attendance is enabled only during scheduled review dates. View team-wise summaries and day-wise logs below.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Attendance Management</h1>
+          <p className="text-body-md text-[#6B6370]">
+            Main Review attendance and Supervisor Monitoring Session attendance are managed separately.
+          </p>
+        </div>
+        <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full self-start">
+          <button
+            type="button"
+            onClick={() => setAttTab('review')}
+            className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+              attTab === 'review' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
+            }`}
+          >
+            Main Review Attendance
+          </button>
+          <button
+            type="button"
+            onClick={() => setAttTab('monitoring')}
+            className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+              attTab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
+            }`}
+          >
+            Monitoring Sessions ({meetings.length})
+          </button>
+        </div>
       </div>
+
+      {attTab === 'monitoring' ? (
+        <div className="flex flex-col gap-4">
+          {meetings.length === 0 ? (
+            <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center text-body-md text-[#6B6370]">
+              No monitoring sessions scheduled yet for your assigned teams.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {meetings.map((m) => {
+                const team = teams.find((t) => t.id === m.team_id);
+                const mems = teamMembersMap[m.team_id] || [];
+                const recs = m.attendance_records || {};
+                const markedCount = Object.keys(recs).length;
+                return (
+                  <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
+                            {team?.team_code || 'Team'}
+                          </span>
+                          <StatusBadge status={m.status} />
+                        </div>
+                        <h3 className="text-title-md text-[#3B0764] mt-1.5">{m.title}</h3>
+                        <p className="text-body-sm text-[#6B6370]">
+                          {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openMeetingAttModal(m)}
+                        className="px-3.5 py-1.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 shrink-0"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        {markedCount > 0 ? 'Edit Attendance' : 'Mark Attendance'}
+                      </button>
+                    </div>
+                    {mems.length > 0 && (
+                      <div className="border-t border-[#F0EBF4] pt-2.5 flex flex-col gap-1.5">
+                        {mems.map((mem) => {
+                          const st = recs[mem.student_id];
+                          return (
+                            <div key={mem.id} className="flex items-center justify-between text-body-sm">
+                              <span className="text-[#3B0764]">
+                                {mem.student?.profile?.full_name || 'Student'}{' '}
+                                <span className="font-mono text-mono-sm text-[#6B6370]">({mem.student?.register_number})</span>
+                              </span>
+                              {st ? <StatusBadge status={st} /> : <span className="text-label-sm text-[#6B6370]">Pending</span>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {m.notes && (
+                      <div className="p-2.5 rounded-lg bg-[#FAF5FF] border border-[#E9D5FF] text-body-sm text-[#4C1D95] flex items-start gap-2">
+                        <MessageSquare className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                        <span>{m.notes}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
 
       {/* Team-wise Attendance Summary */}
       {teams.length > 0 && (
@@ -376,6 +512,87 @@ export function SupervisorAttendancePage() {
           </div>
         )}
       </div>
+
+        </>
+      )}
+
+      <Modal
+        open={Boolean(editingMeeting)}
+        onClose={() => setEditingMeeting(null)}
+        title={`Monitoring Attendance — ${teams.find((t) => t.id === editingMeeting?.team_id)?.team_code || ''}`}
+        subtitle={editingMeeting ? `${editingMeeting.title} • ${format(new Date(editingMeeting.meeting_date), 'dd MMM yyyy, hh:mm a')}` : undefined}
+        size="md"
+        footer={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setEditingMeeting(null)}
+              className="px-4 py-2 rounded-full border border-[#E5E0EB] text-[#6B6370] text-label-md font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={savingMeeting}
+              onClick={saveMeetingAttendance}
+              className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50"
+            >
+              {savingMeeting ? 'Saving...' : 'Save Attendance'}
+            </button>
+          </div>
+        }
+      >
+        {editingMeeting && (
+          <div className="flex flex-col gap-4">
+            {(teamMembersMap[editingMeeting.team_id] || []).map((mem) => {
+              const cur = meetingAtt[mem.student_id] || 'present';
+              return (
+                <div key={mem.id} className="p-3 rounded-xl border border-[#E5E0EB] bg-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                  <div>
+                    <p className="text-label-lg text-[#3B0764]">{mem.student?.profile?.full_name || 'Student'}</p>
+                    <p className="font-mono text-mono-sm text-[#5B1682]">{mem.student?.register_number || '—'}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {(['present', 'absent', 'late', 'excused'] as const).map((st) => {
+                      const active = cur === st;
+                      const activeCls =
+                        st === 'present'
+                          ? 'bg-[#15803D] text-white border-[#15803D]'
+                          : st === 'absent'
+                          ? 'bg-[#DC2626] text-white border-[#DC2626]'
+                          : st === 'late'
+                          ? 'bg-[#D97706] text-white border-[#D97706]'
+                          : 'bg-[#2563EB] text-white border-[#2563EB]';
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setMeetingAtt((prev) => ({ ...prev, [mem.student_id]: st }))}
+                          className={`px-3 py-1 rounded-full text-label-sm font-bold border capitalize transition-colors ${
+                            active ? activeCls : 'bg-white text-[#6B6370] border-[#E5E0EB] hover:bg-[#FAF7FC]'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+            <div className="flex flex-col gap-1.5">
+              <label className="text-label-md text-[#3B0764]">Session Notes / Comments</label>
+              <textarea
+                rows={3}
+                value={meetingNotes}
+                onChange={(e) => setMeetingNotes(e.target.value)}
+                placeholder="Progress summary or remarks..."
+                className="px-3.5 py-2.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={viewPopupOpen}

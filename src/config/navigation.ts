@@ -24,6 +24,7 @@ import type { NavItem } from '@/components/PortalLayout';
 export const STUDENT_NAV: NavItem[] = [
   { label: 'Dashboard', to: '/student/dashboard', icon: LayoutDashboard },
   { label: 'Team Formation', to: '/student/team-details', icon: Users },
+  { label: 'Attendance', to: '/student/attendance', icon: CalendarCheck },
   {
     label: 'Projects',
     to: '/student/my-project',

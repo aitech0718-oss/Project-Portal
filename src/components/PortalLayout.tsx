@@ -247,8 +247,8 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
       items: [
         navItems.find((i) => i.to === '/student/dashboard') || navItems[0],
         { ...(navItems.find((i) => i.to === '/student/team-details') || navItems[1]), label: 'Team' },
-        { ...(navItems.find((i) => i.to === '/student/reviews') || navItems[3]), label: 'Reviews' },
-        { ...(navItems.find((i) => i.to === '/student/my-project') || navItems[2]), label: 'Project' },
+        { ...(navItems.find((i) => i.to === '/student/reviews') || navItems[4]), label: 'Reviews' },
+        { ...(navItems.find((i) => i.to === '/student/attendance') || navItems[2]), label: 'Attendance' },
       ].filter(Boolean),
       showMore: false,
     },
