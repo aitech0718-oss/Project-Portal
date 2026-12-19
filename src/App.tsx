@@ -65,7 +65,6 @@ import {
   ReviewerSelectionPage,
 } from '@/pages/reviewer/ReviewerTeamsPages';
 import {
-  ReviewerTeamEvaluationPage,
   ReviewerSubmissionsPage,
   ReviewerMarksEntryPage,
   ReviewerRemarksPage,
@@ -385,7 +384,7 @@ export default function App() {
               <Route path="schedule" element={<ReviewerScheduleHub />} />
               <Route path="selection" element={<ReviewerScheduleHub />} />
               <Route path="evaluation" element={<ReviewerEvalHub />} />
-              <Route path="evaluation/:teamId" element={<ReviewerTeamEvaluationPage />} />
+              <Route path="evaluation/:teamId" element={<Navigate to="/reviewer/evaluation" replace />} />
               <Route path="submissions" element={<ReviewerEvalHub />} />
               <Route path="marks-entry" element={<Navigate to="/reviewer/evaluation" replace />} />
               <Route path="remarks" element={<ReviewerEvalHub />} />

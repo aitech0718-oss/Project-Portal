@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Eye, Download, MessageSquarePlus } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
@@ -46,113 +46,6 @@ function useReviewerTeamsAndRole() {
     reviewer?.reviewer_type === 'internal' ? 'internal_reviewer' : 'external_reviewer';
 
   return { teams, evaluatorRole, teamRoleMap, loading };
-}
-
-export function ReviewerTeamEvaluationPage() {
-  const { teamId } = useParams();
-  const { teams, evaluatorRole, loading } = useReviewerTeamsAndRole();
-  const toast = useToast();
-
-  const [selectedId, setSelectedId] = useState(teamId || '');
-  const [projectAlloc, setProjectAlloc] = useState<ProjectAllocation | null>(null);
-  const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!selectedId && teams.length > 0) setSelectedId(teams[0].id);
-  }, [teams, selectedId]);
-
-  useEffect(() => {
-    if (!selectedId) return;
-    Promise.all([
-      supabase.from('project_allocations').select('*, project:projects(*)').eq('team_id', selectedId).maybeSingle(),
-      supabase.from('review_submissions').select('*').eq('team_id', selectedId).order('stage'),
-    ]).then(([pRes, sRes]) => {
-      setProjectAlloc((pRes.data as ProjectAllocation) || null);
-      setSubmissions((sRes.data || []) as ReviewSubmission[]);
-    });
-  }, [selectedId]);
-
-  if (loading) return <LoadingState />;
-  const selectedTeam = teams.find((t) => t.id === selectedId);
-
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-headline text-headline-md text-light-on-surface">Team Evaluation</h1>
-          <p className="text-body-md text-light-on-surface-variant">Inspect project details, preview submitted PDFs, and enter evaluation marks.</p>
-        </div>
-        <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)} className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md">
-          {teams.map((t) => (
-            <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
-          ))}
-        </select>
-      </div>
-
-      {selectedTeam && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 flex flex-col gap-5">
-            <div className="bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card">
-              <span className="font-mono text-mono-sm text-light-primary">{selectedTeam.team_code}</span>
-              <h2 className="font-headline text-title-md text-light-on-surface mt-1">{selectedTeam.team_name}</h2>
-              {projectAlloc?.project ? (
-                <div className="mt-3 pt-3 border-t border-light-outline-variant">
-                  <p className="text-label-lg text-light-on-surface">{projectAlloc.project.title}</p>
-                  <p className="text-body-md text-light-on-surface-variant mt-1">{projectAlloc.project.description}</p>
-                </div>
-              ) : (
-                <p className="text-body-md text-light-outline mt-2">No project allotted.</p>
-              )}
-            </div>
-
-            <div className="bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card flex flex-col gap-2.5">
-              <h3 className="font-headline text-title-md text-light-on-surface">Submitted PDFs</h3>
-              {submissions.length === 0 ? (
-                <p className="text-body-md text-light-on-surface-variant">No PDFs uploaded yet.</p>
-              ) : (
-                submissions.map((s) => (
-                  <div key={s.id} className="p-3 rounded border border-light-outline-variant bg-light-surface-container-low flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-label-md text-light-on-surface truncate">Stage {s.stage}: {s.file_name}</p>
-                      <StatusBadge status={s.status} />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const url = await getSignedFileUrl('review-submissions', s.file_path);
-                          setPreviewUrl(url);
-                          setPreviewOpen(true);
-                        } catch (e) {
-                          toast.error('Preview Failed', e instanceof Error ? e.message : 'Unable to preview');
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded border border-light-outline-variant text-label-md text-light-primary hover:bg-light-surface"
-                    >
-                      <Eye className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          <div className="lg:col-span-7">
-            <MarksEntryPanel
-              teams={[selectedTeam]}
-              evaluatorRole={evaluatorRole}
-              title="Evaluation Marks & Remarks"
-              subtitle={`Evaluating as ${evaluatorRole.replace('_', ' ')}`}
-            />
-          </div>
-        </div>
-      )}
-
-      <PdfPreviewModal open={previewOpen} onClose={() => setPreviewOpen(false)} title="Submission PDF" url={previewUrl} />
-    </div>
-  );
 }
 
 export function ReviewerSubmissionsPage() {
@@ -245,6 +138,8 @@ export function ReviewerSubmissionsPage() {
 }
 
 export function ReviewerMarksEntryPage() {
+  const [searchParams] = useSearchParams();
+  const initialTeamId = searchParams.get('teamId') || undefined;
   const { teams, evaluatorRole, teamRoleMap, loading } = useReviewerTeamsAndRole();
   if (loading) return <LoadingState />;
   return (
@@ -252,6 +147,7 @@ export function ReviewerMarksEntryPage() {
       teams={teams}
       evaluatorRole={evaluatorRole}
       teamRoleMap={teamRoleMap}
+      initialTeamId={initialTeamId}
       title="Marks Entry"
       subtitle="0th Review: Novelty, Abstract, SDG (Max 25). 1st, 2nd & 3rd Reviews: 5 Criteria × 10 marks (Max 50)."
     />

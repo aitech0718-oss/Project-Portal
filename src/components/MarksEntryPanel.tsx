@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { Save, Lock, CheckCircle2, Award, Eye, Edit3, FileText, Globe2, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
+import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
@@ -15,15 +16,16 @@ interface MarksEntryPanelProps {
   teams: Team[];
   evaluatorRole: EvaluatorRole;
   teamRoleMap?: Record<string, EvaluatorRole>;
+  initialTeamId?: string;
   title: string;
   subtitle: string;
 }
 
-export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subtitle }: MarksEntryPanelProps) {
+export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeamId, title, subtitle }: MarksEntryPanelProps) {
   const { user } = useAuth();
   const toast = useToast();
 
-  const [selectedTeamId, setSelectedTeamId] = useState<string>(teams[0]?.id || '');
+  const [selectedTeamId, setSelectedTeamId] = useState<string>(initialTeamId || teams[0]?.id || '');
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [schedulesLoaded, setSchedulesLoaded] = useState(false);
   const [loadingExisting, setLoadingExisting] = useState(true);
@@ -44,10 +46,12 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!selectedTeamId && teams.length > 0) {
+    if (initialTeamId && teams.some((t) => t.id === initialTeamId)) {
+      setSelectedTeamId(initialTeamId);
+    } else if (!selectedTeamId && teams.length > 0) {
       setSelectedTeamId(teams[0].id);
     }
-  }, [teams, selectedTeamId]);
+  }, [teams, selectedTeamId, initialTeamId]);
 
   useEffect(() => {
     supabase
@@ -221,6 +225,14 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
     if (error) toast.error('Publish Failed', error.message);
     else {
       toast.success(nextPub ? 'Published to Students' : 'Hidden from Students', nextPub ? 'Students can now see this mark on their review card.' : 'Marks hidden from student cards.');
+      void logActivity({
+        actorId: user?.id,
+        actorRole: effectiveRole,
+        action: nextPub ? 'marks_published' : 'marks_unpublished',
+        entityType: 'review_marks',
+        entityId: existingMark.id,
+        details: { team_id: selectedTeamId, stage },
+      });
       loadExisting();
     }
   };
@@ -280,6 +292,14 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
       }
 
       toast.success(submitFinal ? 'Marks Submitted' : 'Draft Saved', `Stage ${stage} evaluation saved (${total}/${maxTotal}).`);
+      void logActivity({
+        actorId: user.id,
+        actorRole: effectiveRole,
+        action: submitFinal ? 'marks_submitted' : 'marks_updated',
+        entityType: 'review_marks',
+        entityId: selectedTeamId,
+        details: { stage, total_marks: total, max_marks: maxTotal },
+      });
       setConfirmOpen(false);
       setEditMode(false);
       loadExisting();

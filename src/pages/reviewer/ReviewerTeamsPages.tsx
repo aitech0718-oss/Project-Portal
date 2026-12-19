@@ -45,7 +45,7 @@ export function ReviewerAllottedTeamsPage() {
       cell: ({ row }) => (
         <button
           type="button"
-          onClick={() => navigate(`/reviewer/evaluation/${row.original.id}`)}
+          onClick={() => navigate(`/reviewer/evaluation?teamId=${row.original.id}`)}
           className="px-3 py-1.5 rounded bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373]"
         >
           Evaluate Team
@@ -73,7 +73,7 @@ export function ReviewerAllottedTeamsPage() {
             <p className="text-body-md text-light-on-surface-variant">{t.department}</p>
             <button
               type="button"
-              onClick={() => navigate(`/reviewer/evaluation/${t.id}`)}
+              onClick={() => navigate(`/reviewer/evaluation?teamId=${t.id}`)}
               className="mt-1 py-2 rounded bg-light-primary text-light-on-primary text-label-md"
             >
               Evaluate Team
@@ -147,7 +147,7 @@ export function ReviewerSectionTeamsPage() {
             </div>
             <button
               type="button"
-              onClick={() => navigate(`/reviewer/evaluation/${t.id}`)}
+              onClick={() => navigate(`/reviewer/evaluation?teamId=${t.id}`)}
               className="py-2 rounded border border-light-primary text-light-primary text-label-md hover:bg-light-primary hover:text-light-on-primary transition-colors"
             >
               Open Evaluation
@@ -289,7 +289,7 @@ export function ReviewerSelectionPage() {
               </div>
               <button
                 type="button"
-                onClick={() => navigate(`/reviewer/evaluation/${t.id}`)}
+                onClick={() => navigate(`/reviewer/evaluation?teamId=${t.id}`)}
                 className="px-3.5 py-2 rounded bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] inline-flex items-center gap-1.5"
               >
                 <ClipboardCheck className="w-4 h-4" /> Evaluate

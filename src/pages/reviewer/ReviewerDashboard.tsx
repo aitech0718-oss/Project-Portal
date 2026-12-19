@@ -88,7 +88,7 @@ export function ReviewerDashboard() {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => navigate(`/reviewer/evaluation/${t.id}`)}
+                onClick={() => navigate(`/reviewer/evaluation?teamId=${t.id}`)}
                 className="p-3 rounded border border-light-outline-variant bg-light-surface-container-low hover:border-light-primary text-left flex items-center justify-between gap-2"
               >
                 <div>

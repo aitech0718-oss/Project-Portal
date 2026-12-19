@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { logActivity } from '@/lib/activityLogger';
 import type {
   PortalRole,
   Profile,
@@ -192,6 +193,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const priorityOrder: PortalRole[] = ['coordinator', 'supervisor', 'reviewer', 'student'];
     const primaryRole = priorityOrder.find((r) => authorizedRoles.includes(r)) || authorizedRoles[0];
     await loadUserContext(data.session, primaryRole);
+    void logActivity({
+      actorId: data.user.id,
+      actorRole: primaryRole,
+      action: 'user_login',
+      entityType: 'auth',
+      details: { identifier: raw, roles: authorizedRoles },
+    });
     return { redirectRole: primaryRole, rolesCount: authorizedRoles.length };
   };
 

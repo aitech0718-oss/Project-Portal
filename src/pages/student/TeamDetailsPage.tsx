@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
+import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -132,6 +133,14 @@ export function TeamDetailsPage() {
       if (mErr) throw mErr;
 
       toast.success('Draft Team Created', `Share join code ${code} with your teammates.`);
+      void logActivity({
+        actorId: student.user_id,
+        actorRole: 'student',
+        action: 'team_created',
+        entityType: 'teams',
+        entityId: (createdTeam as Team).id,
+        details: { team_name: newTeamName.trim(), join_code: code },
+      });
       setNewTeamName('');
       await refreshProfile();
       load();

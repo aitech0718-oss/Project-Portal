@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download, Plus, Edit3, LayoutGrid, Table as TableIcon } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
+import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
@@ -17,6 +18,7 @@ export function CoordinatorReviewSchedulingPage() {
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [monitoringSessions, setMonitoringSessions] = useState<Array<Meeting & { team?: Team }>>([]);
   const [viewTab, setViewTab] = useState<'reviews' | 'monitoring'>('reviews');
+  const [monTeamFilter, setMonTeamFilter] = useState<string>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ReviewSchedule | null>(null);
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
@@ -136,6 +138,13 @@ export function CoordinatorReviewSchedulingPage() {
         });
       }
       toast.success(finalPublished ? 'Review Published & Users Notified' : 'Saved as Draft');
+      void logActivity({
+        actorId: user?.id,
+        actorRole: 'coordinator',
+        action: finalPublished ? 'review_published' : 'review_drafted',
+        entityType: 'review_schedules',
+        details: { stage, title: title.trim(), scheduled_date: date },
+      });
       setModalOpen(false);
       load();
     }
@@ -245,26 +254,71 @@ export function CoordinatorReviewSchedulingPage() {
           <p className="font-headline text-title-md text-[#3B0764]">No Monitoring Sessions Scheduled Yet</p>
           <p className="text-body-md text-[#6B6370] mt-1">Supervisor project monitoring sessions will appear here once scheduled.</p>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {monitoringSessions.map((m) => (
-            <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
-                  {m.team?.team_code || 'Team'}
-                </span>
-                <StatusBadge status={m.status} />
-              </div>
-              <p className="text-label-lg text-[#3B0764] mt-1">{m.title}</p>
-              {m.notes && <p className="text-body-md text-[#6B6370]">{m.notes}</p>}
-              <p className="text-label-sm text-[#A16207] font-bold">
-                {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')} &bull;{' '}
-                <span className="font-normal text-[#6B6370]">{m.location_or_link || 'TBA'}</span>
-              </p>
+      ) : (() => {
+        const teamGroupsMap = new Map<string, { teamCode: string; teamName: string; items: Array<Meeting & { team?: Team }> }>();
+        monitoringSessions.forEach((m) => {
+          const key = m.team_id;
+          const existing = teamGroupsMap.get(key) || {
+            teamCode: m.team?.team_code || 'Team',
+            teamName: m.team?.team_name || '',
+            items: [],
+          };
+          existing.items.push(m);
+          teamGroupsMap.set(key, existing);
+        });
+        const teamGroups = Array.from(teamGroupsMap.entries()).sort((a, b) => a[1].teamCode.localeCompare(b[1].teamCode));
+        const visibleGroups = monTeamFilter === 'all' ? teamGroups : teamGroups.filter(([id]) => id === monTeamFilter);
+        return (
+          <div className="flex flex-col gap-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-body-md text-[#6B6370]">Grouped team-wise ({teamGroups.length} team{teamGroups.length === 1 ? '' : 's'})</p>
+              <select
+                value={monTeamFilter}
+                onChange={(e) => setMonTeamFilter(e.target.value)}
+                className="px-3.5 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md"
+              >
+                <option value="all">All Teams ({teamGroups.length})</option>
+                {teamGroups.map(([id, g]) => (
+                  <option key={id} value={id}>{g.teamCode}{g.teamName ? ` — ${g.teamName}` : ''}</option>
+                ))}
+              </select>
             </div>
-          ))}
-        </div>
-      )}
+            {visibleGroups.map(([tid, group]) => (
+              <div key={tid} className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#EFEAF4]">
+                  <div className="flex items-center gap-2.5">
+                    <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                      {group.teamCode}
+                    </span>
+                    {group.teamName && <span className="font-headline text-title-sm text-[#3B0764] font-bold">{group.teamName}</span>}
+                  </div>
+                  <span className="text-label-sm text-[#6B6370] font-semibold">
+                    {group.items.length} session{group.items.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {group.items.map((m) => (
+                    <div key={m.id} className="bg-[#FAF8FC] border border-[#E5E0EB] rounded-xl p-4 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${m.is_published === false ? 'bg-[#FEF3C7] text-[#B45309]' : 'bg-[#DCFCE7] text-[#15803D]'}`}>
+                          {m.is_published === false ? 'Draft' : 'Published'}
+                        </span>
+                        <StatusBadge status={m.status} />
+                      </div>
+                      <p className="text-label-lg text-[#3B0764] mt-0.5">{m.title}</p>
+                      {m.notes && <p className="text-body-sm text-[#6B6370]">{m.notes}</p>}
+                      <p className="text-label-sm text-[#A16207] font-bold">
+                        {format(new Date(m.meeting_date), 'dd MMM yyyy, hh:mm a')} &bull;{' '}
+                        <span className="font-normal text-[#6B6370]">{m.location_or_link || 'TBA'}</span>
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
 
       <Modal
         open={modalOpen}
@@ -722,7 +776,9 @@ export function CoordinatorMarksAuditPage() {
   const { user } = useAuth();
   const toast = useToast();
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
+  const [selectedStage, setSelectedStage] = useState<0 | 1 | 2 | 3>(0);
   const [loading, setLoading] = useState(true);
+  const [busyStage, setBusyStage] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -735,57 +791,137 @@ export function CoordinatorMarksAuditPage() {
     load();
   }, [load]);
 
-  const toggleFinalize = async (m: ReviewMarks) => {
-    const next = !m.is_finalized;
+  const toggleFinalizeStage = async (st: 0 | 1 | 2 | 3, shouldFinalize: boolean) => {
+    const stageMarks = marks.filter((m) => m.stage === st);
+    if (stageMarks.length === 0) {
+      toast.info('No Marks Found', `No evaluation records exist for Stage ${st} yet.`);
+      return;
+    }
+    setBusyStage(st);
     const { error } = await supabase
       .from('review_marks')
       .update({
-        is_finalized: next,
-        finalized_by: next ? user?.id : null,
-        finalized_at: next ? new Date().toISOString() : null,
+        is_finalized: shouldFinalize,
+        finalized_by: shouldFinalize ? user?.id : null,
+        finalized_at: shouldFinalize ? new Date().toISOString() : null,
       })
-      .eq('id', m.id);
+      .eq('stage', st);
+    setBusyStage(null);
     if (error) toast.error('Audit Action Failed', error.message);
     else {
-      toast.success(next ? 'Marks Finalized & Locked' : 'Marks Unlocked for Audit');
+      toast.success(
+        shouldFinalize ? `Stage ${st} Marks Finalized` : `Stage ${st} Marks Unlocked`,
+        shouldFinalize
+          ? `All ${stageMarks.length} mark record(s) for Stage ${st} are now locked.`
+          : `Stage ${st} mark records unlocked for editing.`
+      );
+      void logActivity({
+        actorId: user?.id,
+        actorRole: 'coordinator',
+        action: shouldFinalize ? 'review_stage_finalized' : 'review_stage_unlocked',
+        entityType: 'review_marks',
+        details: { stage: st, records: stageMarks.length },
+      });
       load();
     }
   };
 
   if (loading) return <LoadingState />;
 
+  const stageLabel = (st: number) => (st === 0 ? '0th Review' : st === 1 ? '1st Review' : st === 2 ? '2nd Review' : '3rd Review');
+  const stageMarks = marks.filter((m) => m.stage === selectedStage);
+
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">Marks Audit &amp; Finalization</h1>
-        <p className="text-body-md text-light-on-surface-variant">Verify totals and lock or unlock evaluation marks for academic audit.</p>
+        <h1 className="font-headline text-headline-md text-[#3B0764]">Marks Audit &amp; Finalization (Review-wise)</h1>
+        <p className="text-body-md text-[#6B6370]">
+          Review and finalize/unlock evaluation marks stage by stage (0th, 1st, 2nd, 3rd Review).
+        </p>
       </div>
-      <div className="flex flex-col gap-3">
-        {marks.map((m) => (
-          <div key={m.id} className="bg-light-surface border border-light-outline-variant rounded-md p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-mono-sm text-light-primary">{m.team?.team_code}</span>
-                <span className="text-label-md">Stage {m.stage}</span>
-                <StatusBadge status={m.is_finalized ? 'finalized' : m.is_submitted ? 'submitted' : 'pending'} />
-              </div>
-              <p className="text-body-md text-light-on-surface-variant mt-1">
-                Role: {m.evaluator_role.replace('_', ' ')} &bull; Score: <strong className="font-mono">{m.total_marks}/{m.max_marks}</strong>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => toggleFinalize(m)}
-              className={`px-3.5 py-2 rounded text-label-md inline-flex items-center gap-1.5 ${
-                m.is_finalized
-                  ? 'border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container'
-                  : 'bg-light-primary text-light-on-primary hover:bg-[#521373]'
+
+      {/* Review-wise Finalization Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {([0, 1, 2, 3] as const).map((st) => {
+          const rows = marks.filter((m) => m.stage === st);
+          const finCount = rows.filter((r) => r.is_finalized).length;
+          const subCount = rows.filter((r) => r.is_submitted).length;
+          const allFinalized = rows.length > 0 && finCount === rows.length;
+          const active = selectedStage === st;
+          return (
+            <div
+              key={st}
+              onClick={() => setSelectedStage(st)}
+              className={`cursor-pointer bg-white border rounded-xl p-4 shadow-card flex flex-col justify-between gap-3 transition-all ${
+                active ? 'border-[#681B91] ring-2 ring-[#681B91]/15' : 'border-[#E5E0EB] hover:border-[#681B91]/50'
               }`}
             >
-              {m.is_finalized ? <><Unlock className="w-4 h-4" /> Unlock</> : <><Lock className="w-4 h-4" /> Finalize</>}
-            </button>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                    {stageLabel(st)}
+                  </span>
+                  <StatusBadge status={allFinalized ? 'finalized' : rows.length > 0 ? 'submitted' : 'pending'} />
+                </div>
+                <p className="text-body-md text-[#3B0764] font-semibold mt-2.5">
+                  {subCount} / {rows.length} Submitted
+                </p>
+                <p className="text-body-sm text-[#6B6370]">
+                  {finCount} / {rows.length} Finalized
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={rows.length === 0 || busyStage === st}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleFinalizeStage(st, !allFinalized);
+                }}
+                className={`w-full py-2 px-3 rounded-full text-label-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 ${
+                  allFinalized
+                    ? 'border border-[#D9D2E3] text-[#3B0764] hover:bg-[#FAF5FF]'
+                    : 'bg-[#681B91] text-white hover:bg-[#521373]'
+                }`}
+              >
+                {allFinalized ? (
+                  <><Unlock className="w-3.5 h-3.5" /> Unlock {stageLabel(st)}</>
+                ) : (
+                  <><Lock className="w-3.5 h-3.5" /> Finalize {stageLabel(st)}</>
+                )}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Selected Review Stage Records */}
+      <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-headline text-title-md text-[#3B0764]">{stageLabel(selectedStage)} — Evaluation Records</h2>
+          <span className="text-label-sm text-[#6B6370] font-semibold">{stageMarks.length} record(s)</span>
+        </div>
+        {stageMarks.length === 0 ? (
+          <p className="text-body-md text-[#6B6370]">No marks recorded for {stageLabel(selectedStage)} yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {stageMarks.map((m) => (
+              <div key={m.id} className="p-3.5 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-mono-sm font-bold text-[#5B1682]">{m.team?.team_code || 'Team'}</span>
+                    <StatusBadge status={m.is_finalized ? 'finalized' : m.is_submitted ? 'submitted' : 'pending'} />
+                  </div>
+                  <p className="text-body-sm text-[#6B6370] capitalize mt-1">
+                    {m.evaluator_role.replace('_', ' ')}
+                  </p>
+                </div>
+                <span className="font-mono text-title-sm font-bold text-[#3B0764] shrink-0">
+                  {m.total_marks}/{m.max_marks}
+                </span>
+              </div>
+            ))}
           </div>
-        ))}
+        )}
       </div>
     </div>
   );
