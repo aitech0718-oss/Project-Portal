@@ -24,6 +24,7 @@ export function CoordinatorReviewSchedulingPage() {
   const [date, setDate] = useState('');
   const [venue, setVenue] = useState('');
   const [status, setStatus] = useState<ReviewSchedule['status']>('scheduled');
+  const [isPublished, setIsPublished] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -48,6 +49,7 @@ export function CoordinatorReviewSchedulingPage() {
     setDate('');
     setVenue('');
     setStatus('scheduled');
+    setIsPublished(false);
     setModalOpen(true);
   };
 
@@ -58,12 +60,35 @@ export function CoordinatorReviewSchedulingPage() {
     setDate(s.scheduled_date);
     setVenue(s.venue || '');
     setStatus(s.status);
+    setIsPublished(s.is_published !== false);
     setModalOpen(true);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
+  const togglePublishSchedule = async (s: ReviewSchedule) => {
+    const nextPub = s.is_published === false;
+    const { error } = await supabase.from('review_schedules').update({ is_published: nextPub }).eq('id', s.id);
+    if (error) {
+      toast.error('Update Failed', error.message);
+      return;
+    }
+    if (nextPub) {
+      await supabase.from('notifications').insert({
+        title: `Review Scheduled: Stage ${s.stage}`,
+        message: `${s.title} scheduled on ${s.scheduled_date} at ${s.venue || 'TBA'}.`,
+        category: 'review',
+        created_by: user?.id,
+      });
+      toast.success('Review Published', 'Students can now view this review schedule.');
+    } else {
+      toast.success('Moved to Draft', 'Hidden from students until published.');
+    }
+    load();
+  };
+
+  const handleSave = async (e: React.FormEvent, publishOverride?: boolean) => {
     e.preventDefault();
     if (!title.trim() || !date) return;
+    const finalPublished = publishOverride !== undefined ? publishOverride : isPublished;
     setSaving(true);
     if (editing) {
       const { error } = await supabase
@@ -74,12 +99,13 @@ export function CoordinatorReviewSchedulingPage() {
           scheduled_date: date,
           venue: venue.trim() || 'TBA',
           status,
+          is_published: finalPublished,
         })
         .eq('id', editing.id);
       setSaving(false);
       if (error) toast.error('Update Failed', error.message);
       else {
-        toast.success('Review Schedule Updated');
+        toast.success(finalPublished ? 'Review Published & Updated' : 'Draft Updated');
         setModalOpen(false);
         load();
       }
@@ -95,18 +121,21 @@ export function CoordinatorReviewSchedulingPage() {
       venue: venue.trim() || 'TBA',
       review_type: 'general',
       status,
+      is_published: finalPublished,
       created_by: user?.id,
     });
     setSaving(false);
     if (error) toast.error('Schedule Failed', error.message);
     else {
-      await supabase.from('notifications').insert({
-        title: `Review Scheduled: Stage ${stage}`,
-        message: `${title.trim()} scheduled on ${date} at ${venue.trim() || 'TBA'}.`,
-        category: 'review',
-        created_by: user?.id,
-      });
-      toast.success('Review Scheduled & Users Notified');
+      if (finalPublished) {
+        await supabase.from('notifications').insert({
+          title: `Review Scheduled: Stage ${stage}`,
+          message: `${title.trim()} scheduled on ${date} at ${venue.trim() || 'TBA'}.`,
+          category: 'review',
+          created_by: user?.id,
+        });
+      }
+      toast.success(finalPublished ? 'Review Published & Users Notified' : 'Saved as Draft');
       setModalOpen(false);
       load();
     }
@@ -166,9 +195,18 @@ export function CoordinatorReviewSchedulingPage() {
               <div key={s.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col justify-between gap-4">
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
-                      {s.stage === 0 ? '0th Review' : s.stage === 1 ? '1st Review' : s.stage === 2 ? '2nd Review' : '3rd Review'}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                        {s.stage === 0 ? '0th Review' : s.stage === 1 ? '1st Review' : s.stage === 2 ? '2nd Review' : '3rd Review'}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-label-sm font-bold ${
+                          s.is_published === false ? 'bg-[#FEF3C7] text-[#B45309]' : 'bg-[#DCFCE7] text-[#15803D]'
+                        }`}
+                      >
+                        {s.is_published === false ? 'Draft' : 'Published'}
+                      </span>
+                    </div>
                     <StatusBadge status={s.status} />
                   </div>
                   <h2 className="font-headline text-title-md text-[#3B0764] mt-2">{s.title}</h2>
@@ -178,7 +216,18 @@ export function CoordinatorReviewSchedulingPage() {
                     <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
                   </p>
                 </div>
-                <div className="pt-3 border-t border-[#E5E0EB]/70 flex justify-end">
+                <div className="pt-3 border-t border-[#E5E0EB]/70 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => togglePublishSchedule(s)}
+                    className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold inline-flex items-center gap-1.5 ${
+                      s.is_published === false
+                        ? 'bg-[#681B91] text-white hover:bg-[#521373]'
+                        : 'border border-[#D9D2E3] text-[#6B6370] hover:bg-[#FAF5FF]'
+                    }`}
+                  >
+                    {s.is_published === false ? 'Publish' : 'Unpublish'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => openEdit(s)}
@@ -259,9 +308,24 @@ export function CoordinatorReviewSchedulingPage() {
               <input type="text" value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="Seminar Hall / Lab" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
             </div>
           </div>
-          <button type="submit" disabled={saving} className="py-2.5 px-4 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50 mt-1">
-            {saving ? 'Saving...' : editing ? 'Save Changes' : 'Schedule & Notify'}
-          </button>
+          <div className="flex flex-wrap items-center justify-end gap-2 mt-2 pt-2 border-t border-[#EFEAF4]">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={(e) => handleSave(e, false)}
+              className="py-2 px-4 rounded-full border border-[#681B91] text-[#681B91] text-label-md font-bold hover:bg-[#FAF5FF] disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : 'Save as Draft'}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={(e) => handleSave(e, true)}
+              className="py-2 px-5 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50"
+            >
+              {saving ? 'Publishing...' : 'Publish & Notify'}
+            </button>
+          </div>
         </form>
       </Modal>
     </div>

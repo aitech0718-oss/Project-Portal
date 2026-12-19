@@ -35,7 +35,7 @@ export function MeetingsPage() {
       .eq('team_id', teamId)
       .order('meeting_date', { ascending: false })
       .then(({ data }) => {
-        setMeetings((data || []) as Meeting[]);
+        setMeetings(((data || []) as Meeting[]).filter((m) => m.is_published !== false));
         setLoading(false);
       });
   };

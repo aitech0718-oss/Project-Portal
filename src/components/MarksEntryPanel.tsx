@@ -8,6 +8,7 @@ import { getSignedFileUrl } from '@/services/storageService';
 import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
 import { ConfirmDialog, Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { LoadingState } from '@/components/ui/EmptyState';
 import type { EvaluatorRole, ReviewMarks, ReviewSchedule, ReviewSubmission, SdgSubmission, Team } from '@/types/database';
 
 interface MarksEntryPanelProps {
@@ -25,6 +26,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
   const [selectedTeamId, setSelectedTeamId] = useState<string>(teams[0]?.id || '');
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [schedulesLoaded, setSchedulesLoaded] = useState(false);
+  const [loadingExisting, setLoadingExisting] = useState(true);
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
   const [scores, setScores] = useState<Record<string, number>>({});
   const [remark, setRemark] = useState('');
@@ -97,7 +99,11 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
   const maxTotal = criteria.reduce((acc, c) => acc + c.max, 0);
 
   const loadExisting = useCallback(async () => {
-    if (!selectedTeamId) return;
+    if (!selectedTeamId) {
+      setLoadingExisting(false);
+      return;
+    }
+    setLoadingExisting(true);
     const [{ data: markRow }, { data: remRow }, { data: subRows }, { data: sdgRow }] = await Promise.all([
       supabase
         .from('review_marks')
@@ -160,6 +166,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
       setScores(init);
     }
     setRemark(remRow?.remark || '');
+    setLoadingExisting(false);
   }, [selectedTeamId, stage, effectiveRole, allowedTrack]);
 
   useEffect(() => {
@@ -283,6 +290,10 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
     }
   };
 
+  if (!schedulesLoaded || (teams.length > 0 && loadingExisting && !existingMark && !stageSubmission)) {
+    return <LoadingState message="Loading marks entry..." />;
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -302,7 +313,11 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {teams.map((t) => {
                 const active = t.id === selectedTeamId;
-                return (
+                if (!schedulesLoaded || (teams.length > 0 && loadingExisting && !existingMark && !stageSubmission)) {
+    return <LoadingState message="Loading marks entry..." />;
+  }
+
+  return (
                   <button
                     key={t.id}
                     type="button"
@@ -519,7 +534,11 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, title, subt
               {criteria.map((c) => {
                 const val = Number(scores[c.key] ?? 0);
                 const cPct = Math.round((val / c.max) * 100);
-                return (
+                if (!schedulesLoaded || (teams.length > 0 && loadingExisting && !existingMark && !stageSubmission)) {
+    return <LoadingState message="Loading marks entry..." />;
+  }
+
+  return (
                   <div
                     key={c.key}
                     className="p-4 rounded-xl border border-light-outline-variant bg-light-surface-container-low flex flex-col gap-3"

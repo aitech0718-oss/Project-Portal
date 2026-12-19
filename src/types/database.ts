@@ -194,6 +194,7 @@ export interface ReviewSchedule {
   status: 'scheduled' | 'ongoing' | 'completed' | 'cancelled';
   review_type?: 'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general';
   team_id?: string | null;
+  is_published?: boolean;
 }
 
 export interface ReviewCriterion {
@@ -351,6 +352,7 @@ export interface Meeting {
   meeting_date: string;
   location_or_link?: string | null;
   status: 'scheduled' | 'completed' | 'cancelled';
+  is_published?: boolean;
   notes?: string | null;
   attendance_records?: Record<string, 'present' | 'absent' | 'late' | 'excused'> | null;
   document_name?: string | null;

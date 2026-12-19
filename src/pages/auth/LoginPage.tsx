@@ -25,10 +25,13 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (session && activeRole) {
+    if (submitting || !session || !activeRole) return;
+    if (roles.length > 1) {
+      navigate('/select-role', { replace: true });
+    } else {
       navigate(getRoleHomePath(activeRole), { replace: true });
     }
-  }, [session, activeRole, navigate]);
+  }, [session, activeRole, roles.length, submitting, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

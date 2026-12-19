@@ -58,6 +58,7 @@ export function SupervisorReviewManagementPage() {
   const [editLocation, setEditLocation] = useState('');
   const [editAgenda, setEditAgenda] = useState('');
   const [editStatus, setEditStatus] = useState<Meeting['status']>('scheduled');
+  const [editPublished, setEditPublished] = useState(true);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Meeting | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -98,7 +99,7 @@ export function SupervisorReviewManagementPage() {
     loadData();
   }, [loadData]);
 
-  const handleScheduleSession = async (e: React.FormEvent) => {
+  const handleScheduleSession = async (e: React.FormEvent, publishNow = true) => {
     e.preventDefault();
     if (!user || !sessionTeamId || !sessionDate) return;
     const team = teams.find((t) => t.id === sessionTeamId);
@@ -111,9 +112,10 @@ export function SupervisorReviewManagementPage() {
       meeting_date: isoDate,
       location_or_link: sessionLocation.trim() || 'Department Cabin / Online',
       status: 'scheduled',
+      is_published: publishNow,
       created_by: user.id,
     });
-    if (!error && team) {
+    if (!error && team && publishNow) {
       await supabase.from('notifications').insert({
         title: 'Project Monitoring Session Scheduled',
         message: `Supervisor scheduled a progress check for ${team.team_code} on ${sessionDate} at ${sessionLocation.trim() || 'Department Cabin'}.`,
@@ -126,13 +128,39 @@ export function SupervisorReviewManagementPage() {
     setSavingSession(false);
     if (error) toast.error('Schedule Failed', error.message);
     else {
-      toast.success('Monitoring Session Scheduled', 'Students have been notified.');
+      toast.success(
+        publishNow ? 'Monitoring Session Published' : 'Saved as Draft',
+        publishNow ? 'Students have been notified.' : 'Saved as draft. Publish when ready for students to view.'
+      );
       setSessionTitle('');
       setSessionAgenda('');
       setSessionLocation('');
       setSessionDate('');
       loadData();
     }
+  };
+
+  const togglePublishSession = async (m: Meeting) => {
+    const nextPub = m.is_published === false;
+    const { error } = await supabase.from('meetings').update({ is_published: nextPub }).eq('id', m.id);
+    if (error) {
+      toast.error('Update Failed', error.message);
+      return;
+    }
+    if (nextPub && user) {
+      await supabase.from('notifications').insert({
+        title: 'Project Monitoring Session Scheduled',
+        message: `Supervisor published "${m.title}" scheduled on ${format(new Date(m.meeting_date), 'dd MMM yyyy')}.`,
+        category: 'instruction',
+        target_role: 'student',
+        target_team_id: m.team_id,
+        created_by: user.id,
+      });
+      toast.success('Monitoring Session Published', 'Students can now view this session.');
+    } else {
+      toast.success('Moved to Draft', 'Hidden from students until published.');
+    }
+    loadData();
   };
 
   const openCompletePopup = async (m: Meeting) => {
@@ -181,6 +209,7 @@ export function SupervisorReviewManagementPage() {
     setEditLocation(m.location_or_link || '');
     setEditAgenda(m.agenda || '');
     setEditStatus(m.status);
+    setEditPublished(m.is_published !== false);
   };
 
   const handleUpdateSession = async (e: React.FormEvent) => {
@@ -196,6 +225,7 @@ export function SupervisorReviewManagementPage() {
         meeting_date: isoDate,
         location_or_link: editLocation.trim() || null,
         status: editStatus,
+        is_published: editPublished,
       })
       .eq('id', managingSession.id);
     setSavingEdit(false);
@@ -311,14 +341,24 @@ export function SupervisorReviewManagementPage() {
             placeholder="Progress agenda / topics to check..."
             className="flex-1 px-3 py-2 rounded-lg border border-light-outline-variant text-body-md"
           />
-          <button
-            type="submit"
-            disabled={savingSession || teams.length === 0}
-            className="px-5 py-2.5 rounded-full bg-light-primary text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50 inline-flex items-center justify-center gap-1.5 shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            {savingSession ? 'Scheduling...' : 'Schedule Monitoring'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={savingSession || teams.length === 0}
+              onClick={(e) => handleScheduleSession(e, false)}
+              className="px-4 py-2.5 rounded-full border border-[#681B91] text-[#681B91] text-label-md font-bold hover:bg-[#FAF5FF] disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+            >
+              Save as Draft
+            </button>
+            <button
+              type="submit"
+              disabled={savingSession || teams.length === 0}
+              className="px-5 py-2.5 rounded-full bg-light-primary text-white text-label-md font-bold hover:bg-[#521373] disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              {savingSession ? 'Publishing...' : 'Publish Monitoring'}
+            </button>
+          </div>
         </div>
       </form>
 
@@ -337,9 +377,18 @@ export function SupervisorReviewManagementPage() {
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
-                        {t?.team_code || 'Team'}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
+                          {t?.team_code || 'Team'}
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-label-sm font-bold ${
+                            m.is_published === false ? 'bg-[#FEF3C7] text-[#B45309]' : 'bg-[#DCFCE7] text-[#15803D]'
+                          }`}
+                        >
+                          {m.is_published === false ? 'Draft' : 'Published'}
+                        </span>
+                      </div>
                       <StatusBadge status={m.status} />
                     </div>
                     <p className="text-label-lg text-[#3B0764] mt-2">{m.title}</p>
@@ -387,6 +436,20 @@ export function SupervisorReviewManagementPage() {
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       {m.status === 'completed' ? 'Progress & Attendance' : 'Complete & Attendance'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        togglePublishSession(m);
+                      }}
+                      className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold inline-flex items-center gap-1 ${
+                        m.is_published === false
+                          ? 'bg-[#681B91] text-white hover:bg-[#521373]'
+                          : 'border border-[#D9D2E3] text-[#6B6370] hover:bg-[#FAF5FF]'
+                      }`}
+                    >
+                      {m.is_published === false ? 'Publish' : 'Unpublish'}
                     </button>
                     <button
                       type="button"
@@ -562,6 +625,15 @@ export function SupervisorReviewManagementPage() {
               <label className="text-label-sm text-[#3B0764]">Agenda</label>
               <textarea rows={2} value={editAgenda} onChange={(e) => setEditAgenda(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
             </div>
+            <label className="flex items-center gap-2 text-label-md text-[#3B0764] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editPublished}
+                onChange={(e) => setEditPublished(e.target.checked)}
+                className="w-4 h-4 accent-[#681B91]"
+              />
+              Published (visible to Students)
+            </label>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-light-outline-variant">
               <button
                 type="button"

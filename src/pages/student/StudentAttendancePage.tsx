@@ -40,8 +40,8 @@ export function StudentAttendancePage() {
         .eq('team_id', teamId),
     ]).then(([aRes, sRes, mRes, memRes]) => {
       setAttendance((aRes.data || []) as AttendanceRecord[]);
-      setSchedules(((sRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date)));
-      setMeetings((mRes.data || []) as Meeting[]);
+      setSchedules(((sRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date) && s.is_published !== false));
+      setMeetings(((mRes.data || []) as Meeting[]).filter((m) => m.is_published !== false));
       setMembers((memRes.data || []) as TeamMemberWithStudent[]);
       setLoading(false);
     });

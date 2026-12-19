@@ -51,7 +51,7 @@ export function ReviewsPage() {
     ]);
     // Deduplicate by stage (one unified review & PDF upload per stage: 0th, 1st, 2nd, 3rd)
     const validSch = ((schRes.data || []) as ReviewSchedule[]).filter(
-      (s) => Boolean(s.scheduled_date) && (!s.team_id || !teamId || s.team_id === teamId)
+      (s) => Boolean(s.scheduled_date) && s.is_published !== false && (!s.team_id || !teamId || s.team_id === teamId)
     );
     const byStage = new Map<number, ReviewSchedule>();
     validSch.forEach((s) => {
@@ -74,7 +74,7 @@ export function ReviewsPage() {
       setSubmissions((subRes.data || []) as ReviewSubmission[]);
       setMarks((mrkRes.data || []) as ReviewMarks[]);
       setRemarks((remRes.data || []) as ReviewRemark[]);
-      setMeetings((mtgRes.data || []) as Meeting[]);
+      setMeetings(((mtgRes.data || []) as Meeting[]).filter((m) => m.is_published !== false));
       const sdgs = (sdgRes.data || []) as SdgSubmission[];
       setSdgSubmissions(sdgs);
       if (sdgs.length > 0 && !selectedSdgId) setSelectedSdgId(sdgs[0].id);

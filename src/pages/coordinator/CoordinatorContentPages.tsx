@@ -350,33 +350,43 @@ export function CoordinatorActivityLogsPage() {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">Activity Logs</h1>
-        <p className="text-body-md text-light-on-surface-variant">Auditable history of academic portal actions.</p>
+        <h1 className="font-headline text-headline-md text-[#3B0764]">Audit &amp; Activity Logs</h1>
+        <p className="text-body-md text-[#6B6370]">Auditable history of academic portal actions.</p>
       </div>
-      <div className="bg-light-surface border border-light-outline-variant rounded-md overflow-x-auto shadow-card">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
-              <th className="px-4 py-3">Timestamp</th>
-              <th className="px-4 py-3">Actor</th>
-              <th className="px-4 py-3">Role</th>
-              <th className="px-4 py-3">Action</th>
-              <th className="px-4 py-3">Entity</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-light-outline-variant/60">
-            {logs.map((l) => (
-              <tr key={l.id}>
-                <td className="px-4 py-3 text-body-md whitespace-nowrap">{format(new Date(l.created_at), 'dd MMM yyyy, hh:mm a')}</td>
-                <td className="px-4 py-3 text-body-md">{l.actor?.full_name || 'System'}</td>
-                <td className="px-4 py-3 text-label-sm uppercase">{l.actor_role || '—'}</td>
-                <td className="px-4 py-3 font-mono text-mono-sm text-light-primary">{l.action}</td>
-                <td className="px-4 py-3 text-body-md">{l.entity_type}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {logs.length === 0 ? (
+        <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center text-body-md text-[#6B6370]">
+          No activity logs recorded yet.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {logs.map((l) => (
+            <div
+              key={l.id}
+              className="bg-white border border-[#E5E0EB] rounded-xl p-3.5 shadow-card flex flex-col justify-between gap-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] truncate">
+                  {l.action}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-[#F3EFF6] text-[#6B6370] text-[10px] font-bold uppercase shrink-0">
+                  {l.actor_role || 'system'}
+                </span>
+              </div>
+              <div className="min-w-0">
+                <p className="text-label-md text-[#3B0764] font-semibold truncate">
+                  {l.actor?.full_name || 'System'}
+                </p>
+                <p className="text-body-sm text-[#6B6370] truncate">
+                  Entity: <span className="font-medium text-[#3B0764]">{l.entity_type}</span>
+                </p>
+              </div>
+              <p className="text-[11px] text-[#6B6370] pt-1.5 border-t border-[#F0EBF4]">
+                {format(new Date(l.created_at), 'dd MMM yyyy, hh:mm a')}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

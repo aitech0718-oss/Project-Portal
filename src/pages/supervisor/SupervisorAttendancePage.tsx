@@ -50,6 +50,7 @@ export function SupervisorAttendancePage() {
     ]);
     const list = ((allocRes.data || []) as unknown as Array<{ team: Team }>).map((a) => a.team).filter(Boolean);
     setTeams(list);
+    const activeTeamId = selectedTeamId || list[0]?.id || '';
     if (list.length > 0 && !selectedTeamId) setSelectedTeamId(list[0].id);
 
     const schList = ((schRes.data || []) as ReviewSchedule[]).filter(
@@ -60,6 +61,10 @@ export function SupervisorAttendancePage() {
         (s.scheduled_date <= todayStr || s.status === 'ongoing')
     );
     setSchedules(schList);
+    if (!date && activeTeamId) {
+      const firstSch = schList.find((s) => !s.team_id || s.team_id === activeTeamId);
+      if (firstSch) setDate(firstSch.scheduled_date);
+    }
 
     if (list.length > 0 && user) {
       const teamIds = list.map((t) => t.id);
