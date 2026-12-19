@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Calendar, Eye, Download, ShieldAlert, Plus, CheckCircle2, Trash2, Edit3, FileText } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
+import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
@@ -132,6 +133,13 @@ export function SupervisorReviewManagementPage() {
         publishNow ? 'Monitoring Session Published' : 'Saved as Draft',
         publishNow ? 'Students have been notified.' : 'Saved as draft. Publish when ready for students to view.'
       );
+      void logActivity({
+        actorId: user.id,
+        actorRole: 'supervisor',
+        action: publishNow ? 'monitoring_published' : 'monitoring_drafted',
+        entityType: 'meetings',
+        details: { team_id: sessionTeamId, title: sessionTitle.trim() || 'Monitoring Session' },
+      });
       setSessionTitle('');
       setSessionAgenda('');
       setSessionLocation('');
@@ -157,8 +165,24 @@ export function SupervisorReviewManagementPage() {
         created_by: user.id,
       });
       toast.success('Monitoring Session Published', 'Students can now view this session.');
+      void logActivity({
+        actorId: user?.id,
+        actorRole: 'supervisor',
+        action: 'monitoring_published',
+        entityType: 'meetings',
+        entityId: m.id,
+        details: { title: m.title },
+      });
     } else {
       toast.success('Moved to Draft', 'Hidden from students until published.');
+      void logActivity({
+        actorId: user?.id,
+        actorRole: 'supervisor',
+        action: 'monitoring_unpublished',
+        entityType: 'meetings',
+        entityId: m.id,
+        details: { title: m.title },
+      });
     }
     loadData();
   };
@@ -232,6 +256,14 @@ export function SupervisorReviewManagementPage() {
     if (error) toast.error('Update Failed', error.message);
     else {
       toast.success('Schedule Updated', 'Monitoring session schedule updated.');
+      void logActivity({
+        actorId: user?.id,
+        actorRole: 'supervisor',
+        action: 'monitoring_updated',
+        entityType: 'meetings',
+        entityId: managingSession.id,
+        details: { title: editTitle.trim() || managingSession.title, is_published: editPublished },
+      });
       setManagingSession(null);
       loadData();
     }
@@ -247,6 +279,14 @@ export function SupervisorReviewManagementPage() {
     if (error) toast.error('Delete Failed', error.message);
     else {
       toast.success('Session Deleted', 'Monitoring session removed.');
+      void logActivity({
+        actorId: user?.id,
+        actorRole: 'supervisor',
+        action: 'monitoring_deleted',
+        entityType: 'meetings',
+        entityId: deleteTarget.id,
+        details: { title: deleteTarget.title },
+      });
       loadData();
     }
   };

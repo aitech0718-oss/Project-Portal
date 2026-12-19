@@ -184,8 +184,9 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const hasReviewPdf = Boolean(stageSubmission);
   const hasSdgUpload = Boolean(sdgSubmission);
   const bothUploadsPresent = hasReviewPdf && hasSdgUpload;
+  const isCoordinatorVerified = stageSubmission?.status === 'approved';
   const docViewed = Boolean(stageSubmission && viewedDocIds[stageSubmission.id]);
-  const requiresDocView = Boolean(!existingMark?.is_submitted && (!bothUploadsPresent || !docViewed));
+  const requiresDocView = Boolean(!existingMark?.is_submitted && (!bothUploadsPresent || !isCoordinatorVerified || !docViewed));
 
   const openSubmittedDoc = async () => {
     if (!stageSubmission) return;
@@ -546,6 +547,15 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
                         : 'Missing SDG Upload'}
                   </strong>
                   .
+                </span>
+              </div>
+            )}
+
+            {bothUploadsPresent && !isCoordinatorVerified && !existingMark?.is_submitted && (
+              <div className="p-3.5 rounded-xl bg-[#FEF3C7] border border-[#FCD34D] text-[#B45309] text-label-md flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>
+                  Awaiting Assigned Coordinator Verification — Main Review PDF (status: <strong>{stageSubmission?.status?.replace('_', ' ')}</strong>) must be verified by the team&apos;s assigned Coordinator before evaluation.
                 </span>
               </div>
             )}

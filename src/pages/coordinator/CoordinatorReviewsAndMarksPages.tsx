@@ -27,18 +27,53 @@ export function CoordinatorReviewSchedulingPage() {
   const [venue, setVenue] = useState('');
   const [status, setStatus] = useState<ReviewSchedule['status']>('scheduled');
   const [isPublished, setIsPublished] = useState(true);
+  const [externalReviewEnabled, setExternalReviewEnabled] = useState(false);
+  const [settingsId, setSettingsId] = useState<string | null>(null);
+  const [togglingExt, setTogglingExt] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    const [{ data }, { data: mData }] = await Promise.all([
+    const [{ data }, { data: mData }, { data: setData }] = await Promise.all([
       supabase.from('review_schedules').select('*').order('stage'),
       supabase.from('meetings').select('*, team:teams(team_code, team_name)').order('meeting_date', { ascending: false }).limit(20),
+      supabase.from('academic_settings').select('id, external_review_enabled').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
     setSchedules((data || []) as ReviewSchedule[]);
     setMonitoringSessions((mData || []) as Array<Meeting & { team?: Team }>);
+    if (setData) {
+      setSettingsId((setData as { id: string }).id);
+      setExternalReviewEnabled(Boolean((setData as { external_review_enabled?: boolean }).external_review_enabled));
+    }
     setLoading(false);
   }, []);
+
+  const toggleExternalReview = async () => {
+    if (!settingsId) return;
+    const next = !externalReviewEnabled;
+    setTogglingExt(true);
+    const { error } = await supabase
+      .from('academic_settings')
+      .update({ external_review_enabled: next, updated_by: user?.id })
+      .eq('id', settingsId);
+    setTogglingExt(false);
+    if (error) {
+      toast.error('Update Failed', error.message);
+      return;
+    }
+    setExternalReviewEnabled(next);
+    toast.success(
+      next ? 'External Review Enabled' : 'External Review Disabled',
+      next ? 'External Reviewer evaluation & marks columns are now active.' : 'External Review is now hidden.'
+    );
+    void logActivity({
+      actorId: user?.id,
+      actorRole: 'coordinator',
+      action: next ? 'external_review_enabled' : 'external_review_disabled',
+      entityType: 'academic_settings',
+      entityId: settingsId,
+    });
+  };
 
   useEffect(() => {
     load();
@@ -81,8 +116,24 @@ export function CoordinatorReviewSchedulingPage() {
         created_by: user?.id,
       });
       toast.success('Review Published', 'Students can now view this review schedule.');
+      void logActivity({
+        actorId: user?.id,
+        actorRole: 'coordinator',
+        action: 'review_published',
+        entityType: 'review_schedules',
+        entityId: s.id,
+        details: { stage: s.stage, title: s.title, scheduled_date: s.scheduled_date },
+      });
     } else {
       toast.success('Moved to Draft', 'Hidden from students until published.');
+      void logActivity({
+        actorId: user?.id,
+        actorRole: 'coordinator',
+        action: 'review_unpublished',
+        entityType: 'review_schedules',
+        entityId: s.id,
+        details: { stage: s.stage, title: s.title },
+      });
     }
     load();
   };
@@ -108,6 +159,14 @@ export function CoordinatorReviewSchedulingPage() {
       if (error) toast.error('Update Failed', error.message);
       else {
         toast.success(finalPublished ? 'Review Published & Updated' : 'Draft Updated');
+        void logActivity({
+          actorId: user?.id,
+          actorRole: 'coordinator',
+          action: finalPublished ? 'review_updated_published' : 'review_updated_draft',
+          entityType: 'review_schedules',
+          entityId: editing.id,
+          details: { stage, title: title.trim(), scheduled_date: date },
+        });
         setModalOpen(false);
         load();
       }
@@ -181,13 +240,27 @@ export function CoordinatorReviewSchedulingPage() {
             </button>
           </div>
           {viewTab === 'reviews' && (
-            <button
-              type="button"
-              onClick={openNew}
-              className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] inline-flex items-center gap-2"
-            >
-              <Plus className="w-4 h-4" /> Schedule Review
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={togglingExt || !settingsId}
+                onClick={toggleExternalReview}
+                className={`px-3.5 py-2 rounded-full text-label-sm font-bold border transition-colors ${
+                  externalReviewEnabled
+                    ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                    : 'bg-white border-[#D9D2E3] text-[#6B6370] hover:border-[#681B91]'
+                }`}
+              >
+                External Review: {externalReviewEnabled ? 'Enabled' : 'Disabled'}
+              </button>
+              <button
+                type="button"
+                onClick={openNew}
+                className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] inline-flex items-center gap-2"
+              >
+                <Plus className="w-4 h-4" /> Schedule Review
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -928,8 +1001,10 @@ export function CoordinatorMarksAuditPage() {
 }
 
 export function CoordinatorSubmissionManagementPage() {
+  const { user } = useAuth();
   const toast = useToast();
   const [subs, setSubs] = useState<ReviewSubmission[]>([]);
+  const [verifierNames, setVerifierNames] = useState<Record<string, string>>({});
   const [stageFilter, setStageFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -937,7 +1012,15 @@ export function CoordinatorSubmissionManagementPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase.from('review_submissions').select('*, team:teams(*)').order('updated_at', { ascending: false });
+    const [{ data }, { data: coords }] = await Promise.all([
+      supabase.from('review_submissions').select('*, team:teams(*)').order('updated_at', { ascending: false }),
+      supabase.from('user_roles').select('user_id, profile:profiles(id, full_name)').eq('role', 'coordinator').eq('is_active', true),
+    ]);
+    const nameMap: Record<string, string> = {};
+    ((coords || []) as unknown as Array<{ user_id: string; profile?: { full_name?: string } }>).forEach((c) => {
+      if (c.profile?.full_name) nameMap[c.user_id] = c.profile.full_name;
+    });
+    setVerifierNames(nameMap);
     setSubs((data || []) as ReviewSubmission[]);
     setLoading(false);
   }, []);
@@ -946,11 +1029,30 @@ export function CoordinatorSubmissionManagementPage() {
     load();
   }, [load]);
 
-  const updateStatus = async (id: string, status: ReviewSubmission['status']) => {
-    const { error } = await supabase.from('review_submissions').update({ status }).eq('id', id);
+  const updateStatus = async (s: ReviewSubmission, status: ReviewSubmission['status']) => {
+    if (!user || s.team?.verification_coordinator_id !== user.id) {
+      toast.error('Verification Restricted', 'Only the Verification Coordinator assigned to this team can verify Main Review uploads.');
+      return;
+    }
+    const { error } = await supabase
+      .from('review_submissions')
+      .update({
+        status,
+        verified_by: status === 'approved' ? user.id : null,
+        verified_at: status === 'approved' ? new Date().toISOString() : null,
+      })
+      .eq('id', s.id);
     if (error) toast.error('Status Update Failed', error.message);
     else {
-      toast.success('Submission Status Updated');
+      toast.success(status === 'approved' ? 'Submission Verified & Approved' : 'Revision Requested');
+      void logActivity({
+        actorId: user.id,
+        actorRole: 'coordinator',
+        action: status === 'approved' ? 'submission_verified' : 'submission_revision_requested',
+        entityType: 'review_submissions',
+        entityId: s.id,
+        details: { team_code: s.team?.team_code, stage: s.stage },
+      });
       load();
     }
   };
@@ -962,10 +1064,12 @@ export function CoordinatorSubmissionManagementPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-headline text-headline-md text-light-on-surface">Submission Management</h1>
-          <p className="text-body-md text-light-on-surface-variant">Review, approve, or request revisions for all uploaded team PDFs.</p>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Main Review Upload Verification</h1>
+          <p className="text-body-md text-[#6B6370]">
+            Only each team&apos;s assigned Verification Coordinator can verify Main Review PDFs. Supervisor &amp; Reviewer evaluation unlocks after verification.
+          </p>
         </div>
-        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md self-start">
+        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md self-start">
           <option value="all">All Stages</option>
           <option value="0">0th Review</option>
           <option value="1">1st Review</option>
@@ -975,45 +1079,64 @@ export function CoordinatorSubmissionManagementPage() {
       </div>
 
       <div className="flex flex-col gap-3">
-        {filtered.map((s) => (
-          <div key={s.id} className="bg-light-surface border border-light-outline-variant rounded-md p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-mono-sm text-light-primary">{s.team?.team_code}</span>
-                <span className="text-label-md">Stage {s.stage}</span>
-                <StatusBadge status={s.status} />
+        {filtered.map((s) => {
+          const verifierId = s.team?.verification_coordinator_id;
+          const canVerify = Boolean(user?.id && verifierId && verifierId === user.id);
+          const verifierLabel = verifierId ? verifierNames[verifierId] || 'Assigned Coordinator' : 'Unassigned';
+          return (
+            <div key={s.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
+                    {s.team?.team_code}
+                  </span>
+                  <span className="text-label-md font-semibold text-[#3B0764]">Stage {s.stage}</span>
+                  <StatusBadge status={s.status} />
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#5B1682] font-semibold">
+                    Verifier: {verifierLabel}
+                  </span>
+                </div>
+                <p className="text-label-lg text-[#3B0764] mt-1.5">{s.file_name}</p>
               </div>
-              <p className="text-label-lg text-light-on-surface mt-1">{s.file_name}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const url = await getSignedFileUrl('review-submissions', s.file_path);
+                    setPreviewUrl(url);
+                    setPreviewOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-full border border-[#D9D2E3] text-label-md text-[#681B91] font-semibold hover:bg-[#FAF5FF] inline-flex items-center gap-1"
+                >
+                  <Eye className="w-4 h-4" /> Preview
+                </button>
+                {canVerify ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => updateStatus(s, 'approved')}
+                      className="px-3.5 py-1.5 rounded-full bg-[#15803D] text-white text-label-md font-bold hover:bg-[#166534] inline-flex items-center gap-1"
+                    >
+                      <CheckCircle2 className="w-4 h-4" /> Verify &amp; Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateStatus(s, 'revision_requested')}
+                      className="px-3.5 py-1.5 rounded-full bg-[#D97706] text-white text-label-md font-bold hover:bg-[#B45309]"
+                    >
+                      Request Revision
+                    </button>
+                  </>
+                ) : (
+                  <span className="px-3 py-1.5 rounded-full bg-[#FEF3C7] text-[#B45309] text-label-sm font-bold inline-flex items-center gap-1">
+                    <Lock className="w-3.5 h-3.5" />
+                    {verifierId ? `Locked to ${verifierLabel}` : 'Assign Verifier in Team Mgmt'}
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  const url = await getSignedFileUrl('review-submissions', s.file_path);
-                  setPreviewUrl(url);
-                  setPreviewOpen(true);
-                }}
-                className="px-3 py-1.5 rounded border border-light-outline-variant text-label-md text-light-primary inline-flex items-center gap-1"
-              >
-                <Eye className="w-4 h-4" /> Preview
-              </button>
-              <button
-                type="button"
-                onClick={() => updateStatus(s.id, 'approved')}
-                className="px-3 py-1.5 rounded bg-success text-on-success text-label-md inline-flex items-center gap-1"
-              >
-                <CheckCircle2 className="w-4 h-4" /> Approve
-              </button>
-              <button
-                type="button"
-                onClick={() => updateStatus(s.id, 'revision_requested')}
-                className="px-3 py-1.5 rounded bg-warning text-on-warning text-label-md"
-              >
-                Request Revision
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <PdfPreviewModal open={previewOpen} onClose={() => setPreviewOpen(false)} title="Submission PDF" url={previewUrl} />

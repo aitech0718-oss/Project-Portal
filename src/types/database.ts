@@ -77,6 +77,7 @@ export interface Team {
   created_by_student_id?: string | null;
   is_finalized?: boolean;
   finalized_at?: string | null;
+  verification_coordinator_id?: string | null;
   created_at: string;
 }
 
