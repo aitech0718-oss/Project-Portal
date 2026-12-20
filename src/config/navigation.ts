@@ -203,7 +203,7 @@ export const COORDINATOR_NAV: NavItem[] = [
     label: 'SDG & Publications',
     to: '/coordinator/sdg-management',
     icon: Globe2,
-    matchPaths: ['/coordinator/sdg-management', '/coordinator/publications'],
+    matchPaths: ['/coordinator/sdg-management', '/coordinator/publications', '/coordinator/templates'],
   },
   {
     label: 'Announcements & Logs',
@@ -215,7 +215,7 @@ export const COORDINATOR_NAV: NavItem[] = [
     label: 'Reports & Export',
     to: '/coordinator/reports',
     icon: BarChart3,
-    matchPaths: ['/coordinator/reports', '/coordinator/bulk-export'],
+    matchPaths: ['/coordinator/reports', '/coordinator/bulk-export', '/coordinator/bulk-import'],
   },
   { label: 'Profile & App', to: '/coordinator/profile', icon: User },
   { label: 'Help & Support', to: '/coordinator/help', icon: HelpCircle },

@@ -495,14 +495,22 @@ export function CoordinatorStudentMarksPage() {
       const sortedMembers = ((memRes.data || []) as TeamMemberWithStudent[])
         .filter((m) => allow(m.team_id))
         .sort((a, b) => (a.student?.register_number || '').localeCompare(b.student?.register_number || ''));
+      const pubStages = Array.from(
+        new Set(((schRes.data || []) as ReviewSchedule[]).filter((s) => s.is_published !== false).map((s) => s.stage))
+      ).sort((a, b) => a - b);
       setTeams(sortedTeams);
-      setMarks(((mRes.data || []) as ReviewMarks[]).filter((m) => allow(m.team_id)));
-      setMembers(sortedMembers);
       setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => s.is_published !== false));
+      setMarks(((mRes.data || []) as ReviewMarks[]).filter((m) => allow(m.team_id) && pubStages.includes(m.stage)));
+      setMembers(sortedMembers);
+      if (pubStages.length > 0 && !pubStages.includes(stage)) {
+        setStage(pubStages[0] as 0 | 1 | 2 | 3);
+      }
       setLoading(false);
     });
   }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
+  const publishedStageSet = new Set(schedules.map((s) => s.stage));
+  const publishedStagesList = ([0, 1, 2, 3] as const).filter((st) => publishedStageSet.has(st));
   const externalEnabled = schedules.some((s) => s.stage === stage && Boolean(s.external_review_enabled));
 
   if (loading) return <LoadingState />;
@@ -638,20 +646,24 @@ export function CoordinatorStudentMarksPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          {([0, 1, 2, 3] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStage(st)}
-              className={`px-4 py-1.5 rounded-full text-label-md transition-colors ${
-                stage === st
-                  ? 'bg-light-primary text-light-on-primary'
-                  : 'bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container'
-              }`}
-            >
-              {st === 0 ? '0th Review (25)' : `${st}${st === 1 ? 'st' : st === 2 ? 'nd' : 'rd'} Review (50)`}
-            </button>
-          ))}
+          {publishedStagesList.length === 0 ? (
+            <span className="text-body-md text-[#6B6370]">No published review stages yet.</span>
+          ) : (
+            publishedStagesList.map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStage(st)}
+                className={`px-4 py-1.5 rounded-full text-label-md transition-colors ${
+                  stage === st
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container'
+                }`}
+              >
+                {st === 0 ? '0th Review (25)' : `${st}${st === 1 ? 'st' : st === 2 ? 'nd' : 'rd'} Review (50)`}
+              </button>
+            ))
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -867,6 +879,8 @@ export function CoordinatorMarksAuditPage() {
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
+  const [scopedTeams, setScopedTeams] = useState<Team[]>([]);
+  const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [publishedStages, setPublishedStages] = useState<number[]>([0, 1, 2, 3]);
   const [selectedStage, setSelectedStage] = useState<0 | 1 | 2 | 3>(0);
   const [loading, setLoading] = useState(true);
@@ -875,22 +889,20 @@ export function CoordinatorMarksAuditPage() {
   const load = useCallback(async () => {
     if (scopeLoading) return;
     setLoading(true);
-    const [{ data }, { data: schData }] = await Promise.all([
+    const [{ data }, { data: schData }, { data: tData }] = await Promise.all([
       supabase.from('review_marks').select('*, team:teams(*)').order('stage'),
-      supabase.from('review_schedules').select('stage, is_published').order('stage'),
+      supabase.from('review_schedules').select('*').order('stage'),
+      supabase.from('teams').select('*').order('team_code'),
     ]);
     const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
-    const pubStages = Array.from(
-      new Set(
-        ((schData || []) as Array<{ stage: number; is_published?: boolean }>)
-          .filter((s) => s.is_published !== false)
-          .map((s) => s.stage)
-      )
-    );
+    const schRows = ((schData || []) as ReviewSchedule[]).filter((s) => s.is_published !== false);
+    const pubStages = Array.from(new Set(schRows.map((s) => s.stage)));
+    setSchedules(schRows);
     setPublishedStages(pubStages);
     if (pubStages.length > 0 && !pubStages.includes(selectedStage)) {
       setSelectedStage(pubStages[0] as 0 | 1 | 2 | 3);
     }
+    setScopedTeams(((tData || []) as Team[]).filter((t) => allow(t.id)));
     setMarks(((data || []) as ReviewMarks[]).filter((m) => allow(m.team_id) && pubStages.includes(m.stage)));
     setLoading(false);
   }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
@@ -955,6 +967,14 @@ export function CoordinatorMarksAuditPage() {
           const rows = marks.filter((m) => m.stage === st);
           const finCount = rows.filter((r) => r.is_finalized).length;
           const subCount = rows.filter((r) => r.is_submitted).length;
+          const extReq = schedules.some((s) => s.stage === st && Boolean(s.external_review_enabled));
+          const completedTeamsCount = scopedTeams.filter((t) => {
+            const hasSup = rows.some((r) => r.team_id === t.id && r.evaluator_role === 'supervisor' && r.is_submitted);
+            const hasInt = rows.some((r) => r.team_id === t.id && r.evaluator_role === 'internal_reviewer' && r.is_submitted);
+            const hasExt = !extReq || rows.some((r) => r.team_id === t.id && r.evaluator_role === 'external_reviewer' && r.is_submitted);
+            return hasSup && hasInt && hasExt;
+          }).length;
+          const allTeamsCompleted = scopedTeams.length > 0 && completedTeamsCount === scopedTeams.length;
           const allFinalized = rows.length > 0 && finCount === rows.length;
           const active = selectedStage === st;
           return (
@@ -970,23 +990,23 @@ export function CoordinatorMarksAuditPage() {
                   <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
                     {stageLabel(st)}
                   </span>
-                  <StatusBadge status={allFinalized ? 'finalized' : rows.length > 0 ? 'submitted' : 'pending'} />
+                  <StatusBadge status={allFinalized ? 'finalized' : allTeamsCompleted ? 'submitted' : 'pending'} />
                 </div>
                 <p className="text-body-md text-[#3B0764] font-semibold mt-2.5">
-                  {subCount} / {rows.length} Submitted
+                  Teams Complete: {completedTeamsCount} / {scopedTeams.length}
                 </p>
                 <p className="text-body-sm text-[#6B6370]">
-                  {finCount} / {rows.length} Finalized
+                  {subCount} submitted &bull; {finCount} finalized
                 </p>
               </div>
               <button
                 type="button"
-                disabled={rows.length === 0 || busyStage === st}
+                disabled={busyStage === st || (!allFinalized && !allTeamsCompleted)}
                 onClick={(e) => {
                   e.stopPropagation();
                   toggleFinalizeStage(st, !allFinalized);
                 }}
-                className={`w-full py-2 px-3 rounded-full text-label-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 ${
+                className={`w-full py-2 px-3 rounded-full text-label-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed ${
                   allFinalized
                     ? 'border border-[#D9D2E3] text-[#3B0764] hover:bg-[#FAF5FF]'
                     : 'bg-[#681B91] text-white hover:bg-[#521373]'
@@ -994,8 +1014,10 @@ export function CoordinatorMarksAuditPage() {
               >
                 {allFinalized ? (
                   <><Unlock className="w-3.5 h-3.5" /> Unlock {stageLabel(st)}</>
-                ) : (
+                ) : allTeamsCompleted ? (
                   <><Lock className="w-3.5 h-3.5" /> Finalize {stageLabel(st)}</>
+                ) : (
+                  <><Lock className="w-3.5 h-3.5" /> Awaiting All Teams ({completedTeamsCount}/{scopedTeams.length})</>
                 )}
               </button>
             </div>

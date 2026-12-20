@@ -425,54 +425,118 @@ export function CoordinatorSystemSettingsPage() {
   if (!settings) return null;
 
   return (
-    <div className="flex flex-col gap-6 max-w-3xl">
+    <div className="flex flex-col gap-6">
       <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">System Settings &amp; Permissions</h1>
-        <p className="text-body-md text-light-on-surface-variant">Coordinator-only academic rules, team limits, and marking configuration.</p>
+        <h1 className="font-headline text-headline-md text-[#3B0764]">System Settings &amp; Marking Rules</h1>
+        <p className="text-body-md text-[#6B6370]">
+          Admin-level academic rules, team capacity limits, project exclusivity, and review maximum marks.
+        </p>
       </div>
-      <form onSubmit={save} className="bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card flex flex-col gap-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-label-lg text-light-on-surface">Max Team Size</label>
-            <input
-              type="number"
-              min={1}
-              max={8}
-              value={settings.max_team_size}
-              onChange={(e) => setSettings({ ...settings, max_team_size: Number(e.target.value) })}
-              className="px-3.5 py-2 rounded border border-light-outline-variant text-body-md"
-            />
-          </div>
-          <label className="p-3 rounded border border-light-outline-variant bg-light-surface-container-low flex items-center justify-between cursor-pointer self-end">
-            <span className="text-label-md text-light-on-surface">Enforce Exclusive Projects</span>
-            <input
-              type="checkbox"
-              checked={settings.allow_exclusive_projects}
-              onChange={(e) => setSettings({ ...settings, allow_exclusive_projects: e.target.checked })}
-              className="w-4 h-4 text-light-primary rounded"
-            />
-          </label>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {([
-            ['review_0_max', '0th Review Max'],
-            ['review_1_max', '1st Review Max'],
-            ['review_2_max', '2nd Review Max'],
-            ['review_3_max', '3rd Review Max'],
-          ] as const).map(([key, label]) => (
-            <div key={key} className="flex flex-col gap-1">
-              <label className="text-label-md text-light-on-surface-variant">{label}</label>
-              <input
-                type="number"
-                value={settings[key]}
-                onChange={(e) => setSettings({ ...settings, [key]: Number(e.target.value) })}
-                className="px-3 py-2 rounded border border-light-outline-variant font-mono text-mono-sm"
-              />
+
+      <form onSubmit={save} className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-8 flex flex-col gap-5">
+          {/* Team & Project Rules */}
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Capacity &amp; Rules</span>
+                <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Team Size &amp; Project Exclusivity</h2>
+              </div>
             </div>
-          ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="bg-[#F9F6FB] rounded-xl p-4 flex flex-col gap-1.5">
+                <label className="text-label-md font-bold text-[#3B0764]">Max Team Size</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={8}
+                  value={settings.max_team_size}
+                  onChange={(e) => setSettings({ ...settings, max_team_size: Number(e.target.value) })}
+                  className="px-3.5 py-2.5 rounded-lg border border-light-outline-variant bg-white font-mono text-mono-sm"
+                />
+                <span className="text-body-sm text-[#6B6370]">Maximum students permitted in a finalized team.</span>
+              </div>
+              <div className="bg-[#F9F6FB] rounded-xl p-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-label-md font-bold text-[#3B0764]">Exclusive Projects</p>
+                  <p className="text-body-sm text-[#6B6370] mt-0.5">Lock each project to a single team once claimed.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.allow_exclusive_projects}
+                  onClick={() => setSettings({ ...settings, allow_exclusive_projects: !settings.allow_exclusive_projects })}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                    settings.allow_exclusive_projects ? 'bg-[#681B91]' : 'bg-[#D6CFD9]'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                      settings.allow_exclusive_projects ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Review Marking Maximums */}
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-4">
+            <div>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Evaluation Scale</span>
+              <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Review Stage Maximum Marks</h2>
+              <p className="text-body-sm text-[#6B6370]">Configure maximum marks for 0th, 1st, 2nd, and 3rd reviews.</p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+              {([
+                ['review_0_max', '0th Review Max'],
+                ['review_1_max', '1st Review Max'],
+                ['review_2_max', '2nd Review Max'],
+                ['review_3_max', '3rd Review Max'],
+              ] as const).map(([key, label]) => (
+                <div key={key} className="bg-[#F9F6FB] rounded-xl p-3.5 flex flex-col gap-1.5">
+                  <label className="text-label-sm font-bold text-[#5B1682]">{label}</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={settings[key]}
+                    onChange={(e) => setSettings({ ...settings, [key]: Number(e.target.value) })}
+                    className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white font-mono text-mono-sm font-bold text-[#3B0764]"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
-        <div className="flex justify-end pt-2">
-          <button type="submit" disabled={saving} className="px-4 py-2.5 rounded bg-light-primary text-light-on-primary text-label-lg">
+
+        {/* Right Summary Column */}
+        <div className="xl:col-span-4 bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-4">
+          <h3 className="font-headline text-title-md text-[#3B0764] font-bold">Configuration Summary</h3>
+          <div className="flex flex-col gap-2.5">
+            <div className="p-3 rounded-xl bg-[#F7F5F9] flex items-center justify-between">
+              <span className="text-label-md text-[#6B6370]">Max Team Size</span>
+              <span className="font-mono font-bold text-[#3B0764]">{settings.max_team_size} Students</span>
+            </div>
+            <div className="p-3 rounded-xl bg-[#F7F5F9] flex items-center justify-between">
+              <span className="text-label-md text-[#6B6370]">Exclusive Locking</span>
+              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${settings.allow_exclusive_projects ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}`}>
+                {settings.allow_exclusive_projects ? 'Enforced' : 'Off'}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-[#F7F5F9] flex items-center justify-between">
+              <span className="text-label-md text-[#6B6370]">Total Review Marks</span>
+              <span className="font-mono font-bold text-[#681B91]">
+                {settings.review_0_max + settings.review_1_max + settings.review_2_max + settings.review_3_max}
+              </span>
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={saving}
+            className="w-full py-2.5 px-5 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] inline-flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
             {saving ? 'Saving...' : 'Save Configuration'}
           </button>
         </div>
