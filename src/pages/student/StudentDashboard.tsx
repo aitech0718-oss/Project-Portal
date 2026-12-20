@@ -24,6 +24,7 @@ import type {
   ReviewSchedule,
   ReviewSubmission,
   NotificationItem,
+  Profile,
 } from '@/types/database';
 
 export function StudentDashboard() {
@@ -35,6 +36,7 @@ export function StudentDashboard() {
   const [allocation, setAllocation] = useState<ProjectAllocation | null>(null);
   const [supervisor, setSupervisor] = useState<SupervisorAllocation | null>(null);
   const [reviewers, setReviewers] = useState<ReviewerAllocation[]>([]);
+  const [assignedCoordinator, setAssignedCoordinator] = useState<Profile | null>(null);
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -54,7 +56,7 @@ export function StudentDashboard() {
       setNotifications((notifRes.data || []) as NotificationItem[]);
 
       if (teamId) {
-        const [teamRes, allocRes, subRes, supRes, revRes] = await Promise.all([
+        const [teamRes, allocRes, subRes, supRes, revRes, coordAllocRes] = await Promise.all([
           supabase.from('teams').select('*').eq('id', teamId).maybeSingle(),
           supabase
             .from('project_allocations')
@@ -64,12 +66,20 @@ export function StudentDashboard() {
           supabase.from('review_submissions').select('*').eq('team_id', teamId),
           supabase.from('supervisor_allocations').select('*, faculty:faculty(*, profile:profiles(*))').eq('team_id', teamId).maybeSingle(),
           supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)').eq('team_id', teamId),
+          supabase.from('coordinator_allocations').select('coordinator:profiles(*)').eq('team_id', teamId).eq('status', 'active').maybeSingle(),
         ]);
-        setTeam((teamRes.data as Team) || null);
+        const tData = (teamRes.data as Team) || null;
+        setTeam(tData);
         setAllocation((allocRes.data as ProjectAllocation) || null);
         setSubmissions((subRes.data || []) as ReviewSubmission[]);
         setSupervisor((supRes.data as SupervisorAllocation) || null);
         setReviewers((revRes.data || []) as ReviewerAllocation[]);
+        let coordProf = ((coordAllocRes.data as unknown as { coordinator?: Profile | null } | null)?.coordinator) || null;
+        if (!coordProf && tData?.verification_coordinator_id) {
+          const { data: cp } = await supabase.from('profiles').select('*').eq('id', tData.verification_coordinator_id).maybeSingle();
+          coordProf = (cp as Profile) || null;
+        }
+        setAssignedCoordinator(coordProf);
       }
       setLoading(false);
     };
@@ -226,6 +236,15 @@ export function StudentDashboard() {
                   </p>
                 </div>
                 <StatusBadge status={supervisor?.faculty ? 'allocated' : 'pending'} label={supervisor?.faculty ? 'Supervisor' : 'Pending'} />
+              </div>
+              <div className="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-label-sm text-[#6B6370]">Assigned Coordinator</p>
+                  <p className="text-label-lg text-[#3B0764] truncate">
+                    {assignedCoordinator?.full_name || 'Not assigned yet'}
+                  </p>
+                </div>
+                <StatusBadge status={assignedCoordinator ? 'allocated' : 'pending'} label={assignedCoordinator ? 'Coordinator' : 'Pending'} />
               </div>
               {reviewers.length === 0 ? (
                 <div className="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 flex items-center justify-between gap-2">

@@ -13,7 +13,11 @@ import type { ColumnDef } from '@tanstack/react-table';
 
 export function CoordinatorStudentManagementPage() {
   const toast = useToast();
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const [students, setStudents] = useState<StudentRecord[]>([]);
+  const [assignedTeams, setAssignedTeams] = useState<Team[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMemberWithStudent[]>([]);
+  const [studentViewMode, setStudentViewMode] = useState<'team' | 'list'>('team');
   const [deptFilter, setDeptFilter] = useState('all');
   const [secFilter, setSecFilter] = useState('all');
   const [loading, setLoading] = useState(true);
@@ -31,11 +35,30 @@ export function CoordinatorStudentManagementPage() {
   const [savingStudent, setSavingStudent] = useState(false);
 
   const load = useCallback(async () => {
+    if (scopeLoading) return;
     setLoading(true);
-    const { data } = await supabase.from('students').select('*, profile:profiles(*)').order('register_number');
-    setStudents((data || []) as StudentRecord[]);
+    const [sRes, tRes, tmRes] = await Promise.all([
+      supabase.from('students').select('*, profile:profiles(*)').order('register_number'),
+      supabase.from('teams').select('*').order('team_code'),
+      supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
+    ]);
+    const allStudents = (sRes.data || []) as StudentRecord[];
+    const allTeams = (tRes.data || []) as Team[];
+    const allMembers = (tmRes.data || []) as TeamMemberWithStudent[];
+    if (isCoordinatorScoped) {
+      const allowed = new Set(assignedTeamIds || []);
+      const scopedMembers = allMembers.filter((m) => allowed.has(m.team_id));
+      const allowedStudentIds = new Set(scopedMembers.map((m) => m.student_id));
+      setStudents(allStudents.filter((s) => allowedStudentIds.has(s.id)));
+      setAssignedTeams(allTeams.filter((t) => allowed.has(t.id)));
+      setTeamMembers(scopedMembers);
+    } else {
+      setStudents(allStudents);
+      setAssignedTeams(allTeams);
+      setTeamMembers(allMembers);
+    }
     setLoading(false);
-  }, []);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   useEffect(() => {
     load();
@@ -89,7 +112,7 @@ export function CoordinatorStudentManagementPage() {
     load();
   };
 
-  if (loading) return <LoadingState />;
+  if (scopeLoading || loading) return <LoadingState />;
   const depts = Array.from(new Set(students.map((s) => s.department)));
   const sections = Array.from(new Set(students.map((s) => s.section || 'A'))).sort();
   const filtered = students.filter((s) => {
@@ -124,10 +147,38 @@ export function CoordinatorStudentManagementPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-headline text-headline-md text-light-on-surface">Student Management</h1>
-          <p className="text-body-md text-light-on-surface-variant">Search and filter enrolled capstone students.</p>
+          <h1 className="font-headline text-headline-md text-light-on-surface">
+            {isCoordinatorScoped ? 'Assigned Team Students' : 'Student Management'}
+          </h1>
+          <p className="text-body-md text-light-on-surface-variant">
+            {isCoordinatorScoped
+              ? 'View students in your assigned teams both team-wise and as an individual list.'
+              : 'Search and filter enrolled capstone students.'}
+          </p>
         </div>
-        <div className="flex flex-wrap gap-2 self-start">
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {isCoordinatorScoped && (
+            <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full">
+              <button
+                type="button"
+                onClick={() => setStudentViewMode('team')}
+                className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold transition-colors ${
+                  studentViewMode === 'team' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+                }`}
+              >
+                Team-wise
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudentViewMode('list')}
+                className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold transition-colors ${
+                  studentViewMode === 'list' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+                }`}
+              >
+                Separate List
+              </button>
+            </div>
+          )}
           <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md">
             <option value="all">All Departments</option>
             {depts.map((d) => (
@@ -142,6 +193,47 @@ export function CoordinatorStudentManagementPage() {
           </select>
         </div>
       </div>
+      {isCoordinatorScoped && studentViewMode === 'team' ? (
+        assignedTeams.length === 0 ? (
+          <EmptyState icon={Users} title="No Assigned Teams" description="No teams have been assigned to you yet." />
+        ) : (
+          <div className="flex flex-col gap-4">
+            {assignedTeams.map((t) => {
+              const mems = teamMembers.filter((m) => m.team_id === t.id);
+              return (
+                <div key={t.id} className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#EFEAF4]">
+                    <div className="flex items-center gap-2.5">
+                      <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                        {t.team_code}
+                      </span>
+                      <span className="font-headline text-title-sm text-[#3B0764] font-bold">{t.team_name}</span>
+                    </div>
+                    <span className="text-label-sm text-[#6B6370] font-semibold">{mems.length} member(s)</span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {mems.map((m) => (
+                      <div key={m.id} className="p-3.5 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC] flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-label-md text-[#3B0764] font-bold truncate">
+                            {m.student?.profile?.full_name || 'Student'}
+                            {m.is_leader && <span className="ml-1.5 text-label-sm text-[#681B91]">(Leader)</span>}
+                          </p>
+                          <p className="font-mono text-mono-sm text-[#5B1682]">{m.student?.register_number}</p>
+                          <p className="text-body-sm text-[#6B6370] truncate">{m.student?.profile?.email}</p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold shrink-0">
+                          Sec {m.student?.section || 'A'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : (
       <DataTable
         data={filtered}
         columns={columns}
@@ -169,6 +261,7 @@ export function CoordinatorStudentManagementPage() {
           </div>
         )}
       />
+      )}
 
       <Modal
         open={Boolean(editingStudent)}
@@ -327,7 +420,7 @@ export function CoordinatorTeamManagementPage() {
     }
   };
 
-  if (loading) return <LoadingState />;
+  if (scopeLoading || loading) return <LoadingState />;
 
   const columns: ColumnDef<Team & { projectCode?: string; statusLabel: string }, unknown>[] = [
     { accessorKey: 'team_code', header: 'Team ID', cell: ({ row }) => <span className="font-mono text-mono-sm text-[#5B1682] font-bold">{row.original.team_code}</span> },
@@ -508,10 +601,11 @@ interface FacultyWithRoles extends FacultyRecord {
   roles: PortalRole[];
 }
 
-const FACULTY_ROLE_PILLS: Array<{ role: 'reviewer' | 'supervisor' | 'coordinator'; label: string }> = [
+const FACULTY_ROLE_PILLS: Array<{ role: 'reviewer' | 'supervisor' | 'coordinator' | 'admin'; label: string }> = [
   { role: 'reviewer', label: 'Reviewer' },
   { role: 'supervisor', label: 'Supervisor' },
   { role: 'coordinator', label: 'Coordinator' },
+  { role: 'admin', label: 'Administrator' },
 ];
 
 export function CoordinatorFacultyManagementPage() {
@@ -609,7 +703,7 @@ export function CoordinatorFacultyManagementPage() {
     load();
   }, [load]);
 
-  const toggleRole = async (row: FacultyWithRoles, roleToToggle: 'reviewer' | 'supervisor' | 'coordinator') => {
+  const toggleRole = async (row: FacultyWithRoles, roleToToggle: 'reviewer' | 'supervisor' | 'coordinator' | 'admin') => {
     const hasIt = row.roles.includes(roleToToggle);
     if (roleToToggle === 'reviewer' && hasIt && row.roles.length === 1) {
       toast.warning('Base Role Required', 'Every faculty member must retain at least one active role.');

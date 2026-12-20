@@ -498,7 +498,7 @@ export function CoordinatorStudentMarksPage() {
       setTeams(sortedTeams);
       setMarks(((mRes.data || []) as ReviewMarks[]).filter((m) => allow(m.team_id)));
       setMembers(sortedMembers);
-      setSchedules((schRes.data || []) as ReviewSchedule[]);
+      setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => s.is_published !== false));
       setLoading(false);
     });
   }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
@@ -867,6 +867,7 @@ export function CoordinatorMarksAuditPage() {
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
+  const [publishedStages, setPublishedStages] = useState<number[]>([0, 1, 2, 3]);
   const [selectedStage, setSelectedStage] = useState<0 | 1 | 2 | 3>(0);
   const [loading, setLoading] = useState(true);
   const [busyStage, setBusyStage] = useState<number | null>(null);
@@ -874,9 +875,23 @@ export function CoordinatorMarksAuditPage() {
   const load = useCallback(async () => {
     if (scopeLoading) return;
     setLoading(true);
-    const { data } = await supabase.from('review_marks').select('*, team:teams(*)').order('stage');
+    const [{ data }, { data: schData }] = await Promise.all([
+      supabase.from('review_marks').select('*, team:teams(*)').order('stage'),
+      supabase.from('review_schedules').select('stage, is_published').order('stage'),
+    ]);
     const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
-    setMarks(((data || []) as ReviewMarks[]).filter((m) => allow(m.team_id)));
+    const pubStages = Array.from(
+      new Set(
+        ((schData || []) as Array<{ stage: number; is_published?: boolean }>)
+          .filter((s) => s.is_published !== false)
+          .map((s) => s.stage)
+      )
+    );
+    setPublishedStages(pubStages);
+    if (pubStages.length > 0 && !pubStages.includes(selectedStage)) {
+      setSelectedStage(pubStages[0] as 0 | 1 | 2 | 3);
+    }
+    setMarks(((data || []) as ReviewMarks[]).filter((m) => allow(m.team_id) && pubStages.includes(m.stage)));
     setLoading(false);
   }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
@@ -891,6 +906,7 @@ export function CoordinatorMarksAuditPage() {
       return;
     }
     setBusyStage(st);
+    const targetIds = stageMarks.map((m) => m.id);
     const { error } = await supabase
       .from('review_marks')
       .update({
@@ -898,7 +914,7 @@ export function CoordinatorMarksAuditPage() {
         finalized_by: shouldFinalize ? user?.id : null,
         finalized_at: shouldFinalize ? new Date().toISOString() : null,
       })
-      .eq('stage', st);
+      .in('id', targetIds);
     setBusyStage(null);
     if (error) toast.error('Audit Action Failed', error.message);
     else {
@@ -935,7 +951,7 @@ export function CoordinatorMarksAuditPage() {
 
       {/* Review-wise Finalization Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {([0, 1, 2, 3] as const).map((st) => {
+        {([0, 1, 2, 3] as const).filter((st) => publishedStages.includes(st)).map((st) => {
           const rows = marks.filter((m) => m.stage === st);
           const finCount = rows.filter((r) => r.is_finalized).length;
           const subCount = rows.filter((r) => r.is_submitted).length;
@@ -963,31 +979,25 @@ export function CoordinatorMarksAuditPage() {
                   {finCount} / {rows.length} Finalized
                 </p>
               </div>
-              {isCoordinatorScoped ? (
-                <div className="w-full py-2 px-3 rounded-full bg-[#F3EFF6] text-[#5B1682] text-label-sm font-bold text-center">
-                  {allFinalized ? 'Finalized by Admin' : 'Open for Evaluation'}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={rows.length === 0 || busyStage === st}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleFinalizeStage(st, !allFinalized);
-                  }}
-                  className={`w-full py-2 px-3 rounded-full text-label-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 ${
-                    allFinalized
-                      ? 'border border-[#D9D2E3] text-[#3B0764] hover:bg-[#FAF5FF]'
-                      : 'bg-[#681B91] text-white hover:bg-[#521373]'
-                  }`}
-                >
-                  {allFinalized ? (
-                    <><Unlock className="w-3.5 h-3.5" /> Unlock {stageLabel(st)}</>
-                  ) : (
-                    <><Lock className="w-3.5 h-3.5" /> Finalize {stageLabel(st)}</>
-                  )}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={rows.length === 0 || busyStage === st}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleFinalizeStage(st, !allFinalized);
+                }}
+                className={`w-full py-2 px-3 rounded-full text-label-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 ${
+                  allFinalized
+                    ? 'border border-[#D9D2E3] text-[#3B0764] hover:bg-[#FAF5FF]'
+                    : 'bg-[#681B91] text-white hover:bg-[#521373]'
+                }`}
+              >
+                {allFinalized ? (
+                  <><Unlock className="w-3.5 h-3.5" /> Unlock {stageLabel(st)}</>
+                ) : (
+                  <><Lock className="w-3.5 h-3.5" /> Finalize {stageLabel(st)}</>
+                )}
+              </button>
             </div>
           );
         })}

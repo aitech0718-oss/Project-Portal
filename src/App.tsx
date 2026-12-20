@@ -6,7 +6,6 @@ import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { PortalLayout } from '@/components/PortalLayout';
 import { TabbedHub } from '@/components/ui/TabbedHub';
 import { ADMIN_NAV, STUDENT_NAV, SUPERVISOR_NAV, REVIEWER_NAV, COORDINATOR_NAV } from '@/config/navigation';
-import { AdminCoordinatorsPage } from '@/pages/admin/AdminCoordinatorsPage';
 import { PortalAttendanceOverviewPage } from '@/pages/admin/PortalAttendanceOverviewPage';
 
 // Auth Pages
@@ -239,15 +238,6 @@ const AdminSettingsHub = () => (
   />
 );
 
-const AdminStaffHub = () => (
-  <TabbedHub
-    tabs={[
-      { id: 'coordinators', label: 'Coordinators', path: '/admin/coordinators', render: () => <AdminCoordinatorsPage /> },
-      { id: 'faculty', label: 'Faculty & Roles', path: '/admin/faculty', render: () => <CoordinatorFacultyManagementPage /> },
-    ]}
-  />
-);
-
 const AdminTeamsHub = () => (
   <TabbedHub
     tabs={[
@@ -322,7 +312,6 @@ const CoordinatorTeamsHub = () => (
       { id: 'teams', label: 'Assigned Teams', path: '/coordinator/teams', render: () => <CoordinatorTeamManagementPage /> },
       { id: 'no-proj', label: 'Without Projects', path: '/coordinator/teams-without-projects', render: () => <CoordinatorTeamsWithoutProjectsPage /> },
       { id: 'students', label: 'Students', path: '/coordinator/students', render: () => <CoordinatorStudentManagementPage /> },
-      { id: 'faculty', label: 'Assigned Faculty', path: '/coordinator/faculty', render: () => <CoordinatorFacultyManagementPage /> },
     ]}
   />
 );
@@ -491,8 +480,8 @@ export default function App() {
               <Route path="portal-settings" element={<AdminSettingsHub />} />
               <Route path="system-settings" element={<AdminSettingsHub />} />
               <Route path="calendar" element={<AdminSettingsHub />} />
-              <Route path="coordinators" element={<AdminStaffHub />} />
-              <Route path="faculty" element={<AdminStaffHub />} />
+              <Route path="coordinators" element={<Navigate to="/admin/faculty" replace />} />
+              <Route path="faculty" element={<CoordinatorFacultyManagementPage />} />
               <Route path="students" element={<CoordinatorStudentManagementPage />} />
               <Route path="teams" element={<AdminTeamsHub />} />
               <Route path="teams-without-projects" element={<AdminTeamsHub />} />

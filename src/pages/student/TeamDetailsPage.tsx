@@ -27,6 +27,7 @@ import type {
   ReviewerAllocation,
   AcademicSettings,
   TeamLeaveRequest,
+  Profile,
 } from '@/types/database';
 
 export function TeamDetailsPage() {
@@ -39,6 +40,7 @@ export function TeamDetailsPage() {
   const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
   const [supervisor, setSupervisor] = useState<SupervisorAllocation | null>(null);
   const [reviewers, setReviewers] = useState<ReviewerAllocation[]>([]);
+  const [assignedCoordinator, setAssignedCoordinator] = useState<Profile | null>(null);
   const [leaveRequests, setLeaveRequests] = useState<TeamLeaveRequest[]>([]);
 
   const [newTeamName, setNewTeamName] = useState('');
@@ -68,19 +70,27 @@ export function TeamDetailsPage() {
       return;
     }
 
-    const [tRes, mRes, sRes, rRes, lRes] = await Promise.all([
+    const [tRes, mRes, sRes, rRes, lRes, cRes] = await Promise.all([
       supabase.from('teams').select('*').eq('id', teamId).maybeSingle(),
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', teamId),
       supabase.from('supervisor_allocations').select('*, faculty:faculty(*, profile:profiles(*))').eq('team_id', teamId).maybeSingle(),
       supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)').eq('team_id', teamId),
       supabase.from('team_leave_requests').select('*, student:students(*, profile:profiles(*))').eq('team_id', teamId).order('created_at', { ascending: false }),
+      supabase.from('coordinator_allocations').select('coordinator:profiles(*)').eq('team_id', teamId).eq('status', 'active').maybeSingle(),
     ]);
 
-    setTeam((tRes.data as Team) || null);
+    const tData = (tRes.data as Team) || null;
+    setTeam(tData);
     setMembers((mRes.data || []) as TeamMemberWithStudent[]);
     setSupervisor((sRes.data as SupervisorAllocation) || null);
     setReviewers((rRes.data || []) as ReviewerAllocation[]);
     setLeaveRequests((lRes.data || []) as TeamLeaveRequest[]);
+    let coordProf = ((cRes.data as unknown as { coordinator?: Profile | null } | null)?.coordinator) || null;
+    if (!coordProf && tData?.verification_coordinator_id) {
+      const { data: cp } = await supabase.from('profiles').select('*').eq('id', tData.verification_coordinator_id).maybeSingle();
+      coordProf = (cp as Profile) || null;
+    }
+    setAssignedCoordinator(coordProf);
     setLoading(false);
   }, [teamId]);
 
@@ -616,6 +626,21 @@ export function TeamDetailsPage() {
                 <Lock className="w-4 h-4" />
                 Team Roster Finalized
               </div>
+            )}
+          </div>
+
+          <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card">
+            <h2 className="font-headline text-title-md text-light-on-surface flex items-center gap-2 mb-3">
+              <UserCheck className="w-5 h-5 text-light-primary" />
+              Assigned Coordinator
+            </h2>
+            {assignedCoordinator ? (
+              <div className="flex flex-col gap-1">
+                <p className="text-label-lg text-[#3B0764] font-bold">{assignedCoordinator.full_name}</p>
+                <p className="text-body-md text-light-primary truncate">{assignedCoordinator.email}</p>
+              </div>
+            ) : (
+              <p className="text-body-md text-light-on-surface-variant">No coordinator assigned yet.</p>
             )}
           </div>
         </div>

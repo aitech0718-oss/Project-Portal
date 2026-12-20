@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Save, Calendar } from 'lucide-react';
+import { Save, Calendar, Clock, CheckCircle2, Lock } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -92,214 +92,285 @@ export function CoordinatorPortalSettingsPage() {
   if (loading) return <LoadingState />;
   if (!settings) return null;
 
+  const ToggleSwitch = ({
+    checked,
+    onChange,
+    label,
+  }: {
+    checked: boolean;
+    onChange: (next: boolean) => void;
+    label: string;
+  }) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="inline-flex items-center gap-2.5 self-start sm:self-center group"
+    >
+      <span className="text-label-md font-semibold text-[#3B0764]">{label}</span>
+      <span
+        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+          checked ? 'bg-[#681B91]' : 'bg-[#D6CFD9]'
+        }`}
+      >
+        <span
+          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+            checked ? 'translate-x-5' : 'translate-x-0'
+          }`}
+        />
+      </span>
+    </button>
+  );
+
+  const fmtPreview = (iso?: string | null) => {
+    if (!iso) return 'Not set';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'Not set';
+    return format(d, 'dd MMM yyyy • hh:mm a');
+  };
+
   return (
-    <div className="flex flex-col gap-6 max-w-4xl">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="font-headline text-headline-md text-[#3B0764]">Portal Settings</h1>
           <p className="text-body-md text-[#6B6370]">
-            Enable or disable academic workflows and configure the exact rules for each active stage.
+            Enable or disable academic workflows and configure exact date/time windows.
           </p>
         </div>
-        <StatusBadge status={settings.portal_open ? 'open' : 'closed'} label={settings.portal_open ? 'PORTAL OPEN' : 'PORTAL CLOSED'} />
-      </div>
-
-      {/* 1. Master Portal & Academic Year */}
-      <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Core</span>
-            <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Master Portal &amp; Academic Year</h2>
-            <p className="text-body-md text-[#6B6370]">Controls global student and faculty portal availability.</p>
-          </div>
-          <label className="inline-flex items-center gap-2.5 cursor-pointer self-start sm:self-center">
-            <span className="text-label-md text-light-on-surface">{settings.portal_open ? 'Enabled' : 'Disabled'}</span>
-            <input
-              type="checkbox"
-              checked={settings.portal_open}
-              onChange={(e) => setSettings({ ...settings, portal_open: e.target.checked })}
-              className="w-5 h-5 text-light-primary rounded"
-            />
-          </label>
-        </div>
-
-        <div className="bg-[#F9F6FB] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <label className="text-label-lg text-[#3B0764]">Active Academic Year</label>
-          <select
-            value={settings.academic_year_id || ''}
-            onChange={(e) => setSettings({ ...settings, academic_year_id: e.target.value })}
-            className="px-3.5 py-2 rounded-lg border border-light-outline-variant bg-light-surface text-body-md sm:w-64"
+        <div className="flex items-center gap-2.5">
+          <StatusBadge status={settings.portal_open ? 'open' : 'closed'} label={settings.portal_open ? 'PORTAL OPEN' : 'PORTAL CLOSED'} />
+          <button
+            type="button"
+            onClick={() => setConfirmOpen(true)}
+            className="px-5 py-2 rounded-full bg-light-primary text-light-on-primary text-label-md font-bold hover:bg-[#521373] inline-flex items-center gap-2 shadow-sm"
           >
-            {years.map((y) => (
-              <option key={y.id} value={y.id}>{y.name}</option>
-            ))}
-          </select>
+            <Save className="w-4 h-4" /> Save Settings
+          </button>
         </div>
       </div>
 
-      {/* 2. Team Join / Formation Control */}
-      <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Student Teams</span>
-              <StatusBadge status={settings.team_formation_open ? 'open' : 'closed'} label={settings.team_formation_open ? 'OPEN' : 'CLOSED'} />
-            </div>
-            <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Team Join / Formation</h2>
-            <p className="text-body-md text-[#6B6370]">Allow students to create draft teams, share join codes, and finalize their Team ID.</p>
-          </div>
-          <label className="inline-flex items-center gap-2.5 cursor-pointer self-start sm:self-center">
-            <span className="text-label-md text-light-on-surface">{settings.team_formation_open ? 'Open' : 'Closed'}</span>
-            <input
-              type="checkbox"
-              checked={Boolean(settings.team_formation_open)}
-              onChange={(e) => setSettings({ ...settings, team_formation_open: e.target.checked })}
-              className="w-5 h-5 text-light-primary rounded"
-            />
-          </label>
-        </div>
-
-        {settings.team_formation_open && (
-          <div className="bg-[#F9F6FB] rounded-xl p-4 grid grid-cols-1 lg:grid-cols-3 gap-4 border border-light-outline-variant/60">
-            <DateTimePicker
-              label="Team Formation Deadline"
-              labelClassName="text-label-md text-[#A16207]"
-              value={settings.team_formation_deadline}
-              onChange={(iso) => setSettings({ ...settings, team_formation_deadline: iso })}
-            />
-            <div className="flex flex-col gap-1.5">
-              <label className="text-label-md text-[#3B0764]">Min Team Size</label>
-              <input
-                type="number"
-                min={1}
-                max={6}
-                value={settings.min_team_size ?? 2}
-                onChange={(e) => setSettings({ ...settings, min_team_size: Number(e.target.value) })}
-                className="px-3 py-2.5 rounded-xl border border-light-outline-variant bg-light-surface font-mono text-mono-sm"
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-8 flex flex-col gap-5">
+          {/* 1. Master Portal & Academic Year */}
+          <div className="bg-light-surface border border-light-outline-variant rounded-2xl p-5 shadow-card flex flex-col gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Core</span>
+                <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Master Portal &amp; Academic Year</h2>
+                <p className="text-body-md text-[#6B6370]">Controls global student and faculty portal availability.</p>
+              </div>
+              <ToggleSwitch
+                checked={settings.portal_open}
+                onChange={(v) => setSettings({ ...settings, portal_open: v })}
+                label={settings.portal_open ? 'Enabled' : 'Disabled'}
               />
             </div>
-            <div className="flex flex-col gap-1.5">
-              <label className="text-label-md text-[#3B0764]">Max Team Size</label>
-              <input
-                type="number"
-                min={2}
-                max={6}
-                value={settings.max_team_size ?? 3}
-                onChange={(e) => setSettings({ ...settings, max_team_size: Number(e.target.value) })}
-                className="px-3 py-2.5 rounded-xl border border-light-outline-variant bg-light-surface font-mono text-mono-sm"
+
+            <div className="bg-[#F9F6FB] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <label className="text-label-lg text-[#3B0764]">Active Academic Year</label>
+              <select
+                value={settings.academic_year_id || ''}
+                onChange={(e) => setSettings({ ...settings, academic_year_id: e.target.value })}
+                className="px-3.5 py-2 rounded-lg border border-light-outline-variant bg-light-surface text-body-md sm:w-64"
+              >
+                {years.map((y) => (
+                  <option key={y.id} value={y.id}>{y.name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* 2. Team Join / Formation Control */}
+          <div className="bg-light-surface border border-light-outline-variant rounded-2xl p-5 shadow-card flex flex-col gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Student Teams</span>
+                  <StatusBadge status={settings.team_formation_open ? 'open' : 'closed'} label={settings.team_formation_open ? 'OPEN' : 'CLOSED'} />
+                </div>
+                <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Team Join / Formation</h2>
+                <p className="text-body-md text-[#6B6370]">Allow students to create draft teams, share join codes, and finalize their Team ID.</p>
+              </div>
+              <ToggleSwitch
+                checked={Boolean(settings.team_formation_open)}
+                onChange={(v) => setSettings({ ...settings, team_formation_open: v })}
+                label={settings.team_formation_open ? 'Open' : 'Closed'}
               />
             </div>
-          </div>
-        )}
-      </div>
 
-      {/* 3. Project Selection Portal Control */}
-      <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#FDE68A] text-[#78350F] text-label-sm font-bold">Allotment</span>
-              <StatusBadge status={settings.project_selection_open ? 'open' : 'closed'} label={settings.project_selection_open ? 'OPEN' : 'CLOSED'} />
+            {settings.team_formation_open && (
+              <div className="bg-[#F9F6FB] rounded-xl p-4 flex flex-col gap-3 border border-light-outline-variant/60">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  <DateTimePicker
+                    label="Team Formation Deadline"
+                    labelClassName="text-label-md text-[#A16207]"
+                    value={settings.team_formation_deadline}
+                    onChange={(iso) => setSettings({ ...settings, team_formation_deadline: iso })}
+                  />
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-label-md text-[#3B0764]">Min Team Size</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={6}
+                      value={settings.min_team_size ?? 2}
+                      onChange={(e) => setSettings({ ...settings, min_team_size: Number(e.target.value) })}
+                      className="px-3 py-2.5 rounded-xl border border-light-outline-variant bg-light-surface font-mono text-mono-sm"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-label-md text-[#3B0764]">Max Team Size</label>
+                    <input
+                      type="number"
+                      min={2}
+                      max={6}
+                      value={settings.max_team_size ?? 3}
+                      onChange={(e) => setSettings({ ...settings, max_team_size: Number(e.target.value) })}
+                      className="px-3 py-2.5 rounded-xl border border-light-outline-variant bg-light-surface font-mono text-mono-sm"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E5E0EB] text-label-sm">
+                  <Clock className="w-3.5 h-3.5 text-[#681B91]" />
+                  <span className="text-[#6B6370]">Selected Deadline:</span>
+                  <span className="font-mono font-bold text-[#3B0764] bg-white px-2.5 py-0.5 rounded-full border border-[#E5E0EB]">
+                    {fmtPreview(settings.team_formation_deadline)}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Project Selection Portal Control */}
+          <div className="bg-light-surface border border-light-outline-variant rounded-2xl p-5 shadow-card flex flex-col gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#FDE68A] text-[#78350F] text-label-sm font-bold">Allotment</span>
+                  <StatusBadge status={settings.project_selection_open ? 'open' : 'closed'} label={settings.project_selection_open ? 'OPEN' : 'CLOSED'} />
+                </div>
+                <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Project Selection Window</h2>
+                <p className="text-body-md text-[#6B6370]">Allow finalized teams to claim available capstone projects.</p>
+              </div>
+              <ToggleSwitch
+                checked={settings.project_selection_open}
+                onChange={(v) => setSettings({ ...settings, project_selection_open: v })}
+                label={settings.project_selection_open ? 'Open' : 'Closed'}
+              />
             </div>
-            <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Project Selection Window</h2>
-            <p className="text-body-md text-[#6B6370]">Allow finalized teams to claim available capstone projects.</p>
-          </div>
-          <label className="inline-flex items-center gap-2.5 cursor-pointer self-start sm:self-center">
-            <span className="text-label-md text-light-on-surface">{settings.project_selection_open ? 'Open' : 'Closed'}</span>
-            <input
-              type="checkbox"
-              checked={settings.project_selection_open}
-              onChange={(e) => setSettings({ ...settings, project_selection_open: e.target.checked })}
-              className="w-5 h-5 text-light-primary rounded"
-            />
-          </label>
-        </div>
 
-        {settings.project_selection_open && (
-          <div className="bg-[#F9F6FB] rounded-xl p-4 grid grid-cols-1 md:grid-cols-2 gap-4 border border-light-outline-variant/60">
-            <DateTimePicker
-              label="Selection Start"
-              value={settings.project_selection_start}
-              onChange={(iso) => setSettings({ ...settings, project_selection_start: iso })}
-            />
-            <DateTimePicker
-              label="Selection End / Deadline"
-              labelClassName="text-label-md text-[#A16207]"
-              value={settings.project_selection_end}
-              onChange={(iso) => setSettings({ ...settings, project_selection_end: iso })}
-            />
+            {settings.project_selection_open && (
+              <div className="bg-[#F9F6FB] rounded-xl p-4 flex flex-col gap-3 border border-light-outline-variant/60">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <DateTimePicker
+                    label="Selection Start"
+                    value={settings.project_selection_start}
+                    onChange={(iso) => setSettings({ ...settings, project_selection_start: iso })}
+                  />
+                  <DateTimePicker
+                    label="Selection End / Deadline"
+                    labelClassName="text-label-md text-[#A16207]"
+                    value={settings.project_selection_end}
+                    onChange={(iso) => setSettings({ ...settings, project_selection_end: iso })}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#E5E0EB] text-label-sm">
+                  <span className="inline-flex items-center gap-1.5 text-[#6B6370]">
+                    <Clock className="w-3.5 h-3.5 text-[#15803D]" /> Start:
+                    <strong className="font-mono text-[#3B0764] bg-white px-2.5 py-0.5 rounded-full border border-[#E5E0EB]">
+                      {fmtPreview(settings.project_selection_start)}
+                    </strong>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[#6B6370]">
+                    <Clock className="w-3.5 h-3.5 text-[#A16207]" /> End:
+                    <strong className="font-mono text-[#3B0764] bg-white px-2.5 py-0.5 rounded-full border border-[#E5E0EB]">
+                      {fmtPreview(settings.project_selection_end)}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      {/* 4. Review PDF Submissions Control */}
-      <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Reviews</span>
-              <StatusBadge status={settings.submission_open ? 'open' : 'closed'} label={settings.submission_open ? 'OPEN' : 'CLOSED'} />
+          {/* 4. Review PDF Submissions Control */}
+          <div className="bg-light-surface border border-light-outline-variant rounded-2xl p-5 shadow-card flex flex-col gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Reviews</span>
+                  <StatusBadge status={settings.submission_open ? 'open' : 'closed'} label={settings.submission_open ? 'OPEN' : 'CLOSED'} />
+                </div>
+                <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Review PDF Submissions</h2>
+                <p className="text-body-md text-[#6B6370]">Allow student teams to upload or replace review presentation PDFs.</p>
+              </div>
+              <ToggleSwitch
+                checked={settings.submission_open}
+                onChange={(v) => setSettings({ ...settings, submission_open: v })}
+                label={settings.submission_open ? 'Open' : 'Closed'}
+              />
             </div>
-            <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Review PDF Submissions</h2>
-            <p className="text-body-md text-[#6B6370]">Allow student teams to upload or replace review presentation PDFs.</p>
+
+            {settings.submission_open && (
+              <div className="bg-[#F9F6FB] rounded-xl p-4 flex flex-col gap-3 border border-light-outline-variant/60">
+                <div className="sm:max-w-md">
+                  <DateTimePicker
+                    label="Submission Deadline"
+                    labelClassName="text-label-md text-[#A16207]"
+                    value={settings.submission_deadline}
+                    onChange={(iso) => setSettings({ ...settings, submission_deadline: iso })}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E5E0EB] text-label-sm">
+                  <Clock className="w-3.5 h-3.5 text-[#681B91]" />
+                  <span className="text-[#6B6370]">Submission Cutoff:</span>
+                  <span className="font-mono font-bold text-[#3B0764] bg-white px-2.5 py-0.5 rounded-full border border-[#E5E0EB]">
+                    {fmtPreview(settings.submission_deadline)}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
-          <label className="inline-flex items-center gap-2.5 cursor-pointer self-start sm:self-center">
-            <span className="text-label-md text-light-on-surface">{settings.submission_open ? 'Open' : 'Closed'}</span>
-            <input
-              type="checkbox"
-              checked={settings.submission_open}
-              onChange={(e) => setSettings({ ...settings, submission_open: e.target.checked })}
-              className="w-5 h-5 text-light-primary rounded"
-            />
-          </label>
         </div>
 
-        {settings.submission_open && (
-          <div className="bg-[#F9F6FB] rounded-xl p-4 border border-light-outline-variant/60 sm:max-w-md">
-            <DateTimePicker
-              label="Submission Deadline"
-              labelClassName="text-label-md text-[#A16207]"
-              value={settings.submission_deadline}
-              onChange={(iso) => setSettings({ ...settings, submission_deadline: iso })}
-            />
+        {/* Right Column: Live Summary & Window Preview */}
+        <div className="xl:col-span-4 flex flex-col gap-5">
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-4">
+            <h3 className="font-headline text-title-md text-[#3B0764] font-bold">Live Portal Summary</h3>
+            <div className="flex flex-col gap-2.5">
+              {[
+                { label: 'Master Portal', open: settings.portal_open, sub: years.find((y) => y.id === settings.academic_year_id)?.name || 'Default Year' },
+                { label: 'Team Formation', open: Boolean(settings.team_formation_open), sub: `${settings.min_team_size ?? 2}–${settings.max_team_size ?? 3} members • ${fmtPreview(settings.team_formation_deadline)}` },
+                { label: 'Project Selection', open: settings.project_selection_open, sub: `${fmtPreview(settings.project_selection_start)} → ${fmtPreview(settings.project_selection_end)}` },
+                { label: 'Review Submissions', open: settings.submission_open, sub: fmtPreview(settings.submission_deadline) },
+              ].map((item) => (
+                <div key={item.label} className="p-3.5 rounded-xl bg-[#F7F5F9] flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-label-md font-bold text-[#3B0764]">{item.label}</p>
+                    <p className="text-body-sm text-[#6B6370] mt-0.5 break-words">{item.sub}</p>
+                  </div>
+                  {item.open ? (
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[11px] font-bold inline-flex items-center gap-1 shrink-0">
+                      <CheckCircle2 className="w-3 h-3" /> Open
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#B91C1C] text-[11px] font-bold inline-flex items-center gap-1 shrink-0">
+                      <Lock className="w-3 h-3" /> Closed
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              className="w-full py-2.5 px-5 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] inline-flex items-center justify-center gap-2"
+            >
+              <Save className="w-4 h-4" /> Save Portal Settings
+            </button>
           </div>
-        )}
-      </div>
-
-      {/* 5. External Reviewer Control */}
-      <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Evaluation Panel</span>
-            <StatusBadge
-              status={settings.external_review_enabled ? 'open' : 'closed'}
-              label={settings.external_review_enabled ? 'ENABLED' : 'DISABLED'}
-            />
-          </div>
-          <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">External Reviewer Evaluation</h2>
-          <p className="text-body-md text-[#6B6370]">
-            Supervisor and Internal Reviewer are always required. Enable this only when an External Reviewer is also needed.
-          </p>
         </div>
-        <label className="inline-flex items-center gap-2.5 cursor-pointer self-start sm:self-center">
-          <span className="text-label-md text-light-on-surface">{settings.external_review_enabled ? 'Enabled' : 'Disabled'}</span>
-          <input
-            type="checkbox"
-            checked={Boolean(settings.external_review_enabled)}
-            onChange={(e) => setSettings({ ...settings, external_review_enabled: e.target.checked })}
-            className="w-5 h-5 text-light-primary rounded"
-          />
-        </label>
-      </div>
-
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={() => setConfirmOpen(true)}
-          className="px-6 py-3 rounded-full bg-light-primary text-light-on-primary text-label-lg hover:bg-[#521373] inline-flex items-center gap-2 shadow-sm"
-        >
-          <Save className="w-4 h-4" /> Save Portal Settings
-        </button>
       </div>
 
       <ConfirmDialog

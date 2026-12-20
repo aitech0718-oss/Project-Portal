@@ -318,6 +318,11 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
             const Icon = item.icon;
             const prevGroup = idx > 0 ? navItems[idx - 1].group : undefined;
             const showGroup = !collapsed && item.group && item.group !== prevGroup;
+            const isActive =
+              location.pathname === item.to ||
+              (item.matchPaths?.some(
+                (p) => location.pathname === p || location.pathname.startsWith(`${p}/`)
+              ) ?? false);
             return (
               <React.Fragment key={item.to}>
                 {showGroup && (
@@ -329,18 +334,11 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
                   to={item.to}
                   title={collapsed ? item.label : undefined}
                   onClick={onNavigate}
-                  className={() => {
-                    const isActive =
-                      location.pathname === item.to ||
-                      (item.matchPaths?.some(
-                        (p) => location.pathname === p || location.pathname.startsWith(`${p}/`)
-                      ) ?? false);
-                    return `flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} gap-3 py-2 rounded-lg font-body text-label-md transition-colors duration-state-change ease-state-change ${
-                      isActive
-                        ? 'bg-light-primary text-light-on-primary shadow-sm'
-                        : 'text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface'
-                    }`;
-                  }}
+                  className={`flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-3'} gap-3 py-2 rounded-lg font-body text-label-md transition-colors duration-state-change ease-state-change ${
+                    isActive
+                      ? 'bg-light-primary text-light-on-primary shadow-sm'
+                      : 'text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface'
+                  }`}
                 >
                   <span className={`flex items-center ${collapsed ? 'justify-center' : 'gap-3 min-w-0'}`}>
                     <Icon className="w-[18px] h-[18px] shrink-0" />

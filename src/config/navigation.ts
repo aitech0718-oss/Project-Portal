@@ -129,12 +129,7 @@ export const ADMIN_NAV: NavItem[] = [
     icon: Settings,
     matchPaths: ['/admin/portal-settings', '/admin/system-settings', '/admin/calendar'],
   },
-  {
-    label: 'Coordinators & Faculty',
-    to: '/admin/coordinators',
-    icon: Users,
-    matchPaths: ['/admin/coordinators', '/admin/faculty'],
-  },
+  { label: 'Faculty', to: '/admin/faculty', icon: Users },
   { label: 'Students', to: '/admin/students', icon: GraduationCap },
   {
     label: 'Teams',
@@ -189,7 +184,7 @@ export const COORDINATOR_NAV: NavItem[] = [
     label: 'Assigned Teams',
     to: '/coordinator/teams',
     icon: Users,
-    matchPaths: ['/coordinator/teams', '/coordinator/teams-without-projects', '/coordinator/students', '/coordinator/faculty'],
+    matchPaths: ['/coordinator/teams', '/coordinator/teams-without-projects', '/coordinator/students'],
   },
   { label: 'Projects', to: '/coordinator/projects', icon: FolderKanban },
   { label: 'Attendance', to: '/coordinator/attendance', icon: CalendarCheck },

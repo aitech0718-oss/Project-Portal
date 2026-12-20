@@ -7,31 +7,35 @@ import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
 import { exportToCsv } from '@/services/exportService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
-import type { AttendanceRecord, Meeting, Team, TeamMemberWithStudent } from '@/types/database';
+import type { AttendanceRecord, Meeting, ReviewSchedule, Team, TeamMemberWithStudent } from '@/types/database';
 
 export function PortalAttendanceOverviewPage() {
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const [attTab, setAttTab] = useState<'review' | 'monitoring'>('review');
   const [teams, setTeams] = useState<Team[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [membersMap, setMembersMap] = useState<Record<string, TeamMemberWithStudent[]>>({});
   const [teamFilter, setTeamFilter] = useState('all');
+  const [stageFilter, setStageFilter] = useState('all');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (scopeLoading) return;
     const load = async () => {
       setLoading(true);
-      const [tRes, aRes, mRes, memRes] = await Promise.all([
+      const [tRes, aRes, sRes, mRes, memRes] = await Promise.all([
         supabase.from('teams').select('*').order('team_code'),
         supabase.from('attendance').select('*, student:students(*, profile:profiles(*))').order('attendance_date', { ascending: false }),
+        supabase.from('review_schedules').select('*').order('stage'),
         supabase.from('meetings').select('*').order('meeting_date', { ascending: false }),
         supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
       ]);
       const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
       setTeams(((tRes.data || []) as Team[]).filter((t) => allow(t.id)));
       setAttendance(((aRes.data || []) as AttendanceRecord[]).filter((a) => allow(a.team_id)));
+      setSchedules(((sRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date)));
       setMeetings(((mRes.data || []) as Meeting[]).filter((m) => allow(m.team_id) && m.attendance_records && Object.keys(m.attendance_records).length > 0));
       const map: Record<string, TeamMemberWithStudent[]> = {};
       ((memRes.data || []) as TeamMemberWithStudent[]).forEach((mem) => {
@@ -47,8 +51,18 @@ export function PortalAttendanceOverviewPage() {
 
   if (scopeLoading || loading) return <LoadingState message="Loading attendance overview..." />;
 
+  const getMatchedStage = (dateStr: string, tid: string) =>
+    schedules.find((s) => s.scheduled_date === dateStr && (!s.team_id || s.team_id === tid));
+
   const visibleTeams = teamFilter === 'all' ? teams : teams.filter((t) => t.id === teamFilter);
-  const visibleReviewAtt = teamFilter === 'all' ? attendance : attendance.filter((a) => a.team_id === teamFilter);
+  const visibleReviewAtt = attendance.filter((a) => {
+    if (teamFilter !== 'all' && a.team_id !== teamFilter) return false;
+    if (stageFilter !== 'all') {
+      const matched = getMatchedStage(a.attendance_date, a.team_id);
+      if (!matched || String(matched.stage) !== stageFilter) return false;
+    }
+    return true;
+  });
   const visibleMeetings = teamFilter === 'all' ? meetings : meetings.filter((m) => m.team_id === teamFilter);
 
   const chartData = teams.map((t) => {
@@ -158,16 +172,31 @@ export function PortalAttendanceOverviewPage() {
                   <p className="text-label-sm text-[#6B6370]">{attTab === 'review' ? 'Main Reviews' : 'Monitoring Sessions'}</p>
                 </div>
               </div>
-              <select
-                value={teamFilter}
-                onChange={(e) => setTeamFilter(e.target.value)}
-                className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
-              >
-                <option value="all">All Teams ({teams.length})</option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-2">
+                {attTab === 'review' && (
+                  <select
+                    value={stageFilter}
+                    onChange={(e) => setStageFilter(e.target.value)}
+                    className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
+                  >
+                    <option value="all">All Reviews</option>
+                    <option value="0">0th Review</option>
+                    <option value="1">1st Review</option>
+                    <option value="2">2nd Review</option>
+                    <option value="3">3rd Review</option>
+                  </select>
+                )}
+                <select
+                  value={teamFilter}
+                  onChange={(e) => setTeamFilter(e.target.value)}
+                  className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
+                >
+                  <option value="all">All Teams ({teams.length})</option>
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div className="h-52 w-full">
               <ResponsiveContainer width="100%" height="100%">
@@ -199,6 +228,7 @@ export function PortalAttendanceOverviewPage() {
                     <thead>
                       <tr className="border-b border-[#E5E0EB] text-label-sm text-[#6B6370] uppercase">
                         <th className="py-2 pr-4">Date</th>
+                        <th className="py-2 pr-4">Review Stage</th>
                         <th className="py-2 pr-4">Team</th>
                         <th className="py-2 pr-4">Student</th>
                         <th className="py-2 pr-4">Register No</th>
@@ -206,17 +236,23 @@ export function PortalAttendanceOverviewPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5E0EB]/60">
-                      {visibleReviewAtt.map((a) => (
-                        <tr key={a.id}>
-                          <td className="py-2.5 pr-4 text-body-md whitespace-nowrap">{format(new Date(a.attendance_date), 'dd MMM yyyy')}</td>
-                          <td className="py-2.5 pr-4 font-mono text-mono-sm text-[#5B1682] font-bold">
-                            {visibleTeams.find((t) => t.id === a.team_id)?.team_code || '—'}
-                          </td>
-                          <td className="py-2.5 pr-4 text-body-md">{a.student?.profile?.full_name}</td>
-                          <td className="py-2.5 pr-4 font-mono text-mono-sm">{a.student?.register_number}</td>
-                          <td className="py-2.5"><StatusBadge status={a.status} /></td>
-                        </tr>
-                      ))}
+                      {visibleReviewAtt.map((a) => {
+                        const sch = getMatchedStage(a.attendance_date, a.team_id);
+                        return (
+                          <tr key={a.id}>
+                            <td className="py-2.5 pr-4 text-body-md whitespace-nowrap">{format(new Date(a.attendance_date), 'dd MMM yyyy')}</td>
+                            <td className="py-2.5 pr-4 text-label-sm font-bold text-[#5B1682]">
+                              {sch ? `Stage ${sch.stage}` : 'Review'}
+                            </td>
+                            <td className="py-2.5 pr-4 font-mono text-mono-sm text-[#5B1682] font-bold">
+                              {visibleTeams.find((t) => t.id === a.team_id)?.team_code || '—'}
+                            </td>
+                            <td className="py-2.5 pr-4 text-body-md">{a.student?.profile?.full_name}</td>
+                            <td className="py-2.5 pr-4 font-mono text-mono-sm">{a.student?.register_number}</td>
+                            <td className="py-2.5"><StatusBadge status={a.status} /></td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
