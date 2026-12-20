@@ -152,6 +152,7 @@ export function SupervisorAttendancePage() {
     if (error) toast.error('Failed to Save Attendance', error.message);
     else {
       toast.success('Attendance Saved', `Recorded review attendance for ${date}.`);
+      window.dispatchEvent(new Event('portal:data-updated'));
       setEditMode(false);
       loadTeamData();
       loadBase();

@@ -309,6 +309,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
       }
 
       toast.success(submitFinal ? 'Marks Submitted' : 'Draft Saved', `Stage ${stage} evaluation saved (${total}/${maxTotal}).`);
+      window.dispatchEvent(new Event('portal:data-updated'));
       void logActivity({
         actorId: user.id,
         actorRole: effectiveRole,

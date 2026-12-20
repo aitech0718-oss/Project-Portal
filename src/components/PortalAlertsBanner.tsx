@@ -528,13 +528,56 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
     const order: Record<'critical' | 'warning' | 'info', number> = { critical: 0, warning: 1, info: 2 };
     list.sort((a, b) => order[a.severity] - order[b.severity]);
     setAlerts(list);
-    setActiveIdx(0);
+    setActiveIdx((prev) => (list.length === 0 ? 0 : Math.min(prev, list.length - 1)));
   }, [role, user, student?.id, faculty?.id, teamId, scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   useEffect(() => {
     setDismissed(false);
     computeAlerts();
   }, [computeAlerts]);
+
+  // Real-time alert updates: listen to Supabase postgres_changes & local mutation events
+  useEffect(() => {
+    if (!isSupabaseConfigured || !user) return;
+    let debounceTimer: number | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        void computeAlerts();
+      }, 250);
+    };
+
+    const tables = [
+      'teams',
+      'team_members',
+      'project_allocations',
+      'review_schedules',
+      'review_submissions',
+      'review_marks',
+      'attendance',
+      'sdg_submissions',
+      'publications',
+      'supervisor_allocations',
+      'reviewer_allocations',
+    ];
+
+    const channel = supabase.channel(`portal-alerts-${user.id}-${role || 'user'}`);
+    tables.forEach((table) => {
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table },
+        scheduleRefresh
+      );
+    });
+    channel.subscribe();
+
+    window.addEventListener('portal:data-updated', scheduleRefresh);
+    return () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      window.removeEventListener('portal:data-updated', scheduleRefresh);
+      void supabase.removeChannel(channel);
+    };
+  }, [user, role, computeAlerts]);
 
   // Auto-swipe carousel every 5s when multiple alerts exist
   useEffect(() => {

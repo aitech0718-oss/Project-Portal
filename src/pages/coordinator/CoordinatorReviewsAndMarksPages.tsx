@@ -1134,6 +1134,7 @@ export function CoordinatorSubmissionManagementPage() {
     if (error) toast.error('Status Update Failed', error.message);
     else {
       toast.success(status === 'approved' ? 'Submission Verified & Approved' : 'Revision Requested');
+      window.dispatchEvent(new Event('portal:data-updated'));
       void logActivity({
         actorId: user.id,
         actorRole: 'coordinator',
