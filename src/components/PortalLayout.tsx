@@ -22,6 +22,7 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { getNotificationTargetRoute } from '@/lib/notificationRoute';
 import type { NotificationItem, PortalRole } from '@/types/database';
 import { Modal } from '@/components/ui/Modal';
+import { PortalAlertsBanner } from '@/components/PortalAlertsBanner';
 
 export interface NavItem {
   label: string;
@@ -651,6 +652,7 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
         )}
 
         <main className="flex-1 p-4 pb-24 sm:p-6 lg:pb-6 max-w-[1440px] w-full mx-auto">
+          <PortalAlertsBanner role={role} />
           <Outlet />
         </main>
       </div>
