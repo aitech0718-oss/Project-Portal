@@ -190,6 +190,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const isCoordinatorVerified = stageSubmission?.status === 'approved';
   const docViewed = Boolean(stageSubmission && viewedDocIds[stageSubmission.id]);
   const requiresDocView = Boolean(!existingMark?.is_submitted && (!bothUploadsPresent || !isCoordinatorVerified || !docViewed));
+  const inputsDisabled = isLocked || !bothUploadsPresent || !isCoordinatorVerified;
 
   const openSubmittedDoc = async () => {
     if (!stageSubmission) return;
@@ -260,6 +261,18 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
 
   const saveMarks = async (submitFinal: boolean) => {
     if (!user || !selectedTeamId) return;
+    if (!bothUploadsPresent) {
+      toast.error('Uploads Missing', 'Both Main Review PDF and SDG upload are required before entering marks.');
+      return;
+    }
+    if (!isCoordinatorVerified) {
+      toast.error('Verification Required', 'Assigned Coordinator verification is required before saving or submitting marks.');
+      return;
+    }
+    if (!existingMark?.is_submitted && !docViewed) {
+      toast.error('View Document First', 'Please preview the verified Main Review PDF before saving marks.');
+      return;
+    }
     const err = validateAll();
     if (err) {
       toast.error('Invalid Input', err);
@@ -567,14 +580,10 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
               {criteria.map((c) => {
                 const val = Number(scores[c.key] ?? 0);
                 const cPct = Math.round((val / c.max) * 100);
-                if (!schedulesLoaded || (teams.length > 0 && loadingExisting && !existingMark && !stageSubmission)) {
-    return <LoadingState message="Loading marks entry..." />;
-  }
-
-  return (
+                return (
                   <div
                     key={c.key}
-                    className="p-4 rounded-xl border border-light-outline-variant bg-light-surface-container-low flex flex-col gap-3"
+                    className={`p-4 rounded-xl border border-light-outline-variant bg-light-surface-container-low flex flex-col gap-3 ${inputsDisabled ? 'opacity-65' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -587,10 +596,10 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
                           min={0}
                           max={c.max}
                           step="0.5"
-                          disabled={isLocked}
+                          disabled={inputsDisabled}
                           value={val}
                           onChange={(e) => handleScoreChange(c.key, c.max, e.target.value)}
-                          className="w-20 px-2.5 py-1.5 rounded-md border border-light-outline-variant bg-light-surface font-mono text-mono-sm text-right disabled:opacity-60"
+                          className="w-20 px-2.5 py-1.5 rounded-md border border-light-outline-variant bg-light-surface font-mono text-mono-sm text-right disabled:opacity-60 disabled:cursor-not-allowed"
                         />
                         <span className="font-mono text-label-sm text-light-on-surface-variant">/ {c.max}</span>
                       </div>
@@ -600,7 +609,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
                       <div className="h-full bg-light-primary rounded-full transition-all" style={{ width: `${cPct}%` }} />
                     </div>
 
-                    {!isLocked && (
+                    {!inputsDisabled && (
                       <div className="flex flex-wrap gap-1.5">
                         {[0, Math.round(c.max * 0.5), Math.round(c.max * 0.8), c.max].map((preset) => (
                           <button
@@ -646,15 +655,15 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
               <label className="text-label-lg text-light-on-surface">Evaluation Remarks</label>
               <textarea
                 rows={3}
-                disabled={isLocked}
+                disabled={inputsDisabled}
                 value={remark}
                 onChange={(e) => setRemark(e.target.value)}
                 placeholder="Provide constructive feedback on methodology, novelty, or presentation..."
-                className="px-3.5 py-2 rounded-md border border-light-outline-variant text-body-md disabled:opacity-60"
+                className="px-3.5 py-2 rounded-md border border-light-outline-variant text-body-md disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
 
-            {!isLocked && (
+            {!inputsDisabled && (
               <label className="inline-flex items-center gap-2.5 text-body-md text-[#3B0764] cursor-pointer select-none">
                 <input
                   type="checkbox"

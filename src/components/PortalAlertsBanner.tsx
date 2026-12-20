@@ -238,12 +238,14 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
         const pubSchedules = ((schRes.data || []) as ReviewSchedule[]).filter(
           (s) => Boolean(s.scheduled_date) && s.is_published !== false && s.status !== 'cancelled'
         );
-        const dueSchedules = pubSchedules.filter((s) => s.scheduled_date <= todayStr || s.status === 'ongoing');
+        const dueSchedules = pubSchedules.filter(
+          (s) => s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed'
+        );
 
         if (teamIds.length > 0) {
           const [projRes, subRes, mrkRes, attRes] = await Promise.all([
             supabase.from('project_allocations').select('team_id').in('team_id', teamIds),
-            supabase.from('review_submissions').select('*').in('team_id', teamIds),
+            supabase.from('review_submissions').select('*').in('team_id', teamIds).order('updated_at', { ascending: false }),
             supabase.from('review_marks').select('*').in('team_id', teamIds).eq('evaluator_role', 'supervisor'),
             supabase.from('attendance').select('team_id, attendance_date').in('team_id', teamIds),
           ]);
@@ -268,7 +270,9 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           dueSchedules.forEach((sch) => {
             teams.forEach((t) => {
               if (sch.team_id && sch.team_id !== t.id) return;
-              const sub = subs.find((s) => s.team_id === t.id && s.stage === sch.stage);
+              const stageSubs = subs.filter((s) => s.team_id === t.id && s.stage === sch.stage);
+              const hasSub = stageSubs.length > 0;
+              const isApproved = stageSubs.some((s) => s.status === 'approved');
               if (!atts.some((a) => a.team_id === t.id && a.attendance_date === sch.scheduled_date)) {
                 list.push({
                   id: `sup-att-${t.id}-${sch.stage}`,
@@ -280,7 +284,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
                   to: `/supervisor/attendance?teamId=${t.id}&date=${sch.scheduled_date}`,
                 });
               }
-              if (!sub) {
+              if (!hasSub) {
                 list.push({
                   id: `sup-sub-${t.id}-${sch.stage}`,
                   severity: 'info',
@@ -291,12 +295,12 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
                   to: '/supervisor/submissions',
                 });
               } else if (
-                sub.status === 'approved' &&
+                isApproved &&
                 !marks.some((m) => m.team_id === t.id && m.stage === sch.stage && m.is_submitted)
               ) {
                 list.push({
                   id: `sup-mrk-${t.id}-${sch.stage}`,
-                  severity: 'warning',
+                  severity: 'critical',
                   badge: `Stage ${sch.stage} Marks`,
                   title: `Enter Supervisor marks for ${t.team_code} (Stage ${sch.stage})`,
                   description: 'Coordinator verified the upload — Supervisor evaluation is pending.',
@@ -316,12 +320,16 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           .filter((a) => Boolean(a.team && a.team.is_finalized));
         const teamIds = Array.from(new Set(allocs.map((a) => a.team!.id)));
         const dueSchedules = ((schRes.data || []) as ReviewSchedule[]).filter(
-          (s) => Boolean(s.scheduled_date) && s.is_published !== false && s.status !== 'cancelled' && (s.scheduled_date <= todayStr || s.status === 'ongoing')
+          (s) =>
+            Boolean(s.scheduled_date) &&
+            s.is_published !== false &&
+            s.status !== 'cancelled' &&
+            (s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed')
         );
 
         if (teamIds.length > 0 && dueSchedules.length > 0) {
           const [subRes, mrkRes, attRes] = await Promise.all([
-            supabase.from('review_submissions').select('*').in('team_id', teamIds),
+            supabase.from('review_submissions').select('*').in('team_id', teamIds).order('updated_at', { ascending: false }),
             supabase.from('review_marks').select('*').in('team_id', teamIds).eq('evaluator_id', user.id),
             supabase.from('attendance').select('team_id, attendance_date').in('team_id', teamIds),
           ]);
@@ -335,7 +343,9 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
               if (sch.team_id && sch.team_id !== team.id) return;
               if (reviewer_type === 'external' && !sch.external_review_enabled) return;
               const roleKey = reviewer_type === 'internal' ? 'internal_reviewer' : 'external_reviewer';
-              const sub = subs.find((s) => s.team_id === team.id && s.stage === sch.stage);
+              const stageSubs = subs.filter((s) => s.team_id === team.id && s.stage === sch.stage);
+              const hasSub = stageSubs.length > 0;
+              const isApproved = stageSubs.some((s) => s.status === 'approved');
 
               if (!atts.some((a) => a.team_id === team.id && a.attendance_date === sch.scheduled_date)) {
                 list.push({
@@ -349,7 +359,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
                 });
               }
 
-              if (!sub) {
+              if (!hasSub) {
                 list.push({
                   id: `rev-sub-${team.id}-${sch.stage}`,
                   severity: 'info',
@@ -360,7 +370,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
                   to: '/reviewer/submissions',
                 });
               } else if (
-                sub.status === 'approved' &&
+                isApproved &&
                 !marks.some((m) => m.team_id === team.id && m.stage === sch.stage && m.evaluator_role === roleKey && m.is_submitted)
               ) {
                 list.push({
@@ -515,6 +525,8 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
       // Non-blocking alert computation
     }
 
+    const order: Record<'critical' | 'warning' | 'info', number> = { critical: 0, warning: 1, info: 2 };
+    list.sort((a, b) => order[a.severity] - order[b.severity]);
     setAlerts(list);
     setActiveIdx(0);
   }, [role, user, student?.id, faculty?.id, teamId, scopeLoading, isCoordinatorScoped, assignedTeamIds]);
