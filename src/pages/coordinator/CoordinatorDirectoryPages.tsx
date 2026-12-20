@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Check, Plus, Users, Settings2, Trash2, AlertTriangle, Edit3 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { DataTable } from '@/components/ui/DataTable';
@@ -232,6 +233,7 @@ export function CoordinatorStudentManagementPage() {
 
 export function CoordinatorTeamManagementPage() {
   const toast = useToast();
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const [rows, setRows] = useState<Array<Team & { projectCode?: string; projectTitle?: string; statusLabel: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [editingTeam, setEditingTeam] = useState<(Team & { projectCode?: string; projectTitle?: string }) | null>(null);
@@ -245,6 +247,7 @@ export function CoordinatorTeamManagementPage() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
+    if (scopeLoading) return;
     setLoading(true);
     Promise.all([
       supabase.from('teams').select('*').order('team_code'),
@@ -254,17 +257,20 @@ export function CoordinatorTeamManagementPage() {
       ((aRes.data || []) as unknown as Array<{ team_id: string; project?: { project_code: string; title?: string } }>).forEach((a) => {
         if (a.project?.project_code) allocMap[a.team_id] = { code: a.project.project_code, title: a.project.title };
       });
+      const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
       setRows(
-        ((tRes.data || []) as Team[]).map((t) => ({
-          ...t,
-          projectCode: allocMap[t.id]?.code,
-          projectTitle: allocMap[t.id]?.title,
-          statusLabel: allocMap[t.id] ? 'allocated' : 'pending',
-        }))
+        ((tRes.data || []) as Team[])
+          .filter((t) => allow(t.id))
+          .map((t) => ({
+            ...t,
+            projectCode: allocMap[t.id]?.code,
+            projectTitle: allocMap[t.id]?.title,
+            statusLabel: allocMap[t.id] ? 'allocated' : 'pending',
+          }))
       );
       setLoading(false);
     });
-  }, []);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   useEffect(() => {
     load();

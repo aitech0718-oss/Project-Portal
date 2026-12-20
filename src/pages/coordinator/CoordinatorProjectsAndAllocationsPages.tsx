@@ -494,21 +494,34 @@ export function CoordinatorReviewerAllocationPage() {
   const assignVerifier = async (coord: Profile) => {
     if (!activeTeam || !user) return;
     setSaving(true);
-    const { error } = await supabase
-      .from('teams')
-      .update({ verification_coordinator_id: coord.id })
-      .eq('id', activeTeam.id);
+    // Keep coordinator_allocations & teams.verification_coordinator_id in sync
+    await supabase.from('coordinator_allocations').delete().eq('team_id', activeTeam.id);
+    const [{ error: allocErr }, { error }] = await Promise.all([
+      supabase.from('coordinator_allocations').upsert(
+        {
+          coordinator_id: coord.id,
+          team_id: activeTeam.id,
+          assigned_by: user.id,
+          status: 'active',
+        },
+        { onConflict: 'coordinator_id,team_id' }
+      ),
+      supabase
+        .from('teams')
+        .update({ verification_coordinator_id: coord.id })
+        .eq('id', activeTeam.id),
+    ]);
     setSaving(false);
-    if (error) toast.error('Assignment Failed', error.message);
+    if (error || allocErr) toast.error('Assignment Failed', error?.message || allocErr?.message || 'Failed');
     else {
-      toast.success('Verification Coordinator Assigned', `${coord.full_name} assigned to verify Main Review PDFs for ${activeTeam.team_code}.`);
+      toast.success('Coordinator Assigned', `${coord.full_name} assigned to manage & verify ${activeTeam.team_code}.`);
       void logActivity({
         actorId: user.id,
-        actorRole: 'coordinator',
+        actorRole: 'admin',
         action: 'coordinator_assigned_to_team',
-        entityType: 'teams',
+        entityType: 'coordinator_allocations',
         entityId: activeTeam.id,
-        details: { team_code: activeTeam.team_code, verification_coordinator_id: coord.id },
+        details: { team_code: activeTeam.team_code, coordinator_id: coord.id },
       });
       setActiveTeam(null);
       load();
@@ -516,7 +529,10 @@ export function CoordinatorReviewerAllocationPage() {
   };
 
   const removeVerifier = async (teamId: string) => {
-    const { error } = await supabase.from('teams').update({ verification_coordinator_id: null }).eq('id', teamId);
+    const [, { error }] = await Promise.all([
+      supabase.from('coordinator_allocations').delete().eq('team_id', teamId),
+      supabase.from('teams').update({ verification_coordinator_id: null }).eq('id', teamId),
+    ]);
     if (error) toast.error('Remove Failed', error.message);
     else load();
   };

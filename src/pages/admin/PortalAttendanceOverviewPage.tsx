@@ -1,0 +1,267 @@
+import React, { useEffect, useState } from 'react';
+import { CalendarCheck, Download, BarChart3 } from 'lucide-react';
+import { format } from 'date-fns';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import { supabase } from '@/lib/supabase';
+import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
+import { exportToCsv } from '@/services/exportService';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
+import type { AttendanceRecord, Meeting, Team, TeamMemberWithStudent } from '@/types/database';
+
+export function PortalAttendanceOverviewPage() {
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
+  const [attTab, setAttTab] = useState<'review' | 'monitoring'>('review');
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [membersMap, setMembersMap] = useState<Record<string, TeamMemberWithStudent[]>>({});
+  const [teamFilter, setTeamFilter] = useState('all');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (scopeLoading) return;
+    const load = async () => {
+      setLoading(true);
+      const [tRes, aRes, mRes, memRes] = await Promise.all([
+        supabase.from('teams').select('*').order('team_code'),
+        supabase.from('attendance').select('*, student:students(*, profile:profiles(*))').order('attendance_date', { ascending: false }),
+        supabase.from('meetings').select('*').order('meeting_date', { ascending: false }),
+        supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
+      ]);
+      const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
+      setTeams(((tRes.data || []) as Team[]).filter((t) => allow(t.id)));
+      setAttendance(((aRes.data || []) as AttendanceRecord[]).filter((a) => allow(a.team_id)));
+      setMeetings(((mRes.data || []) as Meeting[]).filter((m) => allow(m.team_id) && m.attendance_records && Object.keys(m.attendance_records).length > 0));
+      const map: Record<string, TeamMemberWithStudent[]> = {};
+      ((memRes.data || []) as TeamMemberWithStudent[]).forEach((mem) => {
+        if (!allow(mem.team_id)) return;
+        if (!map[mem.team_id]) map[mem.team_id] = [];
+        map[mem.team_id].push(mem);
+      });
+      setMembersMap(map);
+      setLoading(false);
+    };
+    load();
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
+
+  if (scopeLoading || loading) return <LoadingState message="Loading attendance overview..." />;
+
+  const visibleTeams = teamFilter === 'all' ? teams : teams.filter((t) => t.id === teamFilter);
+  const visibleReviewAtt = teamFilter === 'all' ? attendance : attendance.filter((a) => a.team_id === teamFilter);
+  const visibleMeetings = teamFilter === 'all' ? meetings : meetings.filter((m) => m.team_id === teamFilter);
+
+  const chartData = teams.map((t) => {
+    if (attTab === 'review') {
+      const recs = attendance.filter((a) => a.team_id === t.id);
+      const pres = recs.filter((a) => a.status === 'present' || a.status === 'late').length;
+      return { name: t.team_code, pct: recs.length > 0 ? Math.round((pres / recs.length) * 100) : 0 };
+    }
+    const vals = meetings
+      .filter((m) => m.team_id === t.id)
+      .flatMap((m) => Object.values(m.attendance_records || {}));
+    const pres = vals.filter((v) => v === 'present' || v === 'late').length;
+    return { name: t.team_code, pct: vals.length > 0 ? Math.round((pres / vals.length) * 100) : 0 };
+  });
+
+  const handleExport = () => {
+    if (attTab === 'review') {
+      exportToCsv(
+        'main_review_attendance',
+        visibleReviewAtt.map((a) => ({
+          TeamCode: teams.find((t) => t.id === a.team_id)?.team_code || '',
+          Date: a.attendance_date,
+          RegisterNumber: a.student?.register_number || '',
+          StudentName: a.student?.profile?.full_name || '',
+          Status: a.status,
+        }))
+      );
+    } else {
+      const rows = visibleMeetings.flatMap((m) =>
+        (membersMap[m.team_id] || []).flatMap((mem) => {
+          const st = m.attendance_records?.[mem.student_id];
+          if (!st) return [];
+          return [{
+            TeamCode: teams.find((t) => t.id === m.team_id)?.team_code || '',
+            Date: format(new Date(m.meeting_date), 'yyyy-MM-dd'),
+            Session: m.title,
+            RegisterNumber: mem.student?.register_number || '',
+            StudentName: mem.student?.profile?.full_name || '',
+            Status: st,
+          }];
+        })
+      );
+      exportToCsv('monitoring_session_attendance', rows);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">
+            {isCoordinatorScoped ? 'Assigned Teams Attendance' : 'Portal Attendance Monitor'}
+          </h1>
+          <p className="text-body-md text-[#6B6370]">
+            {isCoordinatorScoped
+              ? 'Monitor Main Review & Monitoring Session attendance for your assigned teams.'
+              : 'Monitor Main Review & Monitoring Session attendance across all teams.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full">
+            <button
+              type="button"
+              onClick={() => setAttTab('review')}
+              className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+                attTab === 'review' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+              }`}
+            >
+              Main Review Attendance
+            </button>
+            <button
+              type="button"
+              onClick={() => setAttTab('monitoring')}
+              className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+                attTab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+              }`}
+            >
+              Monitoring Sessions ({meetings.length})
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={handleExport}
+            className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" /> Export CSV
+          </button>
+        </div>
+      </div>
+
+      {teams.length === 0 ? (
+        <EmptyState
+          icon={CalendarCheck}
+          title="No Teams Found"
+          description={isCoordinatorScoped ? 'No teams have been assigned to you by the Admin yet.' : 'No teams exist yet.'}
+        />
+      ) : (
+        <>
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card">
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-lg bg-[#EFE2FA] text-[#681B91] flex items-center justify-center shrink-0">
+                  <BarChart3 className="w-4 h-4" />
+                </span>
+                <div>
+                  <p className="text-label-lg font-bold text-[#3B0764]">Team-wise Attendance (%)</p>
+                  <p className="text-label-sm text-[#6B6370]">{attTab === 'review' ? 'Main Reviews' : 'Monitoring Sessions'}</p>
+                </div>
+              </div>
+              <select
+                value={teamFilter}
+                onChange={(e) => setTeamFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
+              >
+                <option value="all">All Teams ({teams.length})</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartData} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="#EFEAF4" />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#3B0764', fontWeight: 600 }} />
+                  <YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#6B6370' }} unit="%" />
+                  <Tooltip
+                    cursor={{ fill: '#FAF5FF' }}
+                    contentStyle={{ borderRadius: 12, border: '1px solid #E5E0EB', fontSize: 12 }}
+                    formatter={(v) => [`${v}%`, 'Present']}
+                  />
+                  <Bar dataKey="pct" fill="#681B91" maxBarSize={36} radius={[8, 8, 0, 0]} background={{ fill: '#F6F2FA', radius: 8 }} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card">
+            <h2 className="font-headline text-title-md text-[#3B0764] mb-3">
+              {attTab === 'review' ? 'Main Review Attendance Logs' : 'Date-wise & Session-wise Monitoring Attendance'}
+            </h2>
+            {attTab === 'review' ? (
+              visibleReviewAtt.length === 0 ? (
+                <p className="text-body-md text-[#6B6370]">No review attendance records yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-[#E5E0EB] text-label-sm text-[#6B6370] uppercase">
+                        <th className="py-2 pr-4">Date</th>
+                        <th className="py-2 pr-4">Team</th>
+                        <th className="py-2 pr-4">Student</th>
+                        <th className="py-2 pr-4">Register No</th>
+                        <th className="py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E0EB]/60">
+                      {visibleReviewAtt.map((a) => (
+                        <tr key={a.id}>
+                          <td className="py-2.5 pr-4 text-body-md whitespace-nowrap">{format(new Date(a.attendance_date), 'dd MMM yyyy')}</td>
+                          <td className="py-2.5 pr-4 font-mono text-mono-sm text-[#5B1682] font-bold">
+                            {visibleTeams.find((t) => t.id === a.team_id)?.team_code || '—'}
+                          </td>
+                          <td className="py-2.5 pr-4 text-body-md">{a.student?.profile?.full_name}</td>
+                          <td className="py-2.5 pr-4 font-mono text-mono-sm">{a.student?.register_number}</td>
+                          <td className="py-2.5"><StatusBadge status={a.status} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            ) : visibleMeetings.length === 0 ? (
+              <p className="text-body-md text-[#6B6370]">No monitoring attendance recorded yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E5E0EB] text-label-sm text-[#6B6370] uppercase">
+                      <th className="py-2 pr-4">Date</th>
+                      <th className="py-2 pr-4">Team</th>
+                      <th className="py-2 pr-4">Session</th>
+                      <th className="py-2 pr-4">Student</th>
+                      <th className="py-2 pr-4">Register No</th>
+                      <th className="py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E0EB]/60">
+                    {visibleMeetings.flatMap((m) =>
+                      (membersMap[m.team_id] || []).map((mem) => {
+                        const st = m.attendance_records?.[mem.student_id];
+                        if (!st) return null;
+                        return (
+                          <tr key={`${m.id}-${mem.student_id}`}>
+                            <td className="py-2.5 pr-4 text-body-md whitespace-nowrap">{format(new Date(m.meeting_date), 'dd MMM yyyy')}</td>
+                            <td className="py-2.5 pr-4 font-mono text-mono-sm text-[#5B1682] font-bold">
+                              {visibleTeams.find((t) => t.id === m.team_id)?.team_code || '—'}
+                            </td>
+                            <td className="py-2.5 pr-4 text-body-md font-medium text-[#3B0764]">{m.title}</td>
+                            <td className="py-2.5 pr-4 text-body-md">{mem.student?.profile?.full_name}</td>
+                            <td className="py-2.5 pr-4 font-mono text-mono-sm">{mem.student?.register_number}</td>
+                            <td className="py-2.5"><StatusBadge status={st} /></td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

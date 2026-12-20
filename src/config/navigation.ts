@@ -18,6 +18,7 @@ import {
   Megaphone,
   UserPlus,
   Calendar,
+  BarChart3,
 } from 'lucide-react';
 import type { NavItem } from '@/components/PortalLayout';
 
@@ -120,31 +121,80 @@ export const REVIEWER_NAV: NavItem[] = [
   { label: 'Help & Support', to: '/reviewer/help', icon: HelpCircle },
 ];
 
-export const COORDINATOR_NAV: NavItem[] = [
-  { label: 'Dashboard', to: '/coordinator/dashboard', icon: LayoutDashboard },
+export const ADMIN_NAV: NavItem[] = [
+  { label: 'Dashboard', to: '/admin/dashboard', icon: LayoutDashboard },
   {
     label: 'Portal Settings',
-    to: '/coordinator/portal-settings',
+    to: '/admin/portal-settings',
     icon: Settings,
-    matchPaths: ['/coordinator/portal-settings', '/coordinator/system-settings', '/coordinator/calendar'],
+    matchPaths: ['/admin/portal-settings', '/admin/system-settings', '/admin/calendar'],
   },
-  { label: 'Faculty & Roles', to: '/coordinator/faculty', icon: Users },
-  { label: 'Students', to: '/coordinator/students', icon: GraduationCap },
+  {
+    label: 'Coordinators & Faculty',
+    to: '/admin/coordinators',
+    icon: Users,
+    matchPaths: ['/admin/coordinators', '/admin/faculty'],
+  },
+  { label: 'Students', to: '/admin/students', icon: GraduationCap },
   {
     label: 'Teams',
-    to: '/coordinator/teams',
+    to: '/admin/teams',
     icon: Users,
-    matchPaths: ['/coordinator/teams', '/coordinator/teams-without-projects'],
+    matchPaths: ['/admin/teams', '/admin/teams-without-projects'],
   },
-  { label: 'Projects', to: '/coordinator/projects', icon: FolderKanban },
+  { label: 'Projects', to: '/admin/projects', icon: FolderKanban },
   {
     label: 'Panel Allocations',
-    to: '/coordinator/supervisor-allocation',
+    to: '/admin/supervisor-allocation',
     icon: UserPlus,
-    matchPaths: ['/coordinator/supervisor-allocation', '/coordinator/reviewer-allocation'],
+    matchPaths: ['/admin/supervisor-allocation', '/admin/reviewer-allocation'],
   },
   {
     label: 'Reviews & Marks',
+    to: '/admin/review-scheduling',
+    icon: ClipboardCheck,
+    matchPaths: [
+      '/admin/review-scheduling',
+      '/admin/submissions',
+      '/admin/student-marks',
+      '/admin/marks-audit',
+    ],
+  },
+  { label: 'Attendance Monitor', to: '/admin/attendance', icon: CalendarCheck },
+  {
+    label: 'Templates & Research',
+    to: '/admin/templates',
+    icon: FileText,
+    matchPaths: ['/admin/templates', '/admin/sdg-management', '/admin/publications'],
+  },
+  {
+    label: 'Import, Export & Reports',
+    to: '/admin/bulk-import',
+    icon: UploadCloud,
+    matchPaths: ['/admin/bulk-import', '/admin/bulk-export', '/admin/reports'],
+  },
+  {
+    label: 'Announcements & Logs',
+    to: '/admin/notifications-management',
+    icon: Bell,
+    matchPaths: ['/admin/notifications-management', '/admin/activity-logs'],
+  },
+  { label: 'Profile & App', to: '/admin/profile', icon: User },
+  { label: 'Help & Support', to: '/admin/help', icon: HelpCircle },
+];
+
+export const COORDINATOR_NAV: NavItem[] = [
+  { label: 'Dashboard', to: '/coordinator/dashboard', icon: LayoutDashboard },
+  {
+    label: 'Assigned Teams',
+    to: '/coordinator/teams',
+    icon: Users,
+    matchPaths: ['/coordinator/teams', '/coordinator/teams-without-projects', '/coordinator/students', '/coordinator/faculty'],
+  },
+  { label: 'Projects', to: '/coordinator/projects', icon: FolderKanban },
+  { label: 'Attendance', to: '/coordinator/attendance', icon: CalendarCheck },
+  {
+    label: 'Reviews & Verification',
     to: '/coordinator/review-scheduling',
     icon: ClipboardCheck,
     matchPaths: [
@@ -155,22 +205,22 @@ export const COORDINATOR_NAV: NavItem[] = [
     ],
   },
   {
-    label: 'Templates & Research',
-    to: '/coordinator/templates',
-    icon: FileText,
-    matchPaths: ['/coordinator/templates', '/coordinator/sdg-management', '/coordinator/publications'],
-  },
-  {
-    label: 'Import, Export & Reports',
-    to: '/coordinator/bulk-import',
-    icon: UploadCloud,
-    matchPaths: ['/coordinator/bulk-import', '/coordinator/bulk-export', '/coordinator/reports'],
+    label: 'SDG & Publications',
+    to: '/coordinator/sdg-management',
+    icon: Globe2,
+    matchPaths: ['/coordinator/sdg-management', '/coordinator/publications'],
   },
   {
     label: 'Announcements & Logs',
     to: '/coordinator/notifications-management',
     icon: Bell,
     matchPaths: ['/coordinator/notifications-management', '/coordinator/activity-logs'],
+  },
+  {
+    label: 'Reports & Export',
+    to: '/coordinator/reports',
+    icon: BarChart3,
+    matchPaths: ['/coordinator/reports', '/coordinator/bulk-export'],
   },
   { label: 'Profile & App', to: '/coordinator/profile', icon: User },
   { label: 'Help & Support', to: '/coordinator/help', icon: HelpCircle },

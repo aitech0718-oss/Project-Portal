@@ -3,6 +3,7 @@ import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download, Plus, Edit3, Layou
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
+import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
@@ -14,6 +15,7 @@ import type { ReviewSchedule, ReviewMarks, ReviewSubmission, Team, TeamMemberWit
 
 export function CoordinatorReviewSchedulingPage() {
   const { user } = useAuth();
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [monitoringSessions, setMonitoringSessions] = useState<Array<Meeting & { team?: Team }>>([]);
@@ -32,14 +34,16 @@ export function CoordinatorReviewSchedulingPage() {
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    if (scopeLoading) return;
     const [{ data }, { data: mData }] = await Promise.all([
       supabase.from('review_schedules').select('*').order('stage'),
-      supabase.from('meetings').select('*, team:teams(team_code, team_name)').order('meeting_date', { ascending: false }).limit(20),
+      supabase.from('meetings').select('*, team:teams(team_code, team_name)').order('meeting_date', { ascending: false }).limit(40),
     ]);
-    setSchedules((data || []) as ReviewSchedule[]);
-    setMonitoringSessions((mData || []) as Array<Meeting & { team?: Team }>);
+    const allow = (tid?: string | null) => !isCoordinatorScoped || (tid ? (assignedTeamIds || []).includes(tid) : false);
+    setSchedules(((data || []) as ReviewSchedule[]).filter((s) => !s.team_id || allow(s.team_id)));
+    setMonitoringSessions(((mData || []) as Array<Meeting & { team?: Team }>).filter((m) => allow(m.team_id)));
     setLoading(false);
-  }, []);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   useEffect(() => {
     load();
@@ -466,6 +470,7 @@ export function CoordinatorReviewSchedulingPage() {
 }
 
 export function CoordinatorStudentMarksPage() {
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
   const [viewMode, setViewMode] = useState<'team' | 'student'>('student');
   const [viewLayout, setViewLayout] = useState<'table' | 'cards'>('table');
@@ -476,23 +481,27 @@ export function CoordinatorStudentMarksPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (scopeLoading) return;
     Promise.all([
       supabase.from('teams').select('*').order('team_code'),
       supabase.from('review_marks').select('*').eq('is_submitted', true),
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
       supabase.from('review_schedules').select('*'),
     ]).then(([tRes, mRes, memRes, schRes]) => {
-      const sortedTeams = ((tRes.data || []) as Team[]).sort((a, b) => (a.team_code || '').localeCompare(b.team_code || ''));
-      const sortedMembers = ((memRes.data || []) as TeamMemberWithStudent[]).sort((a, b) =>
-        (a.student?.register_number || '').localeCompare(b.student?.register_number || '')
-      );
+      const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
+      const sortedTeams = ((tRes.data || []) as Team[])
+        .filter((t) => allow(t.id))
+        .sort((a, b) => (a.team_code || '').localeCompare(b.team_code || ''));
+      const sortedMembers = ((memRes.data || []) as TeamMemberWithStudent[])
+        .filter((m) => allow(m.team_id))
+        .sort((a, b) => (a.student?.register_number || '').localeCompare(b.student?.register_number || ''));
       setTeams(sortedTeams);
-      setMarks((mRes.data || []) as ReviewMarks[]);
+      setMarks(((mRes.data || []) as ReviewMarks[]).filter((m) => allow(m.team_id)));
       setMembers(sortedMembers);
       setSchedules((schRes.data || []) as ReviewSchedule[]);
       setLoading(false);
     });
-  }, []);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   const externalEnabled = schedules.some((s) => s.stage === stage && Boolean(s.external_review_enabled));
 
@@ -855,6 +864,7 @@ export function CoordinatorStudentMarksPage() {
 
 export function CoordinatorMarksAuditPage() {
   const { user } = useAuth();
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [selectedStage, setSelectedStage] = useState<0 | 1 | 2 | 3>(0);
@@ -862,11 +872,13 @@ export function CoordinatorMarksAuditPage() {
   const [busyStage, setBusyStage] = useState<number | null>(null);
 
   const load = useCallback(async () => {
+    if (scopeLoading) return;
     setLoading(true);
     const { data } = await supabase.from('review_marks').select('*, team:teams(*)').order('stage');
-    setMarks((data || []) as ReviewMarks[]);
+    const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
+    setMarks(((data || []) as ReviewMarks[]).filter((m) => allow(m.team_id)));
     setLoading(false);
-  }, []);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   useEffect(() => {
     load();
@@ -951,25 +963,31 @@ export function CoordinatorMarksAuditPage() {
                   {finCount} / {rows.length} Finalized
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={rows.length === 0 || busyStage === st}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleFinalizeStage(st, !allFinalized);
-                }}
-                className={`w-full py-2 px-3 rounded-full text-label-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 ${
-                  allFinalized
-                    ? 'border border-[#D9D2E3] text-[#3B0764] hover:bg-[#FAF5FF]'
-                    : 'bg-[#681B91] text-white hover:bg-[#521373]'
-                }`}
-              >
-                {allFinalized ? (
-                  <><Unlock className="w-3.5 h-3.5" /> Unlock {stageLabel(st)}</>
-                ) : (
-                  <><Lock className="w-3.5 h-3.5" /> Finalize {stageLabel(st)}</>
-                )}
-              </button>
+              {isCoordinatorScoped ? (
+                <div className="w-full py-2 px-3 rounded-full bg-[#F3EFF6] text-[#5B1682] text-label-sm font-bold text-center">
+                  {allFinalized ? 'Finalized by Admin' : 'Open for Evaluation'}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={rows.length === 0 || busyStage === st}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleFinalizeStage(st, !allFinalized);
+                  }}
+                  className={`w-full py-2 px-3 rounded-full text-label-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 ${
+                    allFinalized
+                      ? 'border border-[#D9D2E3] text-[#3B0764] hover:bg-[#FAF5FF]'
+                      : 'bg-[#681B91] text-white hover:bg-[#521373]'
+                  }`}
+                >
+                  {allFinalized ? (
+                    <><Unlock className="w-3.5 h-3.5" /> Unlock {stageLabel(st)}</>
+                  ) : (
+                    <><Lock className="w-3.5 h-3.5" /> Finalize {stageLabel(st)}</>
+                  )}
+                </button>
+              )}
             </div>
           );
         })}
@@ -1010,6 +1028,7 @@ export function CoordinatorMarksAuditPage() {
 
 export function CoordinatorSubmissionManagementPage() {
   const { user } = useAuth();
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
   const [subs, setSubs] = useState<ReviewSubmission[]>([]);
   const [verifierNames, setVerifierNames] = useState<Record<string, string>>({});
@@ -1019,6 +1038,7 @@ export function CoordinatorSubmissionManagementPage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (scopeLoading) return;
     setLoading(true);
     const [{ data }, { data: coords }] = await Promise.all([
       supabase.from('review_submissions').select('*, team:teams(*)').order('updated_at', { ascending: false }),
@@ -1028,10 +1048,11 @@ export function CoordinatorSubmissionManagementPage() {
     ((coords || []) as unknown as Array<{ user_id: string; profile?: { full_name?: string } }>).forEach((c) => {
       if (c.profile?.full_name) nameMap[c.user_id] = c.profile.full_name;
     });
+    const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
     setVerifierNames(nameMap);
-    setSubs((data || []) as ReviewSubmission[]);
+    setSubs(((data || []) as ReviewSubmission[]).filter((s) => allow(s.team_id)));
     setLoading(false);
-  }, []);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   useEffect(() => {
     load();

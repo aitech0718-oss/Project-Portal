@@ -5,7 +5,9 @@ import { ToastProvider } from '@/contexts/ToastContext';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { PortalLayout } from '@/components/PortalLayout';
 import { TabbedHub } from '@/components/ui/TabbedHub';
-import { STUDENT_NAV, SUPERVISOR_NAV, REVIEWER_NAV, COORDINATOR_NAV } from '@/config/navigation';
+import { ADMIN_NAV, STUDENT_NAV, SUPERVISOR_NAV, REVIEWER_NAV, COORDINATOR_NAV } from '@/config/navigation';
+import { AdminCoordinatorsPage } from '@/pages/admin/AdminCoordinatorsPage';
+import { PortalAttendanceOverviewPage } from '@/pages/admin/PortalAttendanceOverviewPage';
 
 // Auth Pages
 import { LoginPage } from '@/pages/auth/LoginPage';
@@ -227,6 +229,83 @@ const ReviewerRecordsHub = () => (
   />
 );
 
+const AdminSettingsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'portal', label: 'Portal Settings', path: '/admin/portal-settings', render: () => <CoordinatorPortalSettingsPage /> },
+      { id: 'system', label: 'System Settings', path: '/admin/system-settings', render: () => <CoordinatorSystemSettingsPage /> },
+      { id: 'calendar', label: 'Academic Calendar', path: '/admin/calendar', render: () => <CoordinatorCalendarPage /> },
+    ]}
+  />
+);
+
+const AdminStaffHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'coordinators', label: 'Coordinators', path: '/admin/coordinators', render: () => <AdminCoordinatorsPage /> },
+      { id: 'faculty', label: 'Faculty & Roles', path: '/admin/faculty', render: () => <CoordinatorFacultyManagementPage /> },
+    ]}
+  />
+);
+
+const AdminTeamsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'teams', label: 'All Teams', path: '/admin/teams', render: () => <CoordinatorTeamManagementPage /> },
+      { id: 'no-proj', label: 'Teams Without Projects', path: '/admin/teams-without-projects', render: () => <CoordinatorTeamsWithoutProjectsPage /> },
+    ]}
+  />
+);
+
+const AdminAllocationsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'sup-alloc', label: 'Supervisor Allocation', path: '/admin/supervisor-allocation', render: () => <CoordinatorSupervisorAllocationPage /> },
+      { id: 'rev-alloc', label: 'Panel & Coordinator Allocation', path: '/admin/reviewer-allocation', render: () => <CoordinatorReviewerAllocationPage /> },
+    ]}
+  />
+);
+
+const AdminReviewsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'scheduling', label: 'Review Scheduling', path: '/admin/review-scheduling', render: () => <CoordinatorReviewSchedulingPage /> },
+      { id: 'subs', label: 'Upload Verification', path: '/admin/submissions', render: () => <CoordinatorSubmissionManagementPage /> },
+      { id: 'marks', label: 'Student Marks', path: '/admin/student-marks', render: () => <CoordinatorStudentMarksPage /> },
+      { id: 'audit', label: 'Marks Audit & Finalize', path: '/admin/marks-audit', render: () => <CoordinatorMarksAuditPage /> },
+    ]}
+  />
+);
+
+const AdminContentHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'templates', label: 'Templates', path: '/admin/templates', render: () => <CoordinatorTemplateManagementPage /> },
+      { id: 'sdg', label: 'SDG Management', path: '/admin/sdg-management', render: () => <CoordinatorSdgManagementPage /> },
+      { id: 'pubs', label: 'Publications', path: '/admin/publications', render: () => <CoordinatorPublicationManagementPage /> },
+    ]}
+  />
+);
+
+const AdminDataHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'import', label: 'Bulk Import & Panel', path: '/admin/bulk-import', render: () => <CoordinatorBulkImportPage /> },
+      { id: 'export', label: 'Bulk Export', path: '/admin/bulk-export', render: () => <CoordinatorBulkExportPage /> },
+      { id: 'reports', label: 'Reports & Analytics', path: '/admin/reports', render: () => <CoordinatorReportsAnalyticsPage /> },
+    ]}
+  />
+);
+
+const AdminCommsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'notif', label: 'Announcements', path: '/admin/notifications-management', render: () => <CoordinatorNotificationManagementPage /> },
+      { id: 'logs', label: 'Audit Logs', path: '/admin/activity-logs', render: () => <CoordinatorActivityLogsPage /> },
+    ]}
+  />
+);
+
 const CoordinatorSettingsHub = () => (
   <TabbedHub
     tabs={[
@@ -240,8 +319,10 @@ const CoordinatorSettingsHub = () => (
 const CoordinatorTeamsHub = () => (
   <TabbedHub
     tabs={[
-      { id: 'teams', label: 'All Teams', path: '/coordinator/teams', render: () => <CoordinatorTeamManagementPage /> },
-      { id: 'no-proj', label: 'Teams Without Projects', path: '/coordinator/teams-without-projects', render: () => <CoordinatorTeamsWithoutProjectsPage /> },
+      { id: 'teams', label: 'Assigned Teams', path: '/coordinator/teams', render: () => <CoordinatorTeamManagementPage /> },
+      { id: 'no-proj', label: 'Without Projects', path: '/coordinator/teams-without-projects', render: () => <CoordinatorTeamsWithoutProjectsPage /> },
+      { id: 'students', label: 'Students', path: '/coordinator/students', render: () => <CoordinatorStudentManagementPage /> },
+      { id: 'faculty', label: 'Assigned Faculty', path: '/coordinator/faculty', render: () => <CoordinatorFacultyManagementPage /> },
     ]}
   />
 );
@@ -396,6 +477,46 @@ export default function App() {
               <Route path="help" element={<HelpSupportPage />} />
             </Route>
 
+            {/* Admin Portal */}
+            <Route
+              path="/admin"
+              element={
+                <ProtectedRoute allowedRole="admin">
+                  <PortalLayout role="admin" workspaceLabel="Admin Workspace" navItems={ADMIN_NAV} />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="dashboard" replace />} />
+              <Route path="dashboard" element={<CoordinatorDashboard />} />
+              <Route path="portal-settings" element={<AdminSettingsHub />} />
+              <Route path="system-settings" element={<AdminSettingsHub />} />
+              <Route path="calendar" element={<AdminSettingsHub />} />
+              <Route path="coordinators" element={<AdminStaffHub />} />
+              <Route path="faculty" element={<AdminStaffHub />} />
+              <Route path="students" element={<CoordinatorStudentManagementPage />} />
+              <Route path="teams" element={<AdminTeamsHub />} />
+              <Route path="teams-without-projects" element={<AdminTeamsHub />} />
+              <Route path="projects" element={<CoordinatorProjectManagementPage />} />
+              <Route path="supervisor-allocation" element={<AdminAllocationsHub />} />
+              <Route path="reviewer-allocation" element={<AdminAllocationsHub />} />
+              <Route path="review-scheduling" element={<AdminReviewsHub />} />
+              <Route path="submissions" element={<AdminReviewsHub />} />
+              <Route path="student-marks" element={<AdminReviewsHub />} />
+              <Route path="marks-audit" element={<AdminReviewsHub />} />
+              <Route path="attendance" element={<PortalAttendanceOverviewPage />} />
+              <Route path="templates" element={<AdminContentHub />} />
+              <Route path="sdg-management" element={<AdminContentHub />} />
+              <Route path="publications" element={<AdminContentHub />} />
+              <Route path="bulk-import" element={<AdminDataHub />} />
+              <Route path="bulk-export" element={<AdminDataHub />} />
+              <Route path="reports" element={<AdminDataHub />} />
+              <Route path="notifications-management" element={<AdminCommsHub />} />
+              <Route path="activity-logs" element={<AdminCommsHub />} />
+              <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="help" element={<HelpSupportPage />} />
+            </Route>
+
             {/* Coordinator Portal */}
             <Route
               path="/coordinator"
@@ -410,11 +531,12 @@ export default function App() {
               <Route path="portal-settings" element={<CoordinatorSettingsHub />} />
               <Route path="system-settings" element={<CoordinatorSettingsHub />} />
               <Route path="calendar" element={<CoordinatorSettingsHub />} />
-              <Route path="faculty" element={<CoordinatorFacultyManagementPage />} />
-              <Route path="students" element={<CoordinatorStudentManagementPage />} />
+              <Route path="faculty" element={<CoordinatorTeamsHub />} />
+              <Route path="students" element={<CoordinatorTeamsHub />} />
               <Route path="teams" element={<CoordinatorTeamsHub />} />
               <Route path="teams-without-projects" element={<CoordinatorTeamsHub />} />
               <Route path="projects" element={<CoordinatorProjectManagementPage />} />
+              <Route path="attendance" element={<PortalAttendanceOverviewPage />} />
               <Route path="supervisor-allocation" element={<CoordinatorAllocationsHub />} />
               <Route path="reviewer-allocation" element={<CoordinatorAllocationsHub />} />
               <Route path="review-scheduling" element={<CoordinatorReviewsHub />} />

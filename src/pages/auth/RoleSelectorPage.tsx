@@ -22,10 +22,16 @@ const ROLE_META: Record<
     Icon: typeof GraduationCap;
   }
 > = {
+  admin: {
+    title: 'Admin',
+    subtitle: 'Full Portal Administration',
+    description: 'Configure academic years, portal settings, Coordinator accounts, panel allocations, overall marks finalization, and system reports.',
+    Icon: ShieldCheck,
+  },
   coordinator: {
     title: 'Coordinator',
-    subtitle: 'Primary Academic Assignment',
-    description: 'Manage portal settings, faculty role assignments, team allocations, review schedules, and marks audit.',
+    subtitle: 'Assigned Teams Management',
+    description: 'Manage your assigned teams, verify Main Review uploads, schedule team reviews, monitor attendance, and verify marks.',
     Icon: ShieldCheck,
   },
   supervisor: {

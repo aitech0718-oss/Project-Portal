@@ -1,4 +1,4 @@
-export type PortalRole = 'student' | 'supervisor' | 'reviewer' | 'coordinator';
+export type PortalRole = 'admin' | 'student' | 'supervisor' | 'reviewer' | 'coordinator';
 
 export interface Profile {
   id: string;
@@ -148,6 +148,18 @@ export interface ReviewerAllocation {
   assigned_by?: string | null;
   assigned_at: string;
   reviewer_profile?: Profile;
+  team?: Team;
+}
+
+export interface CoordinatorAllocation {
+  id: string;
+  coordinator_id: string;
+  team_id: string;
+  academic_year_id?: string | null;
+  assigned_by?: string | null;
+  assigned_at: string;
+  status: 'active' | 'inactive';
+  coordinator?: Profile;
   team?: Team;
 }
 

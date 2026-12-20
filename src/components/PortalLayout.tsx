@@ -244,6 +244,10 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
       ].filter(Boolean),
       showMore: false,
     },
+    admin: {
+      items: navItems.slice(0, 3),
+      showMore: true,
+    },
     coordinator: {
       items: navItems.slice(0, 3),
       showMore: true,

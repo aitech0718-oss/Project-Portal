@@ -65,9 +65,10 @@ export function getNotificationTargetRoute(
     if (cat === 'allocation') return '/reviewer/allotted-teams';
     return '/reviewer/dashboard';
   }
-  // coordinator
-  if (cat === 'review') return '/coordinator/review-scheduling';
-  if (cat === 'submission') return '/coordinator/submissions';
-  if (cat === 'allocation') return '/coordinator/teams';
-  return '/coordinator/dashboard';
+  // admin & coordinator
+  const prefix = r === 'admin' ? '/admin' : '/coordinator';
+  if (cat === 'review') return `${prefix}/review-scheduling`;
+  if (cat === 'submission') return `${prefix}/submissions`;
+  if (cat === 'allocation') return `${prefix}/teams`;
+  return `${prefix}/dashboard`;
 }

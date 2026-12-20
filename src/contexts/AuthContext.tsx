@@ -41,6 +41,8 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function getRoleHomePath(role: PortalRole | null): string {
   switch (role) {
+    case 'admin':
+      return '/admin/dashboard';
     case 'student':
       return '/student/dashboard';
     case 'supervisor':
@@ -111,7 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const storedRole = sessionStorage.getItem('pap_active_role') as PortalRole | null;
-    const priorityOrder: PortalRole[] = ['coordinator', 'supervisor', 'reviewer', 'student'];
+    const priorityOrder: PortalRole[] = ['admin', 'coordinator', 'supervisor', 'reviewer', 'student'];
     let activeRole: PortalRole | null = null;
     if (preferredRole && roles.includes(preferredRole)) {
       activeRole = preferredRole;
@@ -190,7 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { error: 'No active portal role is assigned to this account. Contact the Coordinator.' };
     }
 
-    const priorityOrder: PortalRole[] = ['coordinator', 'supervisor', 'reviewer', 'student'];
+    const priorityOrder: PortalRole[] = ['admin', 'coordinator', 'supervisor', 'reviewer', 'student'];
     const primaryRole = priorityOrder.find((r) => authorizedRoles.includes(r)) || authorizedRoles[0];
     await loadUserContext(data.session, primaryRole);
     void logActivity({
