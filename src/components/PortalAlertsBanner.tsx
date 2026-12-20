@@ -1,6 +1,15 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, AlertCircle, BellRing, ArrowRight, X, CheckCircle2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  AlertCircle,
+  BellRing,
+  ArrowRight,
+  X,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 import { format, differenceInHours } from 'date-fns';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -34,6 +43,8 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
   const navigate = useNavigate();
 
   const [alerts, setAlerts] = useState<PortalAlertItem[]>([]);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [paused, setPaused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -107,7 +118,6 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             });
           }
 
-          // Deadlines approaching (< 72h)
           if (settings?.team_formation_open && settings.team_formation_deadline && (!team || !team.is_finalized)) {
             const hrs = differenceInHours(new Date(settings.team_formation_deadline), now);
             if (hrs >= 0 && hrs <= 72) {
@@ -151,7 +161,6 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             }
           }
 
-          // Rejected / revision_requested or missing PDFs
           subs
             .filter((s) => s.status === 'revision_requested')
             .forEach((s) => {
@@ -192,7 +201,6 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             });
           }
 
-          // Attendance < 75%
           if (student?.id) {
             const revAtt = (attRes.data || []) as AttendanceRecord[];
             const mtgAtt = ((mtgRes.data || []) as Meeting[])
@@ -212,7 +220,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
                   title: 'Your attendance is below 75%',
                   description: `You have ${pres} of ${totalRecs} sessions present (${pct}%). Maintain at least 75% attendance.`,
                   actionLabel: 'View Attendance',
-                  to: '/student/attendance',
+                  to: '/student/attendance?tab=review',
                 });
               }
             }
@@ -237,7 +245,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             supabase.from('project_allocations').select('team_id').in('team_id', teamIds),
             supabase.from('review_submissions').select('*').in('team_id', teamIds),
             supabase.from('review_marks').select('*').in('team_id', teamIds).eq('evaluator_role', 'supervisor'),
-            supabase.from('attendance').select('team_id, attendance_date').in('team_id', teamIds).eq('marked_by', user.id),
+            supabase.from('attendance').select('team_id, attendance_date').in('team_id', teamIds),
           ]);
           const projSet = new Set(((projRes.data || []) as Array<{ team_id: string }>).map((p) => p.team_id));
           const noProjCount = teams.filter((t) => !projSet.has(t.id)).length;
@@ -257,52 +265,47 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           const marks = (mrkRes.data || []) as ReviewMarks[];
           const atts = (attRes.data || []) as Array<{ team_id: string; attendance_date: string }>;
 
-          let missingAttCount = 0;
-          let missingMarksCount = 0;
-          let missingSubCount = 0;
-
           dueSchedules.forEach((sch) => {
             teams.forEach((t) => {
               if (sch.team_id && sch.team_id !== t.id) return;
-              if (!atts.some((a) => a.team_id === t.id && a.attendance_date === sch.scheduled_date)) missingAttCount++;
-              if (!subs.some((s) => s.team_id === t.id && s.stage === sch.stage)) missingSubCount++;
-              if (!marks.some((m) => m.team_id === t.id && m.stage === sch.stage && m.is_submitted)) missingMarksCount++;
+              const sub = subs.find((s) => s.team_id === t.id && s.stage === sch.stage);
+              if (!atts.some((a) => a.team_id === t.id && a.attendance_date === sch.scheduled_date)) {
+                list.push({
+                  id: `sup-att-${t.id}-${sch.stage}`,
+                  severity: 'critical',
+                  badge: `Stage ${sch.stage} Attendance`,
+                  title: `Mark attendance for ${t.team_code} (Stage ${sch.stage})`,
+                  description: `${sch.title} (${format(new Date(sch.scheduled_date), 'dd MMM yyyy')}) attendance not taken yet.`,
+                  actionLabel: 'Mark Attendance',
+                  to: `/supervisor/attendance?teamId=${t.id}&date=${sch.scheduled_date}`,
+                });
+              }
+              if (!sub) {
+                list.push({
+                  id: `sup-sub-${t.id}-${sch.stage}`,
+                  severity: 'info',
+                  badge: `Stage ${sch.stage} Upload`,
+                  title: `${t.team_code} has not uploaded Stage ${sch.stage} PDF`,
+                  description: 'Follow up with the team to submit their review PDF.',
+                  actionLabel: 'Check Submissions',
+                  to: '/supervisor/submissions',
+                });
+              } else if (
+                sub.status === 'approved' &&
+                !marks.some((m) => m.team_id === t.id && m.stage === sch.stage && m.is_submitted)
+              ) {
+                list.push({
+                  id: `sup-mrk-${t.id}-${sch.stage}`,
+                  severity: 'warning',
+                  badge: `Stage ${sch.stage} Marks`,
+                  title: `Enter Supervisor marks for ${t.team_code} (Stage ${sch.stage})`,
+                  description: 'Coordinator verified the upload — Supervisor evaluation is pending.',
+                  actionLabel: 'Enter Marks',
+                  to: `/supervisor/marks?teamId=${t.id}&stage=${sch.stage}`,
+                });
+              }
             });
           });
-
-          if (missingAttCount > 0) {
-            list.push({
-              id: 'sup-miss-att',
-              severity: 'critical',
-              badge: 'Attendance Pending',
-              title: `${missingAttCount} review attendance record(s) not taken`,
-              description: 'Mark Main Review attendance for your assigned teams on active/completed review dates.',
-              actionLabel: 'Mark Attendance',
-              to: '/supervisor/attendance',
-            });
-          }
-          if (missingMarksCount > 0) {
-            list.push({
-              id: 'sup-miss-marks',
-              severity: 'warning',
-              badge: 'Marks Pending',
-              title: `${missingMarksCount} Supervisor mark evaluation(s) pending`,
-              description: 'Verify team submissions and enter Supervisor marks for active review stages.',
-              actionLabel: 'Enter Marks',
-              to: '/supervisor/marks',
-            });
-          }
-          if (missingSubCount > 0) {
-            list.push({
-              id: 'sup-miss-subs',
-              severity: 'info',
-              badge: 'Uploads Missing',
-              title: `${missingSubCount} team review PDF upload(s) missing`,
-              description: 'Some supervised teams have not uploaded their PDFs for scheduled reviews.',
-              actionLabel: 'Check Submissions',
-              to: '/supervisor/submissions',
-            });
-          }
         }
       } else if (role === 'reviewer') {
         const [allocRes, schRes] = await Promise.all([
@@ -320,15 +323,11 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           const [subRes, mrkRes, attRes] = await Promise.all([
             supabase.from('review_submissions').select('*').in('team_id', teamIds),
             supabase.from('review_marks').select('*').in('team_id', teamIds).eq('evaluator_id', user.id),
-            supabase.from('attendance').select('team_id, attendance_date').in('team_id', teamIds).eq('marked_by', user.id),
+            supabase.from('attendance').select('team_id, attendance_date').in('team_id', teamIds),
           ]);
           const subs = (subRes.data || []) as ReviewSubmission[];
           const marks = (mrkRes.data || []) as ReviewMarks[];
           const atts = (attRes.data || []) as Array<{ team_id: string; attendance_date: string }>;
-
-          let missingMarks = 0;
-          let missingAtt = 0;
-          let missingSubs = 0;
 
           dueSchedules.forEach((sch) => {
             allocs.forEach(({ team, reviewer_type }) => {
@@ -336,64 +335,58 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
               if (sch.team_id && sch.team_id !== team.id) return;
               if (reviewer_type === 'external' && !sch.external_review_enabled) return;
               const roleKey = reviewer_type === 'internal' ? 'internal_reviewer' : 'external_reviewer';
-              if (!marks.some((m) => m.team_id === team.id && m.stage === sch.stage && m.evaluator_role === roleKey && m.is_submitted)) {
-                missingMarks++;
-              }
+              const sub = subs.find((s) => s.team_id === team.id && s.stage === sch.stage);
+
               if (!atts.some((a) => a.team_id === team.id && a.attendance_date === sch.scheduled_date)) {
-                missingAtt++;
+                list.push({
+                  id: `rev-att-${team.id}-${sch.stage}`,
+                  severity: 'warning',
+                  badge: `Stage ${sch.stage} Attendance`,
+                  title: `Mark attendance for ${team.team_code} (Stage ${sch.stage})`,
+                  description: `${sch.title} (${format(new Date(sch.scheduled_date), 'dd MMM yyyy')}) attendance pending.`,
+                  actionLabel: 'Mark Attendance',
+                  to: `/reviewer/attendance?teamId=${team.id}&date=${sch.scheduled_date}`,
+                });
               }
-              if (!subs.some((s) => s.team_id === team.id && s.stage === sch.stage)) {
-                missingSubs++;
+
+              if (!sub) {
+                list.push({
+                  id: `rev-sub-${team.id}-${sch.stage}`,
+                  severity: 'info',
+                  badge: `Stage ${sch.stage} Upload`,
+                  title: `${team.team_code} upload missing for Stage ${sch.stage}`,
+                  description: 'Team has not uploaded their review PDF yet.',
+                  actionLabel: 'View Submissions',
+                  to: '/reviewer/submissions',
+                });
+              } else if (
+                sub.status === 'approved' &&
+                !marks.some((m) => m.team_id === team.id && m.stage === sch.stage && m.evaluator_role === roleKey && m.is_submitted)
+              ) {
+                list.push({
+                  id: `rev-mrk-${team.id}-${sch.stage}`,
+                  severity: 'critical',
+                  badge: `Stage ${sch.stage} Marks`,
+                  title: `Enter Reviewer marks for ${team.team_code} (Stage ${sch.stage})`,
+                  description: 'Coordinator verified upload — Reviewer evaluation is due.',
+                  actionLabel: 'Enter Marks',
+                  to: `/reviewer/evaluation?teamId=${team.id}&stage=${sch.stage}`,
+                });
               }
             });
           });
-
-          if (missingMarks > 0) {
-            list.push({
-              id: 'rev-miss-marks',
-              severity: 'critical',
-              badge: 'Evaluation Due',
-              title: `${missingMarks} team mark evaluation(s) pending`,
-              description: 'Complete your Reviewer mark entry for allotted teams on active review stages.',
-              actionLabel: 'Enter Marks',
-              to: '/reviewer/evaluation',
-            });
-          }
-          if (missingAtt > 0) {
-            list.push({
-              id: 'rev-miss-att',
-              severity: 'warning',
-              badge: 'Attendance Pending',
-              title: `${missingAtt} reviewer attendance record(s) pending`,
-              description: 'Mark attendance for your allotted teams on scheduled review dates.',
-              actionLabel: 'Mark Attendance',
-              to: '/reviewer/attendance',
-            });
-          }
-          if (missingSubs > 0) {
-            list.push({
-              id: 'rev-miss-subs',
-              severity: 'info',
-              badge: 'Missing PDFs',
-              title: `${missingSubs} allotted team upload(s) missing`,
-              description: 'Some allotted teams have not submitted their review PDF yet.',
-              actionLabel: 'View Submissions',
-              to: '/reviewer/submissions',
-            });
-          }
         }
       } else if (role === 'coordinator' || role === 'admin') {
         const prefix = role === 'admin' ? '/admin' : '/coordinator';
         const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
 
-        const [tRes, schRes, subRes, mrkRes, supRes, revRes, mtgRes] = await Promise.all([
+        const [tRes, schRes, subRes, mrkRes, supRes, revRes] = await Promise.all([
           supabase.from('teams').select('*'),
           supabase.from('review_schedules').select('*'),
           supabase.from('review_submissions').select('*'),
           supabase.from('review_marks').select('*'),
           supabase.from('supervisor_allocations').select('team_id'),
           supabase.from('reviewer_allocations').select('team_id, reviewer_type'),
-          supabase.from('meetings').select('*'),
         ]);
 
         const teams = ((tRes.data || []) as Team[]).filter((t) => allow(t.id));
@@ -406,8 +399,8 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             .filter((r) => r.reviewer_type === 'internal')
             .map((r) => r.team_id)
         );
-        const meetings = ((mtgRes.data || []) as Meeting[]).filter((m) => allow(m.team_id));
 
+        // 1. Unscheduled stages (0-3)
         const scheduledStages = new Set(schedules.map((s) => s.stage));
         const unscheduledStages = ([0, 1, 2, 3] as const).filter((st) => !scheduledStages.has(st));
         if (unscheduledStages.length > 0) {
@@ -422,36 +415,48 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           });
         }
 
-        const draftSchedules = schedules.filter((s) => s.is_published === false);
-        if (draftSchedules.length > 0) {
+        // 2. Unpublished draft schedules ONLY if scheduled date reached or < 72 hrs
+        const urgentDrafts = schedules.filter((s) => {
+          if (s.is_published !== false || !s.scheduled_date) return false;
+          const hrs = differenceInHours(new Date(s.scheduled_date), now);
+          return hrs <= 72;
+        });
+        if (urgentDrafts.length > 0) {
           list.push({
             id: 'adm-draft-sch',
-            severity: 'warning',
-            badge: `${draftSchedules.length} Draft`,
-            title: `${draftSchedules.length} review schedule(s) not published`,
-            description: 'Publish draft schedules when ready so students and evaluators can view them.',
-            actionLabel: 'Review Schedules',
+            severity: 'critical',
+            badge: `${urgentDrafts.length} Draft Due`,
+            title: `${urgentDrafts.length} unpublished review schedule(s) within 72h`,
+            description: `Stage(s) ${urgentDrafts.map((d) => d.stage).join(', ')} scheduled date is within 72 hours or reached — publish now.`,
+            actionLabel: 'Publish Schedules',
             to: `${prefix}/review-scheduling`,
           });
         }
 
+        // 3. Pending upload verifications
         const pendingVerifications = subs.filter((s) => s.status === 'submitted');
         if (pendingVerifications.length > 0) {
+          const firstStage = pendingVerifications[0].stage;
           list.push({
             id: 'adm-pending-ver',
             severity: 'critical',
             badge: 'Verify Uploads',
             title: `${pendingVerifications.length} Main Review PDF(s) awaiting verification`,
-            description: 'Assigned Coordinators must verify Main Review uploads before faculty can enter marks.',
+            description: 'Verify Main Review uploads so Supervisor & Reviewer can evaluate.',
             actionLabel: 'Verify Now',
-            to: `${prefix}/submissions`,
+            to: `${prefix}/submissions?stage=${firstStage}`,
           });
         }
 
-        const pubDue = schedules.filter((s) => s.is_published !== false && s.status !== 'cancelled' && s.scheduled_date <= todayStr);
+        // 4. Marks not finalized ONLY after 15 days from scheduled review date
+        const pubOver15Days = schedules.filter((s) => {
+          if (s.is_published === false || s.status === 'cancelled' || !s.scheduled_date) return false;
+          const daysElapsed = differenceInHours(now, new Date(s.scheduled_date)) / 24;
+          return daysElapsed >= 15;
+        });
         const unfinalizedStages = Array.from(
           new Set(
-            pubDue
+            pubOver15Days
               .filter((s) => {
                 const stMarks = marks.filter((m) => m.stage === s.stage);
                 return stMarks.length > 0 && stMarks.some((m) => !m.is_finalized);
@@ -462,15 +467,16 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
         if (unfinalizedStages.length > 0) {
           list.push({
             id: 'adm-unfinalized',
-            severity: 'info',
-            badge: 'Marks Open',
-            title: `Stage ${unfinalizedStages.join(', ')} marks not finalized`,
-            description: 'Audit and finalize marks once all teams complete their evaluations.',
+            severity: 'warning',
+            badge: '15+ Days Audit',
+            title: `Stage ${unfinalizedStages.join(', ')} marks pending finalization`,
+            description: 'More than 15 days elapsed since review date — finalize audited marks.',
             actionLabel: 'Marks Audit',
-            to: `${prefix}/marks-audit`,
+            to: `${prefix}/marks-audit?stage=${unfinalizedStages[0]}`,
           });
         }
 
+        // 5. Missing panel allocations
         const missingPanelTeams = teams.filter(
           (t) => t.is_finalized && (!supSet.has(t.id) || !intSet.has(t.id) || !t.verification_coordinator_id)
         );
@@ -486,6 +492,8 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           });
         }
 
+        // 6. Teams missing due review upload
+        const pubDue = schedules.filter((s) => s.is_published !== false && s.status !== 'cancelled' && s.scheduled_date <= todayStr);
         if (pubDue.length > 0 && teams.length > 0) {
           const incompleteTeams = teams.filter((t) =>
             pubDue.some((sch) => !subs.some((s) => s.team_id === t.id && s.stage === sch.stage))
@@ -498,28 +506,9 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
               title: `${incompleteTeams.length} team(s) missed a due review upload`,
               description: 'Check Student Marks & Submissions to follow up on incomplete reviews.',
               actionLabel: 'View Marks',
-              to: `${prefix}/student-marks`,
+              to: `${prefix}/student-marks?stage=${pubDue[0].stage}`,
             });
           }
-        }
-
-        const missedProgressTeams = new Set<string>();
-        meetings.forEach((m) => {
-          const recs = Object.values(m.attendance_records || {});
-          if (recs.filter((r) => r === 'absent').length >= 1 && recs.length > 0) {
-            missedProgressTeams.add(m.team_id);
-          }
-        });
-        if (missedProgressTeams.size > 0) {
-          list.push({
-            id: 'adm-missed-prog',
-            severity: 'info',
-            badge: 'Monitoring Alert',
-            title: `${missedProgressTeams.size} team(s) had absences in Monitoring Sessions`,
-            description: 'Review Monitoring Session attendance logs for follow-up.',
-            actionLabel: 'Attendance',
-            to: `${prefix}/attendance`,
-          });
         }
       }
     } catch {
@@ -527,6 +516,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
     }
 
     setAlerts(list);
+    setActiveIdx(0);
   }, [role, user, student?.id, faculty?.id, teamId, scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   useEffect(() => {
@@ -534,74 +524,126 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
     computeAlerts();
   }, [computeAlerts]);
 
+  // Auto-swipe carousel every 5s when multiple alerts exist
+  useEffect(() => {
+    if (alerts.length <= 1 || paused || modalOpen || dismissed) return;
+    const timer = window.setInterval(() => {
+      setActiveIdx((prev) => (prev + 1) % alerts.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [alerts.length, paused, modalOpen, dismissed]);
+
   if (dismissed || alerts.length === 0) return null;
 
-  const topAlert = alerts[0];
-  const criticalCount = alerts.filter((a) => a.severity === 'critical').length;
+  const safeIdx = activeIdx % alerts.length;
+  const current = alerts[safeIdx];
 
   const bannerColors =
-    topAlert.severity === 'critical'
+    current.severity === 'critical'
       ? 'bg-[#FEF2F2] border-[#FECACA]'
-      : topAlert.severity === 'warning'
+      : current.severity === 'warning'
       ? 'bg-[#FFFBEB] border-[#FDE68A]'
       : 'bg-[#FAF5FF] border-[#E9D5FF]';
 
   const badgeColors =
-    topAlert.severity === 'critical'
+    current.severity === 'critical'
       ? 'bg-[#DC2626] text-white'
-      : topAlert.severity === 'warning'
+      : current.severity === 'warning'
       ? 'bg-[#D97706] text-white'
       : 'bg-[#681B91] text-white';
 
   return (
     <>
-      <div className={`mb-4 rounded-2xl border px-4 py-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${bannerColors}`}>
-        <div className="flex items-start sm:items-center gap-3 min-w-0">
-          <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${badgeColors}`}>
-            {topAlert.severity === 'critical' ? <AlertTriangle className="w-4 h-4" /> : <BellRing className="w-4 h-4" />}
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${badgeColors}`}>
-                {topAlert.badge}
-              </span>
-              <p className="text-label-lg text-[#3B0764] font-bold truncate">{topAlert.title}</p>
-              {alerts.length > 1 && (
-                <span className="px-2 py-0.5 rounded-full bg-white/80 border border-[#E5E0EB] text-[11px] font-bold text-[#5B1682]">
-                  +{alerts.length - 1} more{criticalCount > 0 ? ` (${criticalCount} urgent)` : ''}
-                </span>
-              )}
+      <div
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        className={`mb-4 rounded-2xl border px-4 py-3 shadow-xs flex flex-col gap-2.5 transition-colors ${bannerColors}`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${badgeColors}`}>
+              {current.severity === 'critical' ? <AlertTriangle className="w-4 h-4" /> : <BellRing className="w-4 h-4" />}
             </div>
-            <p className="text-body-sm text-[#6B6370] mt-0.5 truncate">{topAlert.description}</p>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${badgeColors}`}>
+                  {current.badge}
+                </span>
+                <p className="text-label-lg text-[#3B0764] font-bold truncate">{current.title}</p>
+                {alerts.length > 1 && (
+                  <span className="px-2 py-0.5 rounded-full bg-white/80 border border-[#E5E0EB] text-[11px] font-mono font-bold text-[#5B1682]">
+                    {safeIdx + 1} / {alerts.length}
+                  </span>
+                )}
+              </div>
+              <p className="text-body-sm text-[#6B6370] mt-0.5 truncate">{current.description}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+            {alerts.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Previous alert"
+                  onClick={() => setActiveIdx((prev) => (prev - 1 + alerts.length) % alerts.length)}
+                  className="p-1.5 rounded-full bg-white/80 border border-[#E5E0EB] text-[#3B0764] hover:border-[#681B91]"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next alert"
+                  onClick={() => setActiveIdx((prev) => (prev + 1) % alerts.length)}
+                  className="p-1.5 rounded-full bg-white/80 border border-[#E5E0EB] text-[#3B0764] hover:border-[#681B91]"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate(current.to)}
+              className="px-3.5 py-1.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1"
+            >
+              {current.actionLabel} <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            {alerts.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="px-3 py-1.5 rounded-full bg-white border border-[#D9D2E3] text-[#3B0764] text-label-sm font-bold hover:border-[#681B91]"
+              >
+                All ({alerts.length})
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss alerts"
+              onClick={() => setDismissed(true)}
+              className="p-1.5 rounded-full text-[#6B6370] hover:bg-white/70"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-          <button
-            type="button"
-            onClick={() => navigate(topAlert.to)}
-            className="px-3.5 py-1.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1"
-          >
-            {topAlert.actionLabel} <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-          {alerts.length > 1 && (
-            <button
-              type="button"
-              onClick={() => setModalOpen(true)}
-              className="px-3.5 py-1.5 rounded-full bg-white border border-[#D9D2E3] text-[#3B0764] text-label-sm font-bold hover:border-[#681B91]"
-            >
-              View All ({alerts.length})
-            </button>
-          )}
-          <button
-            type="button"
-            aria-label="Dismiss alerts"
-            onClick={() => setDismissed(true)}
-            className="p-1.5 rounded-full text-[#6B6370] hover:bg-white/70"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        {/* Carousel dot indicators */}
+        {alerts.length > 1 && (
+          <div className="flex items-center justify-center gap-1.5">
+            {alerts.map((a, idx) => (
+              <button
+                key={a.id}
+                type="button"
+                aria-label={`Go to alert ${idx + 1}`}
+                onClick={() => setActiveIdx(idx)}
+                className={`h-1.5 rounded-full transition-all ${
+                  idx === safeIdx ? 'w-5 bg-[#681B91]' : 'w-1.5 bg-[#D0C2D2] hover:bg-[#681B91]/50'
+                }`}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
       <Modal

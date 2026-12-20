@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Calendar, Eye, Download, ShieldAlert, Plus, CheckCircle2, Trash2, Edit3, FileText } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
@@ -825,6 +826,12 @@ export function SupervisorSubmissionsPage() {
 
 export function SupervisorMarksPage() {
   const { teams, loading } = useSupervisedTeams();
+  const [searchParams] = useSearchParams();
+  const paramTeamId = searchParams.get('teamId') || undefined;
+  const paramStageRaw = searchParams.get('stage');
+  const paramStage = paramStageRaw !== null && [0, 1, 2, 3].includes(Number(paramStageRaw))
+    ? (Number(paramStageRaw) as 0 | 1 | 2 | 3)
+    : undefined;
   if (loading) return <LoadingState />;
   return (
     <MarksEntryPanel
@@ -832,12 +839,20 @@ export function SupervisorMarksPage() {
       evaluatorRole="supervisor"
       title="Supervisor Marks"
       subtitle="Enter supervisor evaluation marks for 0th, 1st, 2nd, and 3rd reviews. Stored separately from reviewer marks."
+      initialTeamId={paramTeamId}
+      initialStage={paramStage}
     />
   );
 }
 
 export function SupervisorInternalMarksPage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const paramTeamId = searchParams.get('teamId') || undefined;
+  const paramStageRaw = searchParams.get('stage');
+  const paramStage = paramStageRaw !== null && [0, 1, 2, 3].includes(Number(paramStageRaw))
+    ? (Number(paramStageRaw) as 0 | 1 | 2 | 3)
+    : undefined;
   const [internalTeams, setInternalTeams] = useState<Team[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -874,6 +889,8 @@ export function SupervisorInternalMarksPage() {
       evaluatorRole="internal_reviewer"
       title="Internal Reviewer Marks"
       subtitle="Enter Internal Reviewer evaluation marks for your assigned teams. Kept strictly separate from Supervisor marks."
+      initialTeamId={paramTeamId}
+      initialStage={paramStage}
     />
   );
 }

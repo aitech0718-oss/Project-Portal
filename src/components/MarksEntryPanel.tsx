@@ -17,11 +17,12 @@ interface MarksEntryPanelProps {
   evaluatorRole: EvaluatorRole;
   teamRoleMap?: Record<string, EvaluatorRole>;
   initialTeamId?: string;
+  initialStage?: 0 | 1 | 2 | 3;
   title: string;
   subtitle: string;
 }
 
-export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeamId, title, subtitle }: MarksEntryPanelProps) {
+export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeamId, initialStage, title, subtitle }: MarksEntryPanelProps) {
   const { user } = useAuth();
   const toast = useToast();
 
@@ -29,7 +30,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [schedulesLoaded, setSchedulesLoaded] = useState(false);
   const [loadingExisting, setLoadingExisting] = useState(true);
-  const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
+  const [stage, setStage] = useState<0 | 1 | 2 | 3>(initialStage ?? 0);
   const [scores, setScores] = useState<Record<string, number>>({});
   const [remark, setRemark] = useState('');
   const [existingMark, setExistingMark] = useState<ReviewMarks | null>(null);
@@ -94,10 +95,12 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   );
 
   useEffect(() => {
-    if (activeStages.length > 0 && !activeStages.includes(stage)) {
+    if (initialStage !== undefined && activeStages.includes(initialStage)) {
+      setStage(initialStage);
+    } else if (activeStages.length > 0 && !activeStages.includes(stage)) {
       setStage(activeStages[0]);
     }
-  }, [activeStages, stage]);
+  }, [activeStages, stage, initialStage]);
 
   const criteria = REVIEW_CRITERIA_MAP[stage];
   const maxTotal = criteria.reduce((acc, c) => acc + c.max, 0);

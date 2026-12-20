@@ -427,84 +427,144 @@ export function TeamDetailsPage() {
     );
   }
 
+  const memberPct = Math.min(100, Math.round((members.length / Math.max(1, maxSize)) * 100));
+  const meetsMin = members.length >= minSize;
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 sm:p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-3 py-0.5 rounded-full">
-              {team.team_code}
-            </span>
-            <StatusBadge status={team.is_finalized ? 'finalized' : 'pending'} label={team.is_finalized ? 'Final Team ID' : 'Draft Team'} />
-            <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#6B6370] text-label-sm font-semibold">
-              {members.length} / {maxSize} Members (Min {minSize})
-            </span>
+      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 sm:p-6 shadow-card flex flex-col gap-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-3 py-0.5 rounded-full">
+                {team.team_code}
+              </span>
+              <StatusBadge status={team.is_finalized ? 'finalized' : 'pending'} label={team.is_finalized ? 'Final Team ID' : 'Draft Team'} />
+              <span className={`px-2.5 py-0.5 rounded-full text-label-sm font-semibold ${
+                meetsMin ? 'bg-[#E6F4EA] text-[#137333]' : 'bg-[#FEF7E0] text-[#B06000]'
+              }`}>
+                {members.length} / {maxSize} Members (Min {minSize})
+              </span>
+            </div>
+            <h1 className="font-headline text-headline-md text-[#3B0764] mt-2.5">{team.team_name}</h1>
+            <p className="text-body-md text-[#6B6370] mt-0.5">
+              Department of {team.department}
+            </p>
           </div>
-          <h1 className="font-headline text-headline-md text-[#3B0764] mt-2">{team.team_name}</h1>
-          <p className="text-body-md text-[#6B6370]">
-            Department of {team.department}
-          </p>
-        </div>
 
-        {!team.is_finalized && team.join_code && (
-          <div className="flex flex-col items-start sm:items-end gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard.writeText(team.join_code!);
-                toast.success('Join Code Copied', team.join_code!);
-              }}
-              className="px-3.5 py-2 rounded-lg bg-light-surface-container border border-light-outline-variant font-mono text-mono-sm text-light-primary inline-flex items-center gap-2"
-            >
-              <span>Join Code: {team.join_code}</span>
-              <Copy className="w-4 h-4" />
-            </button>
-            {isLeader && (
-              <div className="flex flex-wrap gap-2">
-                {members.length <= 1 && (
+          {!team.is_finalized && team.join_code && (
+            <div className="flex flex-col items-stretch sm:items-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(team.join_code!);
+                  toast.success('Join Code Copied', team.join_code!);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-[#FAF5FF] border border-[#D8B4FE] hover:bg-[#F3E8FF] transition-colors flex items-center justify-between sm:justify-start gap-3"
+              >
+                <div className="text-left">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#6B6370]">Team Join Code</span>
+                  <span className="font-mono text-mono-sm font-bold text-[#5B1682]">{team.join_code}</span>
+                </div>
+                <Copy className="w-4 h-4 text-[#681B91]" />
+              </button>
+              {isLeader && (
+                <div className="flex flex-wrap gap-2 justify-end">
+                  {members.length <= 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteOpen(true)}
+                      className="px-3 py-1.5 rounded-full border border-[#B3261E] text-[#B3261E] text-label-sm font-semibold hover:bg-[#FCE8E6] inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete Empty Draft
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setConfirmDeleteOpen(true)}
-                    className="px-3 py-1.5 rounded-full border border-light-error text-light-error text-label-sm hover:bg-light-error-container inline-flex items-center gap-1"
+                    disabled={members.length < minSize || members.length > maxSize}
+                    onClick={() => setConfirmFinalizeOpen(true)}
+                    className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373] disabled:opacity-45 inline-flex items-center gap-1.5 shadow-sm"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Delete Empty Draft
+                    <CheckCircle2 className="w-4 h-4" /> Final Submit Team
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={members.length < minSize || members.length > maxSize}
-                  onClick={() => setConfirmFinalizeOpen(true)}
-                  className="px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] disabled:opacity-45 inline-flex items-center gap-1.5"
-                >
-                  <CheckCircle2 className="w-4 h-4" /> Final Submit Team
-                </button>
-              </div>
-            )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Member Capacity Progress Bar */}
+        <div className="pt-3 border-t border-[#F0ECF5]">
+          <div className="flex items-center justify-between text-label-sm mb-1.5">
+            <span className="text-[#6B6370] font-medium">
+              Team Formation Progress
+            </span>
+            <span className={`font-semibold ${meetsMin ? 'text-[#137333]' : 'text-[#B06000]'}`}>
+              {team.is_finalized
+                ? 'Team Finalized & Locked'
+                : meetsMin
+                ? 'Ready for Final Submission'
+                : `Need ${minSize - members.length} more member${minSize - members.length > 1 ? 's' : ''} to finalize`}
+            </span>
           </div>
-        )}
+          <div className="h-2 w-full rounded-full bg-[#F3EFF6] overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                team.is_finalized ? 'bg-[#137333]' : meetsMin ? 'bg-[#681B91]' : 'bg-[#D97706]'
+              }`}
+              style={{ width: `${memberPct}%` }}
+            />
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-8 flex flex-col gap-5">
-          <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card">
-            <h2 className="font-headline text-title-md text-light-on-surface mb-4">Team Members ({members.length})</h2>
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-headline text-title-md text-[#3B0764]">Team Members ({members.length})</h2>
+              <span className="text-label-sm text-[#6B6370]">Max {maxSize} members</span>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {members.map((m) => (
-                <div key={m.id} className="p-4 rounded-xl border border-light-outline-variant bg-light-surface-container-low flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-label-lg text-light-on-surface">{m.student?.profile?.full_name}</p>
-                    {m.is_leader && <StatusBadge status="active" label="Leader" />}
+              {members.map((m) => {
+                const fullName = m.student?.profile?.full_name || 'Student';
+                const initials = fullName
+                  .split(' ')
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase())
+                  .join('');
+                return (
+                  <div
+                    key={m.id}
+                    className="p-4 rounded-xl border border-[#E5E0EB] bg-[#FCFAFD] hover:border-[#D8B4FE] transition-colors flex flex-col gap-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-full bg-[#EFE2FA] text-[#5B1682] font-bold text-label-md flex items-center justify-center shrink-0">
+                          {initials || 'ST'}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-label-lg font-semibold text-[#3B0764] truncate">{fullName}</p>
+                          <span className="inline-block font-mono text-mono-sm font-semibold text-[#5B1682]">
+                            {m.student?.register_number}
+                          </span>
+                        </div>
+                      </div>
+                      {m.is_leader && <StatusBadge status="active" label="Leader" />}
+                    </div>
+                    <div className="pt-2 border-t border-[#F0ECF5] flex flex-col gap-1 text-body-sm text-[#6B6370]">
+                      <span>
+                        {m.student?.department} &bull; Year {m.student?.year} / Sem {m.student?.semester}
+                      </span>
+                      <span className="flex items-center gap-1.5 truncate">
+                        <Mail className="w-3.5 h-3.5 shrink-0 text-[#681B91]" />
+                        <span className="truncate">{m.student?.profile?.email}</span>
+                      </span>
+                    </div>
                   </div>
-                  <p className="font-mono text-mono-sm text-light-primary">{m.student?.register_number}</p>
-                  <p className="text-body-md text-light-on-surface-variant">
-                    {m.student?.department} &bull; Year {m.student?.year} / Sem {m.student?.semester}
-                  </p>
-                  <p className="text-body-md text-light-on-surface-variant flex items-center gap-1.5 mt-1">
-                    <Mail className="w-3.5 h-3.5" />
-                    {m.student?.profile?.email}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

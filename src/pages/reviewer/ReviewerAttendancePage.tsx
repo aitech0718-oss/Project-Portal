@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2, BarChart3 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
@@ -12,6 +13,9 @@ import type { Team, TeamMemberWithStudent, AttendanceRecord, ReviewSchedule, Mee
 
 export function ReviewerAttendancePage() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const paramTeamId = searchParams.get('teamId') || '';
+  const paramDate = searchParams.get('date') || '';
   const toast = useToast();
 
   const [teams, setTeams] = useState<Team[]>([]);
@@ -20,8 +24,8 @@ export function ReviewerAttendancePage() {
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [teamMembersMap, setTeamMembersMap] = useState<Record<string, TeamMemberWithStudent[]>>({});
   const [attTab, setAttTab] = useState<'review' | 'monitoring'>('review');
-  const [selectedTeamId, setSelectedTeamId] = useState('');
-  const [date, setDate] = useState('');
+  const [selectedTeamId, setSelectedTeamId] = useState(paramTeamId);
+  const [date, setDate] = useState(paramDate);
   const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
   const [statuses, setStatuses] = useState<Record<string, AttendanceRecord['status']>>({});
   const [history, setHistory] = useState<AttendanceRecord[]>([]);
@@ -66,7 +70,7 @@ export function ReviewerAttendancePage() {
     if (list.length > 0) {
       const teamIds = list.map((t) => t.id);
       const [attRes, mtgRes, memRes] = await Promise.all([
-        supabase.from('attendance').select('*').in('team_id', teamIds).eq('marked_by', user.id),
+        supabase.from('attendance').select('*').in('team_id', teamIds),
         supabase.from('meetings').select('*').in('team_id', teamIds).order('meeting_date', { ascending: false }),
         supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').in('team_id', teamIds),
       ]);
@@ -106,7 +110,6 @@ export function ReviewerAttendancePage() {
         .from('attendance')
         .select('*, student:students(*, profile:profiles(*))')
         .eq('team_id', selectedTeamId)
-        .eq('marked_by', user.id)
         .order('attendance_date', { ascending: false })
         .limit(30),
     ]);

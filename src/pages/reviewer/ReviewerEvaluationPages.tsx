@@ -140,6 +140,11 @@ export function ReviewerSubmissionsPage() {
 export function ReviewerMarksEntryPage() {
   const [searchParams] = useSearchParams();
   const initialTeamId = searchParams.get('teamId') || undefined;
+  const stageParam = searchParams.get('stage');
+  const initialStage =
+    stageParam !== null && ['0', '1', '2', '3'].includes(stageParam)
+      ? (Number(stageParam) as 0 | 1 | 2 | 3)
+      : undefined;
   const { teams, evaluatorRole, teamRoleMap, loading } = useReviewerTeamsAndRole();
   if (loading) return <LoadingState />;
   return (
@@ -148,6 +153,7 @@ export function ReviewerMarksEntryPage() {
       evaluatorRole={evaluatorRole}
       teamRoleMap={teamRoleMap}
       initialTeamId={initialTeamId}
+      initialStage={initialStage}
       title="Marks Entry"
       subtitle="0th Review: Novelty, Abstract, SDG (Max 25). 1st, 2nd & 3rd Reviews: 5 Criteria × 10 marks (Max 50)."
     />

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download, Plus, Edit3, LayoutGrid, Table as TableIcon } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
@@ -471,7 +472,16 @@ export function CoordinatorReviewSchedulingPage() {
 
 export function CoordinatorStudentMarksPage() {
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
-  const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
+  const [searchParams] = useSearchParams();
+  const paramStage = searchParams.get('stage');
+  const [stage, setStage] = useState<0 | 1 | 2 | 3>(
+    paramStage !== null && [0, 1, 2, 3].includes(Number(paramStage)) ? (Number(paramStage) as 0 | 1 | 2 | 3) : 0
+  );
+  useEffect(() => {
+    if (paramStage !== null && [0, 1, 2, 3].includes(Number(paramStage))) {
+      setStage(Number(paramStage) as 0 | 1 | 2 | 3);
+    }
+  }, [paramStage]);
   const [viewMode, setViewMode] = useState<'team' | 'student'>('student');
   const [viewLayout, setViewLayout] = useState<'table' | 'cards'>('table');
   const [teams, setTeams] = useState<Team[]>([]);
@@ -878,11 +888,20 @@ export function CoordinatorMarksAuditPage() {
   const { user } = useAuth();
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const paramStage = searchParams.get('stage');
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [scopedTeams, setScopedTeams] = useState<Team[]>([]);
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [publishedStages, setPublishedStages] = useState<number[]>([0, 1, 2, 3]);
-  const [selectedStage, setSelectedStage] = useState<0 | 1 | 2 | 3>(0);
+  const [selectedStage, setSelectedStage] = useState<0 | 1 | 2 | 3>(
+    paramStage !== null && [0, 1, 2, 3].includes(Number(paramStage)) ? (Number(paramStage) as 0 | 1 | 2 | 3) : 0
+  );
+  useEffect(() => {
+    if (paramStage !== null && [0, 1, 2, 3].includes(Number(paramStage))) {
+      setSelectedStage(Number(paramStage) as 0 | 1 | 2 | 3);
+    }
+  }, [paramStage]);
   const [loading, setLoading] = useState(true);
   const [busyStage, setBusyStage] = useState<number | null>(null);
 
@@ -1062,9 +1081,18 @@ export function CoordinatorSubmissionManagementPage() {
   const { user } = useAuth();
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const paramStage = searchParams.get('stage');
   const [subs, setSubs] = useState<ReviewSubmission[]>([]);
   const [verifierNames, setVerifierNames] = useState<Record<string, string>>({});
-  const [stageFilter, setStageFilter] = useState('all');
+  const [stageFilter, setStageFilter] = useState(
+    paramStage !== null && ['0', '1', '2', '3'].includes(paramStage) ? paramStage : 'all'
+  );
+  useEffect(() => {
+    if (paramStage !== null && ['0', '1', '2', '3'].includes(paramStage)) {
+      setStageFilter(paramStage);
+    }
+  }, [paramStage]);
   const [loading, setLoading] = useState(true);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
