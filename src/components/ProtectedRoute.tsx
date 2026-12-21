@@ -15,9 +15,9 @@ export function ProtectedRoute({
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-light-surface-container-low">
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#FAF5FC]">
         <div className="w-full max-w-md">
-          <LoadingState message="Verifying portal credentials..." />
+          <LoadingState variant="auth" message="Verifying portal credentials..." />
         </div>
       </div>
     );

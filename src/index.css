@@ -49,3 +49,35 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #7F7382;
 }
+
+@keyframes portal-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes portal-pulse-ring {
+  0%, 100% {
+    transform: scale(0.96);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.9;
+  }
+}
+
+.animate-portal-orbit {
+  animation: portal-orbit 2.2s linear infinite;
+}
+
+.animate-portal-orbit-slow {
+  animation: portal-orbit 4.5s linear infinite reverse;
+}
+
+.animate-portal-pulse-ring {
+  animation: portal-pulse-ring 2.4s ease-in-out infinite;
+}

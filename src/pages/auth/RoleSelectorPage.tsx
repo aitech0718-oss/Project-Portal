@@ -68,9 +68,9 @@ export function RoleSelectorPage() {
 
   if (loading || !session) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-light-surface-container-low">
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#FAF5FC]">
         <div className="w-full max-w-md">
-          <LoadingState message="Loading authorized workspaces..." />
+          <LoadingState variant="auth" message="Loading authorized workspaces..." />
         </div>
       </div>
     );
