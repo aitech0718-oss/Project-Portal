@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download, Plus, Edit3, LayoutGrid, Table as TableIcon, XCircle, Clock } from 'lucide-react';
+import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download, Plus, Edit3, LayoutGrid, Table as TableIcon, XCircle, Clock, Search } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
@@ -1261,8 +1261,10 @@ export function CoordinatorSubmissionManagementPage() {
   const [searchParams] = useSearchParams();
   const paramStage = searchParams.get('stage');
   const [subs, setSubs] = useState<ReviewSubmission[]>([]);
+  const [evaluatedKeys, setEvaluatedKeys] = useState<Set<string>>(new Set());
   const [verifierNames, setVerifierNames] = useState<Record<string, string>>({});
   const [coordFilter, setCoordFilter] = useState<string>('all');
+  const [subSearch, setSubSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'revision_requested'>('all');
   const [stageFilter, setStageFilter] = useState(
     paramStage !== null && ['0', '1', '2', '3'].includes(paramStage) ? paramStage : 'all'
@@ -1279,21 +1281,27 @@ export function CoordinatorSubmissionManagementPage() {
   const load = useCallback(async () => {
     if (scopeLoading) return;
     setLoading(true);
-    const [{ data }, { data: coords }] = await Promise.all([
+    const [{ data }, { data: coords }, { data: markRows }] = await Promise.all([
       supabase.from('review_submissions').select('*, team:teams(*)').order('updated_at', { ascending: false }),
       supabase.from('user_roles').select('user_id, profile:profiles(id, full_name)').eq('role', 'coordinator').eq('is_active', true),
+      supabase.from('review_marks').select('team_id, stage, is_submitted'),
     ]);
     const nameMap: Record<string, string> = {};
     ((coords || []) as unknown as Array<{ user_id: string; profile?: { full_name?: string } }>).forEach((c) => {
       if (c.profile?.full_name) nameMap[c.user_id] = c.profile.full_name;
     });
+    const evalSet = new Set<string>();
+    ((markRows || []) as Array<{ team_id: string; stage: number; is_submitted: boolean }>).forEach((m) => {
+      if (m.is_submitted) evalSet.add(`${m.team_id}:${m.stage}`);
+    });
     const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
     setVerifierNames(nameMap);
+    setEvaluatedKeys(evalSet);
     setSubs(((data || []) as ReviewSubmission[]).filter((s) => allow(s.team_id)));
     setLoading(false);
   }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
-  useRealtimeRefresh(['review_submissions', 'teams'], load);
+  useRealtimeRefresh(['review_submissions', 'review_marks', 'teams'], load);
 
   useEffect(() => {
     load();
@@ -1302,6 +1310,13 @@ export function CoordinatorSubmissionManagementPage() {
   const updateStatus = async (s: ReviewSubmission, status: ReviewSubmission['status']) => {
     if (!user || s.team?.verification_coordinator_id !== user.id) {
       toast.error('Verification Restricted', 'Only the Verification Coordinator assigned to this team can verify Main Review uploads.');
+      return;
+    }
+    if (status === 'revision_requested' && evaluatedKeys.has(`${s.team_id}:${s.stage}`)) {
+      toast.error(
+        'Cannot Reject After Evaluation',
+        'A Supervisor or Reviewer has already submitted marks for this verified upload.'
+      );
       return;
     }
     const { error } = await supabase
@@ -1351,10 +1366,17 @@ export function CoordinatorSubmissionManagementPage() {
   const pendingCount = stageFiltered.filter((s) => s.status === 'submitted' || s.status === 'under_review').length;
   const approvedCount = stageFiltered.filter((s) => s.status === 'approved').length;
   const rejectedCount = stageFiltered.filter((s) => s.status === 'revision_requested').length;
+  const sq = subSearch.trim().toLowerCase();
   const filtered = stageFiltered.filter((s) => {
-    if (statusFilter === 'pending') return s.status === 'submitted' || s.status === 'under_review';
-    if (statusFilter === 'approved') return s.status === 'approved';
-    if (statusFilter === 'revision_requested') return s.status === 'revision_requested';
+    if (statusFilter === 'pending' && s.status !== 'submitted' && s.status !== 'under_review') return false;
+    if (statusFilter === 'approved' && s.status !== 'approved') return false;
+    if (statusFilter === 'revision_requested' && s.status !== 'revision_requested') return false;
+    if (sq) {
+      const tc = (s.team?.team_code || '').toLowerCase();
+      const tn = (s.team?.team_name || '').toLowerCase();
+      const fn = (s.file_name || '').toLowerCase();
+      if (!tc.includes(sq) && !tn.includes(sq) && !fn.includes(sq)) return false;
+    }
     return true;
   });
 
@@ -1392,27 +1414,39 @@ export function CoordinatorSubmissionManagementPage() {
         </div>
       </div>
 
-      {/* Status Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
-        {[
-          { key: 'all' as const, label: `All (${stageFiltered.length})`, activeCls: 'bg-[#681B91] text-white' },
-          { key: 'pending' as const, label: `Pending (${pendingCount})`, activeCls: 'bg-[#B45309] text-white' },
-          { key: 'approved' as const, label: `Approved (${approvedCount})`, activeCls: 'bg-[#15803D] text-white' },
-          { key: 'revision_requested' as const, label: `Rejected / Redo (${rejectedCount})`, activeCls: 'bg-[#DC2626] text-white' },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => setStatusFilter(tab.key)}
-            className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold border transition-colors ${
-              statusFilter === tab.key
-                ? `${tab.activeCls} border-transparent`
-                : 'bg-white border-[#E5E0EB] text-[#6B6370] hover:border-[#681B91]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Search & Status Filter Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { key: 'all' as const, label: `All (${stageFiltered.length})`, activeCls: 'bg-[#681B91] text-white' },
+            { key: 'pending' as const, label: `Pending (${pendingCount})`, activeCls: 'bg-[#B45309] text-white' },
+            { key: 'approved' as const, label: `Approved (${approvedCount})`, activeCls: 'bg-[#15803D] text-white' },
+            { key: 'revision_requested' as const, label: `Rejected / Redo (${rejectedCount})`, activeCls: 'bg-[#DC2626] text-white' },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusFilter(tab.key)}
+              className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold border transition-colors ${
+                statusFilter === tab.key
+                  ? `${tab.activeCls} border-transparent`
+                  : 'bg-white border-[#E5E0EB] text-[#6B6370] hover:border-[#681B91]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full sm:w-64">
+          <Search className="w-4 h-4 text-[#6B6370] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={subSearch}
+            onChange={(e) => setSubSearch(e.target.value)}
+            placeholder="Search team or file..."
+            className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md text-[#3B0764] focus:outline-none focus:border-[#681B91]"
+          />
+        </div>
       </div>
 
       <div className="flex flex-col gap-3">
@@ -1422,6 +1456,7 @@ export function CoordinatorSubmissionManagementPage() {
           const verifierLabel = verifierId ? verifierNames[verifierId] || 'Assigned Coordinator' : 'Unassigned';
           const isApproved = s.status === 'approved';
           const isRejected = s.status === 'revision_requested';
+          const isEvaluated = evaluatedKeys.has(`${s.team_id}:${s.stage}`);
           const cardAccent = isApproved
             ? 'border-[#86EFAC] border-l-4 border-l-[#15803D] bg-[#F0FDF4]/55'
             : isRejected
@@ -1497,15 +1532,19 @@ export function CoordinatorSubmissionManagementPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={isRejected}
+                      disabled={isRejected || isEvaluated}
+                      title={isEvaluated ? 'Locked: Supervisor or Reviewer has already submitted marks for this stage' : undefined}
                       onClick={() => updateStatus(s, 'revision_requested')}
                       className={`px-3.5 py-1.5 rounded-full text-label-md font-bold inline-flex items-center gap-1 ${
                         isRejected
                           ? 'bg-[#FEE2E2] text-[#DC2626] border border-[#FECACA] cursor-default'
+                          : isEvaluated
+                          ? 'bg-[#F3EFF6] text-[#6B6370] border border-[#E5E0EB] cursor-not-allowed opacity-75'
                           : 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
                       }`}
                     >
-                      <XCircle className="w-4 h-4" /> {isRejected ? 'Rejected' : 'Reject / Redo'}
+                      {isEvaluated ? <Lock className="w-3.5 h-3.5" /> : <XCircle className="w-4 h-4" />}
+                      {isRejected ? 'Rejected' : isEvaluated ? 'Evaluated • Locked' : 'Reject / Redo'}
                     </button>
                   </>
                 ) : (

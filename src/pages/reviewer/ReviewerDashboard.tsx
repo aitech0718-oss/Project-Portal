@@ -77,7 +77,7 @@ export function ReviewerDashboard() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <StatCard title="Allotted Teams" value={teams.length} icon={Users} tone="purple" onClick={() => navigate('/reviewer/allotted-teams')} />
+        <StatCard title="My Teams" value={teams.length} icon={Users} tone="purple" onClick={() => navigate('/reviewer/allotted-teams')} />
         <StatCard title="Upcoming Reviews" value={schedules.filter((s) => s.status === 'scheduled').length} icon={Calendar} tone="neutral" onClick={() => navigate('/reviewer/schedule')} />
         <StatCard title="Pending Evaluations" value={pending} icon={Clock} tone="warning" onClick={() => navigate('/reviewer/selection')} />
         <StatCard title="Completed Evaluations" value={completed} icon={CheckCircle2} tone="success" onClick={() => navigate('/reviewer/history')} />

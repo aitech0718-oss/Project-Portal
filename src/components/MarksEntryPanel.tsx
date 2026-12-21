@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Save, Lock, CheckCircle2, Award, Eye, Edit3, FileText, Globe2, AlertTriangle } from 'lucide-react';
+import { Save, Lock, CheckCircle2, Award, Eye, Edit3, FileText, Globe2, AlertTriangle, Search, ArrowRight } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
@@ -46,6 +46,31 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const [viewPopupOpen, setViewPopupOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [panelTab, setPanelTab] = useState<'entry' | 'history'>('entry');
+  const [historyMarks, setHistoryMarks] = useState<ReviewMarks[]>([]);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyStageFilter, setHistoryStageFilter] = useState<string>('all');
+
+  const loadHistory = useCallback(async () => {
+    const tIds = teams.map((t) => t.id);
+    if (!user || tIds.length === 0) {
+      setHistoryMarks([]);
+      return;
+    }
+    const { data } = await supabase
+      .from('review_marks')
+      .select('*, team:teams(*)')
+      .in('team_id', tIds)
+      .eq('evaluator_id', user.id)
+      .order('updated_at', { ascending: false });
+    setHistoryMarks((data || []) as ReviewMarks[]);
+  }, [teams, user]);
+
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
+
+  useRealtimeRefresh(['review_marks', 'teams'], loadHistory);
 
   useEffect(() => {
     if (initialTeamId && teams.some((t) => t.id === initialTeamId)) {
@@ -340,12 +365,137 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">{title}</h1>
-        <p className="text-body-md text-light-on-surface-variant">{subtitle}</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">{title}</h1>
+          <p className="text-body-md text-[#6B6370]">{subtitle}</p>
+        </div>
+        <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full self-start">
+          <button
+            type="button"
+            onClick={() => setPanelTab('entry')}
+            className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+              panelTab === 'entry' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
+            }`}
+          >
+            Enter Marks
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanelTab('history')}
+            className={`px-4 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+              panelTab === 'history' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
+            }`}
+          >
+            Evaluation History ({historyMarks.length})
+          </button>
+        </div>
       </div>
 
-      {teams.length === 0 ? (
+      {panelTab === 'history' ? (
+        <div className="flex flex-col gap-4">
+          <div className="bg-white border border-[#E5E0EB] rounded-xl p-3.5 shadow-card flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[#6B6370] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Search history by team code or name..."
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D9D2E3] text-body-md text-[#3B0764] focus:outline-none focus:border-[#681B91]"
+              />
+            </div>
+            <select
+              value={historyStageFilter}
+              onChange={(e) => setHistoryStageFilter(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md text-[#3B0764]"
+            >
+              <option value="all">All Stages</option>
+              <option value="0">0th Review</option>
+              <option value="1">1st Review</option>
+              <option value="2">2nd Review</option>
+              <option value="3">3rd Review</option>
+            </select>
+          </div>
+          {(() => {
+            const hq = historySearch.trim().toLowerCase();
+            const filteredHistory = historyMarks.filter((m) => {
+              if (historyStageFilter !== 'all' && String(m.stage) !== historyStageFilter) return false;
+              if (hq) {
+                const tc = (m.team?.team_code || '').toLowerCase();
+                const tn = (m.team?.team_name || '').toLowerCase();
+                if (!tc.includes(hq) && !tn.includes(hq)) return false;
+              }
+              return true;
+            });
+            if (filteredHistory.length === 0) {
+              return (
+                <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center text-body-md text-[#6B6370]">
+                  No evaluation history records found.
+                </div>
+              );
+            }
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredHistory.map((m) => {
+                  const mPct = m.max_marks > 0 ? Math.round((m.total_marks / m.max_marks) * 100) : 0;
+                  const mCrit = REVIEW_CRITERIA_MAP[m.stage] || [];
+                  return (
+                    <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
+                              {m.team?.team_code}
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#3B0764] text-label-sm font-semibold">
+                              Stage {m.stage}
+                            </span>
+                            <StatusBadge status={m.is_finalized ? 'finalized' : m.is_submitted ? 'submitted' : 'pending'} />
+                          </div>
+                          <span className="font-headline text-title-lg text-[#681B91] tabular-nums">
+                            {m.total_marks} <span className="text-body-sm text-[#6B6370] font-normal">/ {m.max_marks}</span>
+                          </span>
+                        </div>
+                        <p className="text-label-lg font-semibold text-[#3B0764] mt-2">{m.team?.team_name}</p>
+                        <p className="text-body-sm text-[#6B6370]">
+                          Updated {format(new Date(m.updated_at), 'dd MMM yyyy, hh:mm a')}
+                        </p>
+                        <div className="mt-2.5 h-1.5 w-full rounded-full bg-[#F3EFF6] overflow-hidden">
+                          <div className="h-full rounded-full bg-[#681B91]" style={{ width: `${mPct}%` }} />
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 mt-3">
+                          {mCrit.map((c) => (
+                            <span key={c.key} className="px-2 py-0.5 rounded-md bg-[#FAF5FF] border border-[#E9D5FF] text-[11px] font-medium text-[#5B1682]">
+                              {c.label}: <strong className="font-mono">{m.criteria_scores?.[c.key] ?? 0}/{c.max}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="pt-3 border-t border-[#F0ECF5] flex items-center justify-between gap-2">
+                        <span className={`text-label-sm font-semibold ${m.is_published ? 'text-[#15803D]' : 'text-[#6B6370]'}`}>
+                          {m.is_published ? 'Published to Students' : 'Hidden from Students'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTeamId(m.team_id);
+                            setStage(m.stage);
+                            setPanelTab('entry');
+                          }}
+                          className="px-3 py-1.5 rounded-full border border-[#D9D2E3] text-label-sm font-bold text-[#681B91] hover:bg-[#FAF5FF] inline-flex items-center gap-1"
+                        >
+                          Open Team <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      ) : teams.length === 0 ? (
         <div className="bg-light-surface border border-light-outline-variant rounded-xl p-8 text-center text-body-md text-light-on-surface-variant">
           No teams are currently assigned to you for this evaluation role.
         </div>
@@ -357,11 +507,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {teams.map((t) => {
                 const active = t.id === selectedTeamId;
-                if (!schedulesLoaded || (teams.length > 0 && loadingExisting && !existingMark && !stageSubmission)) {
-    return <LoadingState message="Loading marks entry..." />;
-  }
-
-  return (
+                return (
                   <button
                     key={t.id}
                     type="button"

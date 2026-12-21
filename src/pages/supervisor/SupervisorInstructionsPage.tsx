@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { instructionSchema } from '@/lib/validation';
 import { uploadBucketFile, getSignedFileUrl } from '@/services/storageService';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
@@ -47,6 +48,8 @@ export function SupervisorInstructionsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useRealtimeRefresh(['instructions', 'supervisor_allocations'], load);
 
   const openNew = () => {
     setEditing(null);
@@ -130,6 +133,7 @@ export function SupervisorInstructionsPage() {
       }
 
       setModalOpen(false);
+      window.dispatchEvent(new Event('portal:data-updated'));
       load();
     } catch (err) {
       toast.error('Save Failed', err instanceof Error ? err.message : 'Unable to save instruction.');

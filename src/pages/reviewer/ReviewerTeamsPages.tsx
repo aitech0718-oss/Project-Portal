@@ -5,40 +5,90 @@ import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { DataTable } from '@/components/ui/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { Team, ReviewSchedule, ReviewMarks } from '@/types/database';
+import type { Team, ProjectAllocation, ReviewSchedule, ReviewMarks } from '@/types/database';
 import type { ColumnDef } from '@tanstack/react-table';
+
+interface ReviewerTeamRow extends Team {
+  projectTitle?: string;
+  projectCode?: string;
+  allocationStatus?: string;
+  reviewerType?: 'internal' | 'external';
+}
 
 export function ReviewerAllottedTeamsPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [teams, setTeams] = useState<Team[]>([]);
+  const [rows, setRows] = useState<ReviewerTeamRow[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!user) {
       setLoading(false);
       return;
     }
-    supabase
+    const { data } = await supabase
       .from('reviewer_allocations')
-      .select('team:teams(*)')
-      .eq('reviewer_id', user.id)
-      .then(({ data }) => {
-        const list = ((data || []) as unknown as Array<{ team: Team | null }>)
-          .map((r) => r.team)
-          .filter((t): t is Team => Boolean(t && t.is_finalized));
-        setTeams(Array.from(new Map(list.map((t) => [t.id, t])).values()));
-        setLoading(false);
+      .select('reviewer_type, team:teams(*)')
+      .eq('reviewer_id', user.id);
+
+    const uniqueMap = new Map<string, { team: Team; reviewerType: 'internal' | 'external' }>();
+    ((data || []) as unknown as Array<{ reviewer_type: 'internal' | 'external'; team: Team | null }>).forEach((r) => {
+      if (r.team && r.team.is_finalized) {
+        uniqueMap.set(r.team.id, { team: r.team, reviewerType: r.reviewer_type });
+      }
+    });
+
+    const teams = Array.from(uniqueMap.values());
+    const ids = teams.map((x) => x.team.id);
+    const projMap: Record<string, ProjectAllocation> = {};
+    if (ids.length > 0) {
+      const { data: pAllocs } = await supabase.from('project_allocations').select('*, project:projects(*)').in('team_id', ids);
+      ((pAllocs || []) as ProjectAllocation[]).forEach((pa) => {
+        projMap[pa.team_id] = pa;
       });
+    }
+
+    setRows(
+      teams.map(({ team, reviewerType }) => ({
+        ...team,
+        reviewerType,
+        projectTitle: projMap[team.id]?.project?.title,
+        projectCode: projMap[team.id]?.project?.project_code,
+        allocationStatus: projMap[team.id] ? 'allocated' : 'unallocated',
+      }))
+    );
+    setLoading(false);
   }, [user]);
 
-  const columns: ColumnDef<Team, unknown>[] = [
-    { accessorKey: 'team_code', header: 'Team ID', cell: ({ row }) => <span className="font-mono text-mono-sm text-light-primary">{row.original.team_code}</span> },
-    { accessorKey: 'team_name', header: 'Team Name' },
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useRealtimeRefresh(['reviewer_allocations', 'teams', 'project_allocations'], load);
+
+  const columns: ColumnDef<ReviewerTeamRow, unknown>[] = [
+    { accessorKey: 'team_code', header: 'Team ID', cell: ({ row }) => <span className="font-mono text-mono-sm font-bold text-[#5B1682]">{row.original.team_code}</span> },
+    { accessorKey: 'team_name', header: 'Team Name', cell: ({ row }) => <span className="font-semibold text-[#3B0764]">{row.original.team_name}</span> },
     { accessorKey: 'department', header: 'Department' },
+    {
+      accessorKey: 'projectTitle',
+      header: 'Project',
+      cell: ({ row }) =>
+        row.original.projectTitle ? (
+          <span className="text-body-md text-[#3B0764]">{row.original.projectTitle}</span>
+        ) : (
+          <span className="text-[#6B6370]">Not Claimed</span>
+        ),
+    },
+    {
+      accessorKey: 'allocationStatus',
+      header: 'Status',
+      cell: ({ row }) => <StatusBadge status={row.original.allocationStatus || 'unallocated'} />,
+    },
     {
       id: 'actions',
       header: 'Evaluate',
@@ -46,7 +96,7 @@ export function ReviewerAllottedTeamsPage() {
         <button
           type="button"
           onClick={() => navigate(`/reviewer/evaluation?teamId=${row.original.id}`)}
-          className="px-3 py-1.5 rounded bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373]"
+          className="px-3.5 py-1.5 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373]"
         >
           Evaluate Team
         </button>
@@ -54,27 +104,31 @@ export function ReviewerAllottedTeamsPage() {
     },
   ];
 
-  if (loading) return <LoadingState />;
+  if (loading) return <LoadingState message="Loading assigned teams..." />;
 
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">Allotted Teams</h1>
-        <p className="text-body-md text-light-on-surface-variant">Teams assigned to you for project evaluation.</p>
+        <h1 className="font-headline text-headline-md text-[#3B0764]">My Teams</h1>
+        <p className="text-body-md text-[#6B6370]">All capstone teams assigned under your review evaluation.</p>
       </div>
       <DataTable
-        data={teams}
+        data={rows}
         columns={columns}
-        searchPlaceholder="Search allotted teams..."
+        searchPlaceholder="Search teams..."
         mobileCardRender={(t) => (
-          <div className="bg-light-surface border border-light-outline-variant rounded-md p-4 flex flex-col gap-2">
-            <span className="font-mono text-mono-sm text-light-primary">{t.team_code}</span>
-            <p className="text-label-lg text-light-on-surface">{t.team_name}</p>
-            <p className="text-body-md text-light-on-surface-variant">{t.department}</p>
+          <div className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-mono-sm font-bold text-[#5B1682]">{t.team_code}</span>
+              <StatusBadge status={t.allocationStatus || 'unallocated'} />
+            </div>
+            <p className="text-label-lg font-semibold text-[#3B0764]">{t.team_name}</p>
+            <p className="text-body-sm text-[#6B6370]">{t.department}</p>
+            <p className="text-body-sm text-[#3B0764]">{t.projectTitle || 'No project claimed yet'}</p>
             <button
               type="button"
               onClick={() => navigate(`/reviewer/evaluation?teamId=${t.id}`)}
-              className="mt-1 py-2 rounded bg-light-primary text-light-on-primary text-label-md"
+              className="mt-1 py-2 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373]"
             >
               Evaluate Team
             </button>

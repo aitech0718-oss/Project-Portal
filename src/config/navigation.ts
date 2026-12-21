@@ -92,7 +92,7 @@ export const SUPERVISOR_NAV: NavItem[] = [
 export const REVIEWER_NAV: NavItem[] = [
   { label: 'Dashboard', to: '/reviewer/dashboard', icon: LayoutDashboard },
   {
-    label: 'Allotted Teams',
+    label: 'My Teams',
     to: '/reviewer/allotted-teams',
     icon: Users,
     matchPaths: ['/reviewer/allotted-teams', '/reviewer/section-teams'],

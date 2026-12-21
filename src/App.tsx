@@ -193,7 +193,7 @@ const SupervisorResearchHub = () => (
 const ReviewerTeamsHub = () => (
   <TabbedHub
     tabs={[
-      { id: 'allotted', label: 'Allotted Teams', path: '/reviewer/allotted-teams', render: () => <ReviewerAllottedTeamsPage /> },
+      { id: 'allotted', label: 'My Teams', path: '/reviewer/allotted-teams', render: () => <ReviewerAllottedTeamsPage /> },
       { id: 'sections', label: 'Section Teams', path: '/reviewer/section-teams', render: () => <ReviewerSectionTeamsPage /> },
     ]}
   />
