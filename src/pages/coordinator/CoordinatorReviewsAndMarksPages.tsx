@@ -110,12 +110,27 @@ export function CoordinatorReviewSchedulingPage() {
       return;
     }
     if (nextPub) {
-      await supabase.from('notifications').insert({
-        title: `Review Scheduled: Stage ${s.stage}`,
-        message: `${s.title} scheduled on ${s.scheduled_date} at ${s.venue || 'TBA'}.`,
-        category: 'review',
-        created_by: user?.id,
-      });
+      if (isCoordinatorScoped && assignedTeamIds && assignedTeamIds.length > 0) {
+        await supabase.from('notifications').insert(
+          assignedTeamIds.map((tid) => ({
+            title: `Review Scheduled: Stage ${s.stage}`,
+            message: `${s.title} scheduled on ${s.scheduled_date} at ${s.venue || 'TBA'}.`,
+            category: 'review',
+            target_role: 'student',
+            target_team_id: tid,
+            created_by: user?.id,
+          }))
+        );
+      } else {
+        await supabase.from('notifications').insert({
+          title: `Review Scheduled: Stage ${s.stage}`,
+          message: `${s.title} scheduled on ${s.scheduled_date} at ${s.venue || 'TBA'}.`,
+          category: 'review',
+          target_role: 'student',
+          target_team_id: s.team_id || null,
+          created_by: user?.id,
+        });
+      }
       toast.success('Review Published', 'Students can now view this review schedule.');
       void logActivity({
         actorId: user?.id,
@@ -192,12 +207,26 @@ export function CoordinatorReviewSchedulingPage() {
     if (error) toast.error('Schedule Failed', error.message);
     else {
       if (finalPublished) {
-        await supabase.from('notifications').insert({
-          title: `Review Scheduled: Stage ${stage}`,
-          message: `${title.trim()} scheduled on ${date} at ${venue.trim() || 'TBA'}.`,
-          category: 'review',
-          created_by: user?.id,
-        });
+        if (isCoordinatorScoped && assignedTeamIds && assignedTeamIds.length > 0) {
+          await supabase.from('notifications').insert(
+            assignedTeamIds.map((tid) => ({
+              title: `Review Scheduled: Stage ${stage}`,
+              message: `${title.trim()} scheduled on ${date} at ${venue.trim() || 'TBA'}.`,
+              category: 'review',
+              target_role: 'student',
+              target_team_id: tid,
+              created_by: user?.id,
+            }))
+          );
+        } else {
+          await supabase.from('notifications').insert({
+            title: `Review Scheduled: Stage ${stage}`,
+            message: `${title.trim()} scheduled on ${date} at ${venue.trim() || 'TBA'}.`,
+            category: 'review',
+            target_role: 'student',
+            created_by: user?.id,
+          });
+        }
       }
       toast.success(finalPublished ? 'Review Published & Users Notified' : 'Saved as Draft');
       void logActivity({

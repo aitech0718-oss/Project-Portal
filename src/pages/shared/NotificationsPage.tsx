@@ -15,7 +15,7 @@ import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 
 export function NotificationsPage() {
   const { user, activeRole, teamId, faculty } = useAuth();
-  const { isCoordinatorScoped, assignedTeamIds } = useAssignedTeamIds();
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const navigate = useNavigate();
   const toast = useToast();
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -23,7 +23,7 @@ export function NotificationsPage() {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   const load = useCallback(async () => {
-    if (!user) return;
+    if (!user || scopeLoading) return;
     setLoading(true);
     let roleTeamIds: string[] | null = assignedTeamIds;
     if (activeRole === 'supervisor' && faculty?.id) {
@@ -47,13 +47,13 @@ export function NotificationsPage() {
     });
     setItems(scoped.map((n) => ({ ...n, is_read: readSet.has(n.id) })));
     setLoading(false);
-  }, [user, activeRole, teamId, faculty?.id, assignedTeamIds, isCoordinatorScoped]);
+  }, [user, activeRole, teamId, faculty?.id, assignedTeamIds, isCoordinatorScoped, scopeLoading]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  useRealtimeRefresh(['notifications', 'notification_reads'], load);
+  useRealtimeRefresh(['notifications', 'notification_reads', 'coordinator_allocations'], load);
 
   const markRead = async (id: string) => {
     if (!user) return;

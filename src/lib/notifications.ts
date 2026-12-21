@@ -37,6 +37,11 @@ export function filterScopedNotifications(
       }
     }
 
+    // Scoped Coordinators should NOT see untargeted global review/submission/instruction/allocation notifications
+    if (role === 'coordinator' && isCoordinatorScoped && !n.target_team_id && !n.target_role) {
+      return n.category === 'announcement' || n.category === 'system';
+    }
+
     return true;
   });
 }

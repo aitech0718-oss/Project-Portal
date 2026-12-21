@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 
 export function useAssignedTeamIds() {
   const { user, activeRole } = useAuth();
@@ -9,7 +10,7 @@ export function useAssignedTeamIds() {
   const [assignedTeamIds, setAssignedTeamIds] = useState<string[] | null>(isAdmin ? null : []);
   const [loading, setLoading] = useState(!isAdmin);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (isAdmin) {
       setAssignedTeamIds(null);
       setLoading(false);
@@ -20,8 +21,7 @@ export function useAssignedTeamIds() {
       setLoading(false);
       return;
     }
-    setLoading(true);
-    Promise.all([
+    const [allocRes, teamRes] = await Promise.all([
       supabase
         .from('coordinator_allocations')
         .select('team_id')
@@ -31,14 +31,22 @@ export function useAssignedTeamIds() {
         .from('teams')
         .select('id')
         .eq('verification_coordinator_id', user.id),
-    ]).then(([allocRes, teamRes]) => {
-      const ids = new Set<string>();
-      ((allocRes.data || []) as Array<{ team_id: string }>).forEach((r) => ids.add(r.team_id));
-      ((teamRes.data || []) as Array<{ id: string }>).forEach((t) => ids.add(t.id));
-      setAssignedTeamIds(Array.from(ids));
-      setLoading(false);
-    });
+    ]);
+    const ids = new Set<string>();
+    ((allocRes.data || []) as Array<{ team_id: string }>).forEach((r) => ids.add(r.team_id));
+    ((teamRes.data || []) as Array<{ id: string }>).forEach((t) => ids.add(t.id));
+    setAssignedTeamIds(Array.from(ids));
+    setLoading(false);
   }, [isAdmin, isCoordinatorScoped, user?.id]);
+
+  useEffect(() => {
+    if (!isAdmin && isCoordinatorScoped && user?.id) {
+      setLoading(true);
+    }
+    load();
+  }, [isAdmin, isCoordinatorScoped, user?.id, load]);
+
+  useRealtimeRefresh(['coordinator_allocations', 'teams'], load);
 
   return { isAdmin, isCoordinatorScoped, assignedTeamIds, loading };
 }

@@ -44,7 +44,7 @@ interface PortalLayoutProps {
 
 export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutProps) {
   const { profile, roles, activeRole, switchRole, signOut, sessionExpired, clearSessionExpired, user, teamId, faculty } = useAuth();
-  const { isCoordinatorScoped, assignedTeamIds } = useAssignedTeamIds();
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -88,7 +88,7 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
   };
 
   const loadNotifications = useCallback(async () => {
-    if (!user) return;
+    if (!user || scopeLoading) return;
     let roleTeamIds: string[] | null = assignedTeamIds;
     if (role === 'supervisor' && faculty?.id) {
       const { data: supData } = await supabase.from('supervisor_allocations').select('team_id').eq('faculty_id', faculty.id);
@@ -115,13 +115,13 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
         is_read: readSet.has(n.id),
       }))
     );
-  }, [user, role, teamId, faculty?.id, assignedTeamIds, isCoordinatorScoped]);
+  }, [user, role, teamId, faculty?.id, assignedTeamIds, isCoordinatorScoped, scopeLoading]);
 
   useEffect(() => {
     loadNotifications();
   }, [loadNotifications]);
 
-  useRealtimeRefresh(['notifications', 'notification_reads'], loadNotifications);
+  useRealtimeRefresh(['notifications', 'notification_reads', 'coordinator_allocations'], loadNotifications);
 
   // Global multiplexed Supabase Realtime sync across all portal tables
   useEffect(() => {
