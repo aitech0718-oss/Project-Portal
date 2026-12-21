@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FolderKanban,
@@ -13,6 +13,8 @@ import {
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { filterScopedNotifications } from '@/lib/notifications';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { StatCard } from '@/components/ui/StatCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LoadingState } from '@/components/ui/EmptyState';
@@ -41,50 +43,61 @@ export function StudentDashboard() {
   const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      const [schedRes, notifRes] = await Promise.all([
-        supabase.from('review_schedules').select('*').order('stage', { ascending: true }),
-        supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(5),
-      ]);
-      setSchedules(
-        ((schedRes.data || []) as ReviewSchedule[]).filter(
-          (s) => Boolean(s.scheduled_date) && s.is_published !== false && (!s.team_id || !teamId || s.team_id === teamId)
-        )
-      );
-      setNotifications((notifRes.data || []) as NotificationItem[]);
+  const load = useCallback(async () => {
+    const [schedRes, notifRes] = await Promise.all([
+      supabase.from('review_schedules').select('*').order('stage', { ascending: true }),
+      supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(20),
+    ]);
+    setSchedules(
+      ((schedRes.data || []) as ReviewSchedule[]).filter(
+        (s) => Boolean(s.scheduled_date) && s.is_published !== false && (!s.team_id || !teamId || s.team_id === teamId)
+      )
+    );
+    setNotifications(
+      filterScopedNotifications((notifRes.data || []) as NotificationItem[], {
+        role: 'student',
+        teamId,
+      }).slice(0, 5)
+    );
 
-      if (teamId) {
-        const [teamRes, allocRes, subRes, supRes, revRes, coordAllocRes] = await Promise.all([
-          supabase.from('teams').select('*').eq('id', teamId).maybeSingle(),
-          supabase
-            .from('project_allocations')
-            .select('*, project:projects(*)')
-            .eq('team_id', teamId)
-            .maybeSingle(),
-          supabase.from('review_submissions').select('*').eq('team_id', teamId),
-          supabase.from('supervisor_allocations').select('*, faculty:faculty(*, profile:profiles(*))').eq('team_id', teamId).maybeSingle(),
-          supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)').eq('team_id', teamId),
-          supabase.from('coordinator_allocations').select('coordinator:profiles(*)').eq('team_id', teamId).eq('status', 'active').maybeSingle(),
-        ]);
-        const tData = (teamRes.data as Team) || null;
-        setTeam(tData);
-        setAllocation((allocRes.data as ProjectAllocation) || null);
-        setSubmissions((subRes.data || []) as ReviewSubmission[]);
-        setSupervisor((supRes.data as SupervisorAllocation) || null);
-        setReviewers((revRes.data || []) as ReviewerAllocation[]);
-        let coordProf = ((coordAllocRes.data as unknown as { coordinator?: Profile | null } | null)?.coordinator) || null;
-        if (!coordProf && tData?.verification_coordinator_id) {
-          const { data: cp } = await supabase.from('profiles').select('*').eq('id', tData.verification_coordinator_id).maybeSingle();
-          coordProf = (cp as Profile) || null;
-        }
-        setAssignedCoordinator(coordProf);
+    if (teamId) {
+      const [teamRes, allocRes, subRes, supRes, revRes, coordAllocRes] = await Promise.all([
+        supabase.from('teams').select('*').eq('id', teamId).maybeSingle(),
+        supabase
+          .from('project_allocations')
+          .select('*, project:projects(*)')
+          .eq('team_id', teamId)
+          .maybeSingle(),
+        supabase.from('review_submissions').select('*').eq('team_id', teamId),
+        supabase.from('supervisor_allocations').select('*, faculty:faculty(*, profile:profiles(*))').eq('team_id', teamId).maybeSingle(),
+        supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)').eq('team_id', teamId),
+        supabase.from('coordinator_allocations').select('coordinator:profiles(*)').eq('team_id', teamId).eq('status', 'active').maybeSingle(),
+      ]);
+      const tData = (teamRes.data as Team) || null;
+      setTeam(tData);
+      setAllocation((allocRes.data as ProjectAllocation) || null);
+      setSubmissions((subRes.data || []) as ReviewSubmission[]);
+      setSupervisor((supRes.data as SupervisorAllocation) || null);
+      setReviewers((revRes.data || []) as ReviewerAllocation[]);
+      let coordProf = ((coordAllocRes.data as unknown as { coordinator?: Profile | null } | null)?.coordinator) || null;
+      if (!coordProf && tData?.verification_coordinator_id) {
+        const { data: cp } = await supabase.from('profiles').select('*').eq('id', tData.verification_coordinator_id).maybeSingle();
+        coordProf = (cp as Profile) || null;
       }
-      setLoading(false);
-    };
-    load();
+      setAssignedCoordinator(coordProf);
+    }
+    setLoading(false);
   }, [teamId]);
+
+  useEffect(() => {
+    setLoading(true);
+    load();
+  }, [load]);
+
+  useRealtimeRefresh(
+    ['teams', 'project_allocations', 'review_schedules', 'review_submissions', 'supervisor_allocations', 'reviewer_allocations', 'coordinator_allocations', 'notifications'],
+    load
+  );
 
   if (loading) return <LoadingState message="Loading your student workspace..." />;
 

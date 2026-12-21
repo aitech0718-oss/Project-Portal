@@ -10,10 +10,11 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
-import { format, differenceInHours } from 'date-fns';
+import { format, differenceInHours, differenceInCalendarDays } from 'date-fns';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { Modal } from '@/components/ui/Modal';
 import type {
   PortalRole,
@@ -171,20 +172,28 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
                 title: `Stage ${s.stage} Review PDF needs revision`,
                 description: `"${s.file_name}" was returned for revision. Upload an updated PDF for verification.`,
                 actionLabel: 'Replace PDF',
-                to: '/student/reviews',
+                to: `/student/reviews?stage=${s.stage}`,
               });
             });
 
           pubSchedules.forEach((sch) => {
             if (!subs.some((s) => s.stage === sch.stage)) {
+              const diffDays = differenceInCalendarDays(new Date(sch.scheduled_date), now);
+              const dateText = format(new Date(sch.scheduled_date), 'dd MMM yyyy');
+              const timing =
+                diffDays === 0
+                  ? `scheduled today (${dateText})`
+                  : diffDays > 0
+                  ? `in ${diffDays} day${diffDays === 1 ? '' : 's'} (${dateText})`
+                  : `${Math.abs(diffDays)} day${Math.abs(diffDays) === 1 ? '' : 's'} overdue (${dateText})`;
               list.push({
                 id: `stu-miss-sub-${sch.stage}`,
                 severity: sch.scheduled_date <= todayStr ? 'critical' : 'warning',
                 badge: `Stage ${sch.stage}`,
                 title: `Stage ${sch.stage} Review PDF not uploaded`,
-                description: `${sch.title} (${format(new Date(sch.scheduled_date), 'dd MMM yyyy')}) requires your Review PDF.`,
+                description: `${sch.title} is ${timing} — upload your Review PDF.`,
                 actionLabel: 'Upload Now',
-                to: '/student/reviews',
+                to: `/student/reviews?stage=${sch.stage}`,
               });
             }
           });
@@ -400,7 +409,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
         ]);
 
         const teams = ((tRes.data || []) as Team[]).filter((t) => allow(t.id));
-        const schedules = (schRes.data || []) as ReviewSchedule[];
+        const schedules = ((schRes.data || []) as ReviewSchedule[]).filter((s) => !s.team_id || allow(s.team_id));
         const subs = ((subRes.data || []) as ReviewSubmission[]).filter((s) => allow(s.team_id));
         const marks = ((mrkRes.data || []) as ReviewMarks[]).filter((m) => allow(m.team_id));
         const supSet = new Set(((supRes.data || []) as Array<{ team_id: string }>).map((s) => s.team_id));
@@ -409,6 +418,14 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             .filter((r) => r.reviewer_type === 'internal')
             .map((r) => r.team_id)
         );
+
+        const describeDateDiff = (dateStr: string) => {
+          const diffDays = differenceInCalendarDays(new Date(dateStr), now);
+          const formatted = format(new Date(dateStr), 'dd MMM yyyy');
+          if (diffDays === 0) return `today (${formatted})`;
+          if (diffDays > 0) return `in ${diffDays} day${diffDays === 1 ? '' : 's'} (${formatted})`;
+          return `${Math.abs(diffDays)} day${Math.abs(diffDays) === 1 ? '' : 's'} overdue (${formatted})`;
+        };
 
         // 1. Unscheduled stages (0-3)
         const scheduledStages = new Set(schedules.map((s) => s.stage));
@@ -425,19 +442,20 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           });
         }
 
-        // 2. Unpublished draft schedules ONLY if scheduled date reached or < 72 hrs
+        // 2. Unpublished draft schedules ONLY if scheduled date reached or <= 3 days away (exact day difference)
         const urgentDrafts = schedules.filter((s) => {
           if (s.is_published !== false || !s.scheduled_date) return false;
-          const hrs = differenceInHours(new Date(s.scheduled_date), now);
-          return hrs <= 72;
+          const diffDays = differenceInCalendarDays(new Date(s.scheduled_date), now);
+          return diffDays <= 3;
         });
         if (urgentDrafts.length > 0) {
+          const summaryParts = urgentDrafts.map((d) => `Stage ${d.stage} ${describeDateDiff(d.scheduled_date)}`);
           list.push({
             id: 'adm-draft-sch',
             severity: 'critical',
             badge: `${urgentDrafts.length} Draft Due`,
-            title: `${urgentDrafts.length} unpublished review schedule(s) within 72h`,
-            description: `Stage(s) ${urgentDrafts.map((d) => d.stage).join(', ')} scheduled date is within 72 hours or reached — publish now.`,
+            title: `${urgentDrafts.length} unpublished review schedule(s): ${summaryParts.join(', ')}`,
+            description: `Publish draft schedule(s) for ${summaryParts.join('; ')} so students and evaluators can proceed.`,
             actionLabel: 'Publish Schedules',
             to: `${prefix}/review-scheduling`,
           });
@@ -458,29 +476,32 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           });
         }
 
-        // 4. Marks not finalized ONLY after 15 days from scheduled review date
+        // 4. Marks not finalized ONLY after 15 days from scheduled review date (exact days elapsed)
         const pubOver15Days = schedules.filter((s) => {
           if (s.is_published === false || s.status === 'cancelled' || !s.scheduled_date) return false;
-          const daysElapsed = differenceInHours(now, new Date(s.scheduled_date)) / 24;
+          const daysElapsed = differenceInCalendarDays(now, new Date(s.scheduled_date));
           return daysElapsed >= 15;
         });
-        const unfinalizedStages = Array.from(
-          new Set(
-            pubOver15Days
-              .filter((s) => {
-                const stMarks = marks.filter((m) => m.stage === s.stage);
-                return stMarks.length > 0 && stMarks.some((m) => !m.is_finalized);
-              })
-              .map((s) => s.stage)
-          )
-        );
+        const unfinalizedSchedules = pubOver15Days.filter((s) => {
+          const stMarks = marks.filter((m) => m.stage === s.stage);
+          return stMarks.length > 0 && stMarks.some((m) => !m.is_finalized);
+        });
+        const unfinalizedStages = Array.from(new Set(unfinalizedSchedules.map((s) => s.stage)));
         if (unfinalizedStages.length > 0) {
+          const maxDaysElapsed = Math.max(
+            ...unfinalizedSchedules.map((s) => differenceInCalendarDays(now, new Date(s.scheduled_date)))
+          );
+          const stageDetails = unfinalizedStages.map((st) => {
+            const sch = unfinalizedSchedules.find((s) => s.stage === st)!;
+            const d = differenceInCalendarDays(now, new Date(sch.scheduled_date));
+            return `Stage ${st} (${d} days since ${format(new Date(sch.scheduled_date), 'dd MMM yyyy')})`;
+          });
           list.push({
             id: 'adm-unfinalized',
             severity: 'warning',
-            badge: '15+ Days Audit',
+            badge: `${maxDaysElapsed} Days Elapsed`,
             title: `Stage ${unfinalizedStages.join(', ')} marks pending finalization`,
-            description: 'More than 15 days elapsed since review date — finalize audited marks.',
+            description: `${stageDetails.join('; ')} — finalize audited marks.`,
             actionLabel: 'Marks Audit',
             to: `${prefix}/marks-audit?stage=${unfinalizedStages[0]}`,
           });
@@ -536,18 +557,8 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
     computeAlerts();
   }, [computeAlerts]);
 
-  // Real-time alert updates: listen to Supabase postgres_changes & local mutation events
-  useEffect(() => {
-    if (!isSupabaseConfigured || !user) return;
-    let debounceTimer: number | null = null;
-    const scheduleRefresh = () => {
-      if (debounceTimer) window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(() => {
-        void computeAlerts();
-      }, 250);
-    };
-
-    const tables = [
+  useRealtimeRefresh(
+    [
       'teams',
       'team_members',
       'project_allocations',
@@ -559,25 +570,10 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
       'publications',
       'supervisor_allocations',
       'reviewer_allocations',
-    ];
-
-    const channel = supabase.channel(`portal-alerts-${user.id}-${role || 'user'}`);
-    tables.forEach((table) => {
-      channel.on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table },
-        scheduleRefresh
-      );
-    });
-    channel.subscribe();
-
-    window.addEventListener('portal:data-updated', scheduleRefresh);
-    return () => {
-      if (debounceTimer) window.clearTimeout(debounceTimer);
-      window.removeEventListener('portal:data-updated', scheduleRefresh);
-      void supabase.removeChannel(channel);
-    };
-  }, [user, role, computeAlerts]);
+      'coordinator_allocations',
+    ],
+    computeAlerts
+  );
 
   // Auto-swipe carousel every 5s when multiple alerts exist
   useEffect(() => {

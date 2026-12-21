@@ -17,6 +17,7 @@ import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmDialog } from '@/components/ui/Modal';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
@@ -301,6 +302,11 @@ export function TeamDetailsPage() {
     }
   };
 
+  useRealtimeRefresh(
+    ['teams', 'team_members', 'leave_requests', 'academic_settings', 'supervisor_allocations', 'reviewer_allocations', 'coordinator_allocations'],
+    load
+  );
+
   if (loading) return <LoadingState message="Loading team details..." />;
 
   if (!team) {
@@ -337,6 +343,46 @@ export function TeamDetailsPage() {
             </div>
           )}
         </div>
+
+        {/* Logged-in Student Profile Card */}
+        {student && (
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-full bg-[#EFE2FA] text-[#5B1682] font-bold text-label-lg flex items-center justify-center shrink-0">
+                {(profile?.full_name || 'ST')
+                  .split(' ')
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase())
+                  .join('')}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-headline text-title-sm text-[#3B0764] truncate">
+                    {profile?.full_name || 'Student'}
+                  </p>
+                  <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
+                    {student.register_number}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-body-sm text-[#6B6370] mt-1">
+                  <span>{student.department}</span>
+                  <span>&bull;</span>
+                  <span>Year {student.year} / Sem {student.semester}</span>
+                  {profile?.email && (
+                    <>
+                      <span>&bull;</span>
+                      <span className="truncate">{profile.email}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            <span className="self-start sm:self-center px-3 py-1 rounded-full bg-[#FEF3C7] text-[#B45309] text-label-sm font-bold shrink-0">
+              No Team Joined
+            </span>
+          </div>
+        )}
 
         {!formationOpen ? (
           <EmptyState

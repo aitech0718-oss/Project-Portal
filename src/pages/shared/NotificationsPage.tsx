@@ -6,12 +6,16 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getNotificationTargetRoute } from '@/lib/notificationRoute';
+import { filterScopedNotifications } from '@/lib/notifications';
+import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import type { NotificationItem } from '@/types/database';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 
 export function NotificationsPage() {
-  const { user, activeRole } = useAuth();
+  const { user, activeRole, teamId, faculty } = useAuth();
+  const { isCoordinatorScoped, assignedTeamIds } = useAssignedTeamIds();
   const navigate = useNavigate();
   const toast = useToast();
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -21,18 +25,35 @@ export function NotificationsPage() {
   const load = useCallback(async () => {
     if (!user) return;
     setLoading(true);
+    let roleTeamIds: string[] | null = assignedTeamIds;
+    if (activeRole === 'supervisor' && faculty?.id) {
+      const { data: supData } = await supabase.from('supervisor_allocations').select('team_id').eq('faculty_id', faculty.id);
+      roleTeamIds = ((supData || []) as Array<{ team_id: string }>).map((r) => r.team_id);
+    } else if (activeRole === 'reviewer') {
+      const { data: revData } = await supabase.from('reviewer_allocations').select('team_id').eq('reviewer_id', user.id);
+      roleTeamIds = ((revData || []) as Array<{ team_id: string }>).map((r) => r.team_id);
+    }
     const [{ data: notifs }, { data: reads }] = await Promise.all([
       supabase.from('notifications').select('*').order('created_at', { ascending: false }),
       supabase.from('notification_reads').select('notification_id').eq('user_id', user.id),
     ]);
     const readSet = new Set(((reads || []) as Array<{ notification_id: string }>).map((r) => r.notification_id));
-    setItems(((notifs || []) as NotificationItem[]).map((n) => ({ ...n, is_read: readSet.has(n.id) })));
+    const scoped = filterScopedNotifications((notifs || []) as NotificationItem[], {
+      userId: user.id,
+      role: activeRole,
+      teamId,
+      assignedTeamIds: roleTeamIds,
+      isCoordinatorScoped,
+    });
+    setItems(scoped.map((n) => ({ ...n, is_read: readSet.has(n.id) })));
     setLoading(false);
-  }, [user]);
+  }, [user, activeRole, teamId, faculty?.id, assignedTeamIds, isCoordinatorScoped]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useRealtimeRefresh(['notifications', 'notification_reads'], load);
 
   const markRead = async (id: string) => {
     if (!user) return;

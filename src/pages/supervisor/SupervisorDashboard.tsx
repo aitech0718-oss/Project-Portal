@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Users, UserCheck, Calendar, FileCheck, ClipboardList, ArrowRight } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { StatCard } from '@/components/ui/StatCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LoadingState } from '@/components/ui/EmptyState';
@@ -20,37 +21,43 @@ export function SupervisorDashboard() {
   const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
 
-  useEffect(() => {
-    const load = async () => {
-      if (!faculty) {
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      const { data: allocs } = await supabase
-        .from('supervisor_allocations')
-        .select('team:teams(*)')
-        .eq('faculty_id', faculty.id);
-
-      const teamList = ((allocs || []) as unknown as Array<{ team: Team }>).map((a) => a.team).filter(Boolean);
-      setTeams(teamList);
-      const teamIds = teamList.map((t) => t.id);
-
-      const [schRes, memRes, subRes, attRes] = await Promise.all([
-        supabase.from('review_schedules').select('*').order('stage'),
-        teamIds.length ? supabase.from('team_members').select('id', { count: 'exact', head: true }).in('team_id', teamIds) : Promise.resolve({ count: 0 }),
-        teamIds.length ? supabase.from('review_submissions').select('*, team:teams(*)').in('team_id', teamIds).order('uploaded_at', { ascending: false }) : Promise.resolve({ data: [] }),
-        teamIds.length ? supabase.from('attendance').select('*').in('team_id', teamIds) : Promise.resolve({ data: [] }),
-      ]);
-
-      setSchedules((schRes.data || []) as ReviewSchedule[]);
-      setStudentCount(memRes.count || 0);
-      setSubmissions((subRes.data || []) as ReviewSubmission[]);
-      setAttendance((attRes.data || []) as AttendanceRecord[]);
+  const load = useCallback(async () => {
+    if (!faculty) {
       setLoading(false);
-    };
-    load();
+      return;
+    }
+    const { data: allocs } = await supabase
+      .from('supervisor_allocations')
+      .select('team:teams(*)')
+      .eq('faculty_id', faculty.id);
+
+    const teamList = ((allocs || []) as unknown as Array<{ team: Team }>).map((a) => a.team).filter(Boolean);
+    setTeams(teamList);
+    const teamIds = teamList.map((t) => t.id);
+
+    const [schRes, memRes, subRes, attRes] = await Promise.all([
+      supabase.from('review_schedules').select('*').order('stage'),
+      teamIds.length ? supabase.from('team_members').select('id', { count: 'exact', head: true }).in('team_id', teamIds) : Promise.resolve({ count: 0 }),
+      teamIds.length ? supabase.from('review_submissions').select('*, team:teams(*)').in('team_id', teamIds).order('uploaded_at', { ascending: false }) : Promise.resolve({ data: [] }),
+      teamIds.length ? supabase.from('attendance').select('*').in('team_id', teamIds) : Promise.resolve({ data: [] }),
+    ]);
+
+    setSchedules((schRes.data || []) as ReviewSchedule[]);
+    setStudentCount(memRes.count || 0);
+    setSubmissions((subRes.data || []) as ReviewSubmission[]);
+    setAttendance((attRes.data || []) as AttendanceRecord[]);
+    setLoading(false);
   }, [faculty]);
+
+  useEffect(() => {
+    setLoading(true);
+    load();
+  }, [load]);
+
+  useRealtimeRefresh(
+    ['supervisor_allocations', 'teams', 'team_members', 'review_schedules', 'review_submissions', 'attendance'],
+    load
+  );
 
   if (loading) return <LoadingState message="Loading supervisor workspace..." />;
 

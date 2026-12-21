@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { getSignedFileUrl } from '@/services/storageService';
 import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
 import { ConfirmDialog, Modal, PdfPreviewModal } from '@/components/ui/Modal';
@@ -180,6 +181,11 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
     setEditMode(false);
     loadExisting();
   }, [loadExisting]);
+
+  useRealtimeRefresh(
+    ['review_marks', 'review_remarks', 'review_submissions', 'sdg_submissions', 'review_schedules'],
+    loadExisting
+  );
 
   const total = criteria.reduce((sum, c) => sum + (Number(scores[c.key]) || 0), 0);
   const pct = maxTotal > 0 ? Math.round((total / maxTotal) * 100) : 0;

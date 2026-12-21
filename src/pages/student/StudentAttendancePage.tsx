@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { CalendarCheck, Calendar } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 import type { AttendanceRecord, ReviewSchedule, Meeting, TeamMemberWithStudent } from '@/types/database';
@@ -17,12 +18,12 @@ export function StudentAttendancePage() {
   const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!teamId) {
       setLoading(false);
       return;
     }
-    Promise.all([
+    const [aRes, sRes, mRes, memRes] = await Promise.all([
       supabase
         .from('attendance')
         .select('*, student:students(*, profile:profiles(*))')
@@ -38,14 +39,19 @@ export function StudentAttendancePage() {
         .from('team_members')
         .select('*, student:students(*, profile:profiles(*))')
         .eq('team_id', teamId),
-    ]).then(([aRes, sRes, mRes, memRes]) => {
-      setAttendance((aRes.data || []) as AttendanceRecord[]);
-      setSchedules(((sRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date) && s.is_published !== false));
-      setMeetings(((mRes.data || []) as Meeting[]).filter((m) => m.is_published !== false));
-      setMembers((memRes.data || []) as TeamMemberWithStudent[]);
-      setLoading(false);
-    });
+    ]);
+    setAttendance((aRes.data || []) as AttendanceRecord[]);
+    setSchedules(((sRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date) && s.is_published !== false));
+    setMeetings(((mRes.data || []) as Meeting[]).filter((m) => m.is_published !== false));
+    setMembers((memRes.data || []) as TeamMemberWithStudent[]);
+    setLoading(false);
   }, [teamId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useRealtimeRefresh(['attendance', 'review_schedules', 'meetings', 'team_members'], load);
 
   if (loading) return <LoadingState message="Loading attendance records..." />;
 

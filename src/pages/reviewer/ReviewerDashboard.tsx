@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Users, ClipboardCheck, Calendar, CheckCircle2, Clock } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { StatCard } from '@/components/ui/StatCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LoadingState } from '@/components/ui/EmptyState';
@@ -18,29 +19,32 @@ export function ReviewerDashboard() {
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
 
-  useEffect(() => {
-    const load = async () => {
-      if (!user) {
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      const [allocRes, schRes, mrkRes] = await Promise.all([
-        supabase.from('reviewer_allocations').select('team:teams(*)').eq('reviewer_id', user.id),
-        supabase.from('review_schedules').select('*').order('stage'),
-        supabase.from('review_marks').select('*').eq('evaluator_id', user.id),
-      ]);
-      const allocatedTeams = ((allocRes.data || []) as unknown as Array<{ team: Team | null }>)
-        .map((r) => r.team)
-        .filter((t): t is Team => Boolean(t && t.is_finalized));
-      const uniqueTeams = Array.from(new Map(allocatedTeams.map((t) => [t.id, t])).values());
-      setTeams(uniqueTeams);
-      setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date)));
-      setMarks((mrkRes.data || []) as ReviewMarks[]);
+  const load = useCallback(async () => {
+    if (!user) {
       setLoading(false);
-    };
-    load();
+      return;
+    }
+    const [allocRes, schRes, mrkRes] = await Promise.all([
+      supabase.from('reviewer_allocations').select('team:teams(*)').eq('reviewer_id', user.id),
+      supabase.from('review_schedules').select('*').order('stage'),
+      supabase.from('review_marks').select('*').eq('evaluator_id', user.id),
+    ]);
+    const allocatedTeams = ((allocRes.data || []) as unknown as Array<{ team: Team | null }>)
+      .map((r) => r.team)
+      .filter((t): t is Team => Boolean(t && t.is_finalized));
+    const uniqueTeams = Array.from(new Map(allocatedTeams.map((t) => [t.id, t])).values());
+    setTeams(uniqueTeams);
+    setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date)));
+    setMarks((mrkRes.data || []) as ReviewMarks[]);
+    setLoading(false);
   }, [user]);
+
+  useEffect(() => {
+    setLoading(true);
+    load();
+  }, [load]);
+
+  useRealtimeRefresh(['reviewer_allocations', 'teams', 'review_schedules', 'review_marks'], load);
 
   if (loading) return <LoadingState message="Loading reviewer workspace..." />;
 

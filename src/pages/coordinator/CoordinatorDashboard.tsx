@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   GraduationCap,
@@ -13,6 +13,7 @@ import {
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
 import { supabase } from '@/lib/supabase';
 import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { StatCard } from '@/components/ui/StatCard';
 import { LoadingState } from '@/components/ui/EmptyState';
 
@@ -33,51 +34,58 @@ export function CoordinatorDashboard() {
   });
   const [stageChart, setStageChart] = useState<Array<{ stage: string; submissions: number; evaluations: number }>>([]);
 
+  const load = useCallback(async () => {
+    if (scopeLoading) return;
+    const allow = (tid?: string | null) => !isCoordinatorScoped || (tid ? (assignedTeamIds || []).includes(tid) : false);
+    const [stu, tm, prj, fac, rev, alloc, sub, mrk, memRes] = await Promise.all([
+      supabase.from('students').select('id', { count: 'exact', head: true }),
+      supabase.from('teams').select('id'),
+      supabase.from('projects').select('id', { count: 'exact', head: true }),
+      supabase.from('faculty').select('id', { count: 'exact', head: true }),
+      supabase.from('reviewer_accounts').select('id', { count: 'exact', head: true }),
+      supabase.from('project_allocations').select('team_id'),
+      supabase.from('review_submissions').select('team_id, stage'),
+      supabase.from('review_marks').select('team_id, stage, is_submitted'),
+      isCoordinatorScoped ? supabase.from('team_members').select('team_id, student_id') : Promise.resolve({ data: [] }),
+    ]);
+
+    const teamRows = ((tm.data || []) as Array<{ id: string }>).filter((t) => allow(t.id));
+    const allocRows = ((alloc.data || []) as Array<{ team_id: string }>).filter((a) => allow(a.team_id));
+    const subRows = ((sub.data || []) as Array<{ team_id: string; stage: number }>).filter((s) => allow(s.team_id));
+    const mrkRows = ((mrk.data || []) as Array<{ team_id: string; stage: number; is_submitted: boolean }>).filter((m) => allow(m.team_id));
+    const memRows = ((memRes.data || []) as Array<{ team_id: string; student_id: string }>).filter((m) => allow(m.team_id));
+
+    setStats({
+      students: isCoordinatorScoped ? new Set(memRows.map((m) => m.student_id)).size : stu.count || 0,
+      teams: teamRows.length,
+      projects: isCoordinatorScoped ? allocRows.length : prj.count || 0,
+      supervisors: fac.count || 0,
+      reviewers: rev.count || 0,
+      allocatedTeams: allocRows.length,
+      submissions: subRows.length,
+      marksSubmitted: mrkRows.filter((m) => m.is_submitted).length,
+    });
+
+    setStageChart(
+      [0, 1, 2, 3].map((st) => ({
+        stage: `Stage ${st}`,
+        submissions: subRows.filter((s) => s.stage === st).length,
+        evaluations: mrkRows.filter((m) => m.stage === st && m.is_submitted).length,
+      }))
+    );
+    setLoading(false);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
+
   useEffect(() => {
     if (scopeLoading) return;
-    const load = async () => {
-      setLoading(true);
-      const allow = (tid?: string | null) => !isCoordinatorScoped || (tid ? (assignedTeamIds || []).includes(tid) : false);
-      const [stu, tm, prj, fac, rev, alloc, sub, mrk, memRes] = await Promise.all([
-        supabase.from('students').select('id', { count: 'exact', head: true }),
-        supabase.from('teams').select('id'),
-        supabase.from('projects').select('id', { count: 'exact', head: true }),
-        supabase.from('faculty').select('id', { count: 'exact', head: true }),
-        supabase.from('reviewer_accounts').select('id', { count: 'exact', head: true }),
-        supabase.from('project_allocations').select('team_id'),
-        supabase.from('review_submissions').select('team_id, stage'),
-        supabase.from('review_marks').select('team_id, stage, is_submitted'),
-        isCoordinatorScoped ? supabase.from('team_members').select('team_id, student_id') : Promise.resolve({ data: [] }),
-      ]);
-
-      const teamRows = ((tm.data || []) as Array<{ id: string }>).filter((t) => allow(t.id));
-      const allocRows = ((alloc.data || []) as Array<{ team_id: string }>).filter((a) => allow(a.team_id));
-      const subRows = ((sub.data || []) as Array<{ team_id: string; stage: number }>).filter((s) => allow(s.team_id));
-      const mrkRows = ((mrk.data || []) as Array<{ team_id: string; stage: number; is_submitted: boolean }>).filter((m) => allow(m.team_id));
-      const memRows = ((memRes.data || []) as Array<{ team_id: string; student_id: string }>).filter((m) => allow(m.team_id));
-
-      setStats({
-        students: isCoordinatorScoped ? new Set(memRows.map((m) => m.student_id)).size : stu.count || 0,
-        teams: teamRows.length,
-        projects: isCoordinatorScoped ? allocRows.length : prj.count || 0,
-        supervisors: fac.count || 0,
-        reviewers: rev.count || 0,
-        allocatedTeams: allocRows.length,
-        submissions: subRows.length,
-        marksSubmitted: mrkRows.filter((m) => m.is_submitted).length,
-      });
-
-      setStageChart(
-        [0, 1, 2, 3].map((st) => ({
-          stage: `Stage ${st}`,
-          submissions: subRows.filter((s) => s.stage === st).length,
-          evaluations: mrkRows.filter((m) => m.stage === st && m.is_submitted).length,
-        }))
-      );
-      setLoading(false);
-    };
+    setLoading(true);
     load();
-  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
+  }, [scopeLoading, load]);
+
+  useRealtimeRefresh(
+    ['teams', 'team_members', 'project_allocations', 'review_submissions', 'review_marks', 'coordinator_allocations'],
+    load
+  );
 
   if (scopeLoading || loading) return <LoadingState message="Loading analytics..." />;
 

@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Calendar, UploadCloud, FileText, Eye, Lock, ArrowRight, CheckCircle2, Clock, Globe2, MapPin, Link as LinkIcon, MessageSquare } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { uploadBucketFile, getSignedFileUrl, validateFileForBucket } from '@/services/storageService';
 import { useTeamReadiness, SubmissionLockBanner } from '@/components/SubmissionReadinessGate';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -16,6 +17,8 @@ import type { ReviewSchedule, ReviewSubmission, ReviewMarks, ReviewRemark, Acade
 export function ReviewsPage() {
   const { teamId, user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const paramStage = searchParams.get('stage');
   const toast = useToast();
   const readiness = useTeamReadiness(teamId);
 
@@ -60,8 +63,13 @@ export function ReviewsPage() {
         byStage.set(s.stage, s);
       }
     });
-    setSchedules(Array.from(byStage.values()).sort((a, b) => a.stage - b.stage));
+    const sortedSch = Array.from(byStage.values()).sort((a, b) => a.stage - b.stage);
+    setSchedules(sortedSch);
     setSettings((setRes.data as AcademicSettings) || null);
+    if (paramStage !== null) {
+      const target = sortedSch.find((s) => String(s.stage) === paramStage);
+      if (target) setActiveScheduleId(target.id);
+    }
 
     if (teamId) {
       const [subRes, mrkRes, remRes, sdgRes, mtgRes] = await Promise.all([
@@ -85,6 +93,11 @@ export function ReviewsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useRealtimeRefresh(
+    ['review_schedules', 'review_submissions', 'review_marks', 'review_remarks', 'sdg_submissions', 'meetings', 'academic_settings'],
+    load
+  );
 
   const submissionOpen = Boolean(settings?.portal_open && settings?.submission_open);
   const activeEvaluatorRolesFor = (ext?: boolean): Array<'supervisor' | 'internal_reviewer' | 'external_reviewer'> =>

@@ -20,6 +20,9 @@ import type { LucideIcon } from 'lucide-react';
 import { useAuth, getRoleHomePath } from '@/contexts/AuthContext';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { getNotificationTargetRoute } from '@/lib/notificationRoute';
+import { filterScopedNotifications } from '@/lib/notifications';
+import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import type { NotificationItem, PortalRole } from '@/types/database';
 import { Modal } from '@/components/ui/Modal';
 import { PortalAlertsBanner } from '@/components/PortalAlertsBanner';
@@ -40,7 +43,8 @@ interface PortalLayoutProps {
 }
 
 export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutProps) {
-  const { profile, roles, activeRole, switchRole, signOut, sessionExpired, clearSessionExpired, user } = useAuth();
+  const { profile, roles, activeRole, switchRole, signOut, sessionExpired, clearSessionExpired, user, teamId, faculty } = useAuth();
+  const { isCoordinatorScoped, assignedTeamIds } = useAssignedTeamIds();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -85,22 +89,54 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
 
   const loadNotifications = useCallback(async () => {
     if (!user) return;
+    let roleTeamIds: string[] | null = assignedTeamIds;
+    if (role === 'supervisor' && faculty?.id) {
+      const { data: supData } = await supabase.from('supervisor_allocations').select('team_id').eq('faculty_id', faculty.id);
+      roleTeamIds = ((supData || []) as Array<{ team_id: string }>).map((r) => r.team_id);
+    } else if (role === 'reviewer') {
+      const { data: revData } = await supabase.from('reviewer_allocations').select('team_id').eq('reviewer_id', user.id);
+      roleTeamIds = ((revData || []) as Array<{ team_id: string }>).map((r) => r.team_id);
+    }
     const [{ data: notifs }, { data: reads }] = await Promise.all([
-      supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(15),
+      supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(40),
       supabase.from('notification_reads').select('notification_id').eq('user_id', user.id),
     ]);
     const readSet = new Set(((reads || []) as Array<{ notification_id: string }>).map((r) => r.notification_id));
+    const scoped = filterScopedNotifications((notifs || []) as NotificationItem[], {
+      userId: user.id,
+      role,
+      teamId,
+      assignedTeamIds: roleTeamIds,
+      isCoordinatorScoped,
+    }).slice(0, 15);
     setNotifications(
-      ((notifs || []) as NotificationItem[]).map((n) => ({
+      scoped.map((n) => ({
         ...n,
         is_read: readSet.has(n.id),
       }))
     );
-  }, [user]);
+  }, [user, role, teamId, faculty?.id, assignedTeamIds, isCoordinatorScoped]);
 
   useEffect(() => {
     loadNotifications();
   }, [loadNotifications]);
+
+  useRealtimeRefresh(['notifications', 'notification_reads'], loadNotifications);
+
+  // Global multiplexed Supabase Realtime sync across all portal tables
+  useEffect(() => {
+    if (!isSupabaseConfigured || !user) return;
+    const channel = supabase.channel(`portal-global-sync-${user.id}`);
+    channel
+      .on('postgres_changes', { event: '*', schema: 'public' }, (payload) => {
+        const table = (payload as { table?: string }).table;
+        window.dispatchEvent(new CustomEvent('portal:realtime-table', { detail: { table } }));
+      })
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [user]);
 
   // PWA Service Worker update detection & first-login install prompt
   useEffect(() => {

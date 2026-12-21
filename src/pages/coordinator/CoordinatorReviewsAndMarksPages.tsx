@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
 import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
@@ -49,6 +50,8 @@ export function CoordinatorReviewSchedulingPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useRealtimeRefresh(['review_schedules', 'meetings'], load);
 
   const openNew = () => {
     setEditing(null);
@@ -490,34 +493,39 @@ export function CoordinatorStudentMarksPage() {
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const loadMarks = useCallback(async () => {
     if (scopeLoading) return;
-    Promise.all([
+    const [tRes, mRes, memRes, schRes] = await Promise.all([
       supabase.from('teams').select('*').order('team_code'),
       supabase.from('review_marks').select('*').eq('is_submitted', true),
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
       supabase.from('review_schedules').select('*'),
-    ]).then(([tRes, mRes, memRes, schRes]) => {
-      const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
-      const sortedTeams = ((tRes.data || []) as Team[])
-        .filter((t) => allow(t.id))
-        .sort((a, b) => (a.team_code || '').localeCompare(b.team_code || ''));
-      const sortedMembers = ((memRes.data || []) as TeamMemberWithStudent[])
-        .filter((m) => allow(m.team_id))
-        .sort((a, b) => (a.student?.register_number || '').localeCompare(b.student?.register_number || ''));
-      const pubStages = Array.from(
-        new Set(((schRes.data || []) as ReviewSchedule[]).filter((s) => s.is_published !== false).map((s) => s.stage))
-      ).sort((a, b) => a - b);
-      setTeams(sortedTeams);
-      setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => s.is_published !== false));
-      setMarks(((mRes.data || []) as ReviewMarks[]).filter((m) => allow(m.team_id) && pubStages.includes(m.stage)));
-      setMembers(sortedMembers);
-      if (pubStages.length > 0 && !pubStages.includes(stage)) {
-        setStage(pubStages[0] as 0 | 1 | 2 | 3);
-      }
-      setLoading(false);
-    });
+    ]);
+    const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
+    const sortedTeams = ((tRes.data || []) as Team[])
+      .filter((t) => allow(t.id))
+      .sort((a, b) => (a.team_code || '').localeCompare(b.team_code || ''));
+    const sortedMembers = ((memRes.data || []) as TeamMemberWithStudent[])
+      .filter((m) => allow(m.team_id))
+      .sort((a, b) => (a.student?.register_number || '').localeCompare(b.student?.register_number || ''));
+    const pubStages = Array.from(
+      new Set(((schRes.data || []) as ReviewSchedule[]).filter((s) => s.is_published !== false).map((s) => s.stage))
+    ).sort((a, b) => a - b);
+    setTeams(sortedTeams);
+    setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => s.is_published !== false));
+    setMarks(((mRes.data || []) as ReviewMarks[]).filter((m) => allow(m.team_id) && pubStages.includes(m.stage)));
+    setMembers(sortedMembers);
+    if (pubStages.length > 0 && !pubStages.includes(stage)) {
+      setStage(pubStages[0] as 0 | 1 | 2 | 3);
+    }
+    setLoading(false);
   }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
+
+  useEffect(() => {
+    loadMarks();
+  }, [loadMarks]);
+
+  useRealtimeRefresh(['teams', 'team_members', 'review_marks', 'review_schedules'], loadMarks);
 
   const publishedStageSet = new Set(schedules.map((s) => s.stage));
   const publishedStagesList = ([0, 1, 2, 3] as const).filter((st) => publishedStageSet.has(st));
@@ -930,6 +938,8 @@ export function CoordinatorMarksAuditPage() {
     load();
   }, [load]);
 
+  useRealtimeRefresh(['review_marks', 'review_schedules', 'teams'], load);
+
   const toggleFinalizeStage = async (st: 0 | 1 | 2 | 3, shouldFinalize: boolean) => {
     const stageMarks = marks.filter((m) => m.stage === st);
     if (stageMarks.length === 0) {
@@ -1113,6 +1123,8 @@ export function CoordinatorSubmissionManagementPage() {
     setSubs(((data || []) as ReviewSubmission[]).filter((s) => allow(s.team_id)));
     setLoading(false);
   }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
+
+  useRealtimeRefresh(['review_submissions', 'teams'], load);
 
   useEffect(() => {
     load();

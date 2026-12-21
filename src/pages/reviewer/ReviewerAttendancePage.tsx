@@ -6,6 +6,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGri
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmDialog, Modal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
@@ -130,6 +131,8 @@ export function ReviewerAttendancePage() {
     setEditMode(false);
     loadTeamData();
   }, [loadTeamData]);
+
+  useRealtimeRefresh(['attendance', 'review_schedules', 'team_members'], loadTeamData);
 
   const saveAttendance = async () => {
     if (!user || !selectedTeamId || members.length === 0 || !date) return;
