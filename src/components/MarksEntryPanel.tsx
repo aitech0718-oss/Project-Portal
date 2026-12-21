@@ -85,7 +85,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
           schedules
             .filter((s) => {
               if (!s.scheduled_date || s.status === 'cancelled' || s.is_published === false) return false;
-              if (s.team_id && selectedTeamId && s.team_id !== selectedTeamId) return false;
+              if (!selectedTeamId || s.team_id !== selectedTeamId) return false;
               const isDueOrActive = s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed';
               return isDueOrActive;
             })

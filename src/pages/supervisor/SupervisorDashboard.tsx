@@ -42,7 +42,8 @@ export function SupervisorDashboard() {
       teamIds.length ? supabase.from('attendance').select('*').in('team_id', teamIds) : Promise.resolve({ data: [] }),
     ]);
 
-    setSchedules((schRes.data || []) as ReviewSchedule[]);
+    const teamIdSet = new Set(teamIds);
+    setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date) && s.is_published !== false && Boolean(s.team_id) && teamIdSet.has(s.team_id!)));
     setStudentCount(memRes.count || 0);
     setSubmissions((subRes.data || []) as ReviewSubmission[]);
     setAttendance((attRes.data || []) as AttendanceRecord[]);

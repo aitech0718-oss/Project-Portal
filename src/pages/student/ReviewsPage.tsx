@@ -54,7 +54,7 @@ export function ReviewsPage() {
     ]);
     // Deduplicate by stage (one unified review & PDF upload per stage: 0th, 1st, 2nd, 3rd)
     const validSch = ((schRes.data || []) as ReviewSchedule[]).filter(
-      (s) => Boolean(s.scheduled_date) && s.is_published !== false && (!s.team_id || !teamId || s.team_id === teamId)
+      (s) => Boolean(s.scheduled_date) && s.is_published !== false && Boolean(teamId && s.team_id === teamId)
     );
     const byStage = new Map<number, ReviewSchedule>();
     validSch.forEach((s) => {

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download, Plus, Edit3, LayoutGrid, Table as TableIcon } from 'lucide-react';
+import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download, Plus, Edit3, LayoutGrid, Table as TableIcon, XCircle, Clock } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
@@ -20,6 +20,11 @@ export function CoordinatorReviewSchedulingPage() {
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [coordinators, setCoordinators] = useState<Array<{ id: string; full_name: string }>>([]);
+  const [teamCoordMap, setTeamCoordMap] = useState<Record<string, string>>({});
+  const [coordFilter, setCoordFilter] = useState<string>('all');
+  const [targetTeamId, setTargetTeamId] = useState<string>('all_scope');
   const [monitoringSessions, setMonitoringSessions] = useState<Array<Meeting & { team?: Team }>>([]);
   const [viewTab, setViewTab] = useState<'reviews' | 'monitoring'>('reviews');
   const [monTeamFilter, setMonTeamFilter] = useState<string>('all');
@@ -37,12 +42,36 @@ export function CoordinatorReviewSchedulingPage() {
 
   const load = useCallback(async () => {
     if (scopeLoading) return;
-    const [{ data }, { data: mData }] = await Promise.all([
+    const [{ data }, { data: mData }, { data: tData }, { data: cData }, { data: caData }] = await Promise.all([
       supabase.from('review_schedules').select('*').order('stage'),
       supabase.from('meetings').select('*, team:teams(team_code, team_name)').order('meeting_date', { ascending: false }).limit(40),
+      supabase.from('teams').select('*').order('team_code'),
+      supabase.from('user_roles').select('user_id, profile:profiles(id, full_name)').eq('role', 'coordinator').eq('is_active', true),
+      supabase.from('coordinator_allocations').select('team_id, coordinator_id').eq('status', 'active'),
     ]);
     const allow = (tid?: string | null) => !isCoordinatorScoped || (tid ? (assignedTeamIds || []).includes(tid) : false);
-    setSchedules(((data || []) as ReviewSchedule[]).filter((s) => !s.team_id || allow(s.team_id)));
+    const allTeams = ((tData || []) as Team[]).filter((t) => allow(t.id));
+    setTeams(allTeams);
+
+    const coordList = ((cData || []) as unknown as Array<{ user_id: string; profile?: { full_name?: string } }>)
+      .map((c) => ({ id: c.user_id, full_name: c.profile?.full_name || 'Coordinator' }))
+      .sort((a, b) => a.full_name.localeCompare(b.full_name));
+    setCoordinators(coordList);
+
+    const tcMap: Record<string, string> = {};
+    allTeams.forEach((t) => {
+      if (t.verification_coordinator_id) tcMap[t.id] = t.verification_coordinator_id;
+    });
+    ((caData || []) as Array<{ team_id: string; coordinator_id: string }>).forEach((ca) => {
+      if (!tcMap[ca.team_id]) tcMap[ca.team_id] = ca.coordinator_id;
+    });
+    setTeamCoordMap(tcMap);
+
+    setSchedules(
+      ((data || []) as ReviewSchedule[]).filter((s) =>
+        isCoordinatorScoped ? Boolean(s.team_id && allow(s.team_id)) : true
+      )
+    );
     setMonitoringSessions(((mData || []) as Array<Meeting & { team?: Team }>).filter((m) => allow(m.team_id)));
     setLoading(false);
   }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
@@ -51,7 +80,7 @@ export function CoordinatorReviewSchedulingPage() {
     load();
   }, [load]);
 
-  useRealtimeRefresh(['review_schedules', 'meetings'], load);
+  useRealtimeRefresh(['review_schedules', 'meetings', 'teams', 'coordinator_allocations'], load);
 
   const openNew = () => {
     setEditing(null);
@@ -62,6 +91,7 @@ export function CoordinatorReviewSchedulingPage() {
     setStatus('scheduled');
     setIsPublished(false);
     setExternalForStage(false);
+    setTargetTeamId('all_scope');
     setModalOpen(true);
   };
 
@@ -190,51 +220,60 @@ export function CoordinatorReviewSchedulingPage() {
       return;
     }
 
-    const { error } = await supabase.from('review_schedules').insert({
-      stage,
-      title: title.trim(),
-      scheduled_date: date,
-      start_time: '09:30:00',
-      end_time: '16:30:00',
-      venue: venue.trim() || 'TBA',
-      review_type: 'general',
-      status,
-      is_published: finalPublished,
-      external_review_enabled: externalForStage,
-      created_by: user?.id,
-    });
+    const scopedTeamsForInsert =
+      targetTeamId === 'all_scope'
+        ? teams
+            .filter((t) => (coordFilter === 'all' || isCoordinatorScoped ? true : teamCoordMap[t.id] === coordFilter))
+            .map((t) => t.id)
+        : [targetTeamId];
+
+    if (scopedTeamsForInsert.length === 0) {
+      setSaving(false);
+      toast.error('No Target Teams', 'No teams match the selected Coordinator/Team scope.');
+      return;
+    }
+
+    const { error } = await supabase.from('review_schedules').insert(
+      scopedTeamsForInsert.map((tid) => ({
+        team_id: tid,
+        stage,
+        title: title.trim(),
+        scheduled_date: date,
+        start_time: '09:30:00',
+        end_time: '16:30:00',
+        venue: venue.trim() || 'TBA',
+        review_type: 'general',
+        status,
+        is_published: finalPublished,
+        external_review_enabled: externalForStage,
+        created_by: user?.id,
+      }))
+    );
     setSaving(false);
     if (error) toast.error('Schedule Failed', error.message);
     else {
       if (finalPublished) {
-        if (isCoordinatorScoped && assignedTeamIds && assignedTeamIds.length > 0) {
-          await supabase.from('notifications').insert(
-            assignedTeamIds.map((tid) => ({
-              title: `Review Scheduled: Stage ${stage}`,
-              message: `${title.trim()} scheduled on ${date} at ${venue.trim() || 'TBA'}.`,
-              category: 'review',
-              target_role: 'student',
-              target_team_id: tid,
-              created_by: user?.id,
-            }))
-          );
-        } else {
-          await supabase.from('notifications').insert({
+        await supabase.from('notifications').insert(
+          scopedTeamsForInsert.map((tid) => ({
             title: `Review Scheduled: Stage ${stage}`,
             message: `${title.trim()} scheduled on ${date} at ${venue.trim() || 'TBA'}.`,
             category: 'review',
             target_role: 'student',
+            target_team_id: tid,
             created_by: user?.id,
-          });
-        }
+          }))
+        );
       }
-      toast.success(finalPublished ? 'Review Published & Users Notified' : 'Saved as Draft');
+      toast.success(
+        finalPublished ? 'Review Published & Teams Notified' : 'Saved as Draft',
+        `Created team-specific schedule for ${scopedTeamsForInsert.length} team(s).`
+      );
       void logActivity({
         actorId: user?.id,
-        actorRole: 'coordinator',
+        actorRole: isCoordinatorScoped ? 'coordinator' : 'admin',
         action: finalPublished ? 'review_published' : 'review_drafted',
         entityType: 'review_schedules',
-        details: { stage, title: title.trim(), scheduled_date: date },
+        details: { stage, title: title.trim(), scheduled_date: date, team_count: scopedTeamsForInsert.length },
       });
       setModalOpen(false);
       load();
@@ -242,6 +281,18 @@ export function CoordinatorReviewSchedulingPage() {
   };
 
   if (loading) return <LoadingState />;
+
+  const teamMap = new Map(teams.map((t) => [t.id, t]));
+  const coordNameMap = new Map(coordinators.map((c) => [c.id, c.full_name]));
+  const visibleSchedules = schedules.filter((s) => {
+    if (isCoordinatorScoped || coordFilter === 'all') return true;
+    if (!s.team_id) return false;
+    return teamCoordMap[s.team_id] === coordFilter;
+  });
+  const visibleMonitoring = monitoringSessions.filter((m) => {
+    if (isCoordinatorScoped || coordFilter === 'all') return true;
+    return teamCoordMap[m.team_id] === coordFilter;
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -259,7 +310,7 @@ export function CoordinatorReviewSchedulingPage() {
                 viewTab === 'reviews' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
               }`}
             >
-              Main Reviews ({schedules.length})
+              Main Reviews ({visibleSchedules.length})
             </button>
             <button
               type="button"
@@ -268,9 +319,23 @@ export function CoordinatorReviewSchedulingPage() {
                 viewTab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white/60'
               }`}
             >
-              Monitoring Sessions ({monitoringSessions.length})
+              Monitoring Sessions ({visibleMonitoring.length})
             </button>
           </div>
+          {!isCoordinatorScoped && (
+            <select
+              value={coordFilter}
+              onChange={(e) => setCoordFilter(e.target.value)}
+              className="px-3 py-2 rounded-full border border-[#D9D2E3] bg-white text-label-md font-semibold text-[#3B0764]"
+            >
+              <option value="all">All Coordinators</option>
+              {coordinators.map((c) => (
+                <option key={c.id} value={c.id}>
+                  Coordinator: {c.full_name}
+                </option>
+              ))}
+            </select>
+          )}
           {viewTab === 'reviews' && (
             <button
               type="button"
@@ -284,21 +349,39 @@ export function CoordinatorReviewSchedulingPage() {
       </div>
 
       {viewTab === 'reviews' ? (
-        schedules.length === 0 ? (
+        visibleSchedules.length === 0 ? (
           <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center">
-            <p className="font-headline text-title-md text-[#3B0764]">No Reviews Scheduled Yet</p>
-            <p className="text-body-md text-[#6B6370] mt-1">Click &ldquo;Schedule Review&rdquo; above to publish 0th, 1st, 2nd, or 3rd review dates.</p>
+            <p className="font-headline text-title-md text-[#3B0764]">No Team Reviews Scheduled Yet</p>
+            <p className="text-body-md text-[#6B6370] mt-1">Click &ldquo;Schedule Review&rdquo; above to schedule 0th, 1st, 2nd, or 3rd review dates for specific teams.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {schedules.map((s) => (
+            {visibleSchedules.map((s) => {
+              const tObj = s.team_id ? teamMap.get(s.team_id) : null;
+              const coordId = s.team_id ? teamCoordMap[s.team_id] : undefined;
+              const coordLabel = coordId ? coordNameMap.get(coordId) : undefined;
+              return (
               <div key={s.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col justify-between gap-4">
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
                         {s.stage === 0 ? '0th Review' : s.stage === 1 ? '1st Review' : s.stage === 2 ? '2nd Review' : '3rd Review'}
                       </span>
+                      {tObj ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#3B0764] font-mono text-label-sm font-bold">
+                          {tObj.team_code}
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#B91C1C] text-label-sm font-bold">
+                          Legacy Global
+                        </span>
+                      )}
+                      {coordLabel && !isCoordinatorScoped && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#E0E7FF] text-[#3730A3] text-[11px] font-semibold">
+                          Coord: {coordLabel}
+                        </span>
+                      )}
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-label-sm font-bold ${
                           s.is_published === false ? 'bg-[#FEF3C7] text-[#B45309]' : 'bg-[#DCFCE7] text-[#15803D]'
@@ -310,6 +393,7 @@ export function CoordinatorReviewSchedulingPage() {
                     <StatusBadge status={s.status} />
                   </div>
                   <h2 className="font-headline text-title-md text-[#3B0764] mt-2">{s.title}</h2>
+                  {tObj && <p className="text-label-sm text-[#6B6370] mt-0.5">{tObj.team_name}</p>}
                   <p className="text-body-md text-[#A16207] font-bold flex items-center gap-1.5 mt-1">
                     <Calendar className="w-4 h-4 text-[#681B91]" />
                     {format(new Date(s.scheduled_date), 'dd MMM yyyy')} &bull;{' '}
@@ -350,7 +434,8 @@ export function CoordinatorReviewSchedulingPage() {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )
       ) : monitoringSessions.length === 0 ? (
@@ -432,6 +517,31 @@ export function CoordinatorReviewSchedulingPage() {
         size="md"
       >
         <form onSubmit={handleSave} className="flex flex-col gap-3.5">
+          {!editing && (
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm text-[#3B0764]">Target Team *</label>
+              <select
+                value={targetTeamId}
+                onChange={(e) => setTargetTeamId(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md"
+              >
+                <option value="all_scope">
+                  {isCoordinatorScoped
+                    ? `All My Assigned Teams (${teams.length})`
+                    : coordFilter === 'all'
+                    ? `All Teams (${teams.length})`
+                    : `All Teams under ${coordNameMap.get(coordFilter) || 'Selected Coordinator'}`}
+                </option>
+                {teams
+                  .filter((t) => (coordFilter === 'all' || isCoordinatorScoped ? true : teamCoordMap[t.id] === coordFilter))
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.team_code} — {t.team_name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1">
               <label className="text-label-sm text-[#3B0764]">Review Stage</label>
@@ -929,6 +1039,8 @@ export function CoordinatorMarksAuditPage() {
   const paramStage = searchParams.get('stage');
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [scopedTeams, setScopedTeams] = useState<Team[]>([]);
+  const [coordinators, setCoordinators] = useState<Array<{ id: string; full_name: string }>>([]);
+  const [coordFilter, setCoordFilter] = useState<string>('all');
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [publishedStages, setPublishedStages] = useState<number[]>([0, 1, 2, 3]);
   const [selectedStage, setSelectedStage] = useState<0 | 1 | 2 | 3>(
@@ -945,11 +1057,16 @@ export function CoordinatorMarksAuditPage() {
   const load = useCallback(async () => {
     if (scopeLoading) return;
     setLoading(true);
-    const [{ data }, { data: schData }, { data: tData }] = await Promise.all([
+    const [{ data }, { data: schData }, { data: tData }, { data: cData }] = await Promise.all([
       supabase.from('review_marks').select('*, team:teams(*)').order('stage'),
       supabase.from('review_schedules').select('*').order('stage'),
       supabase.from('teams').select('*').order('team_code'),
+      supabase.from('user_roles').select('user_id, profile:profiles(id, full_name)').eq('role', 'coordinator').eq('is_active', true),
     ]);
+    const coordList = ((cData || []) as unknown as Array<{ user_id: string; profile?: { full_name?: string } }>)
+      .map((c) => ({ id: c.user_id, full_name: c.profile?.full_name || 'Coordinator' }))
+      .sort((a, b) => a.full_name.localeCompare(b.full_name));
+    setCoordinators(coordList);
     const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
     const schRows = ((schData || []) as ReviewSchedule[]).filter((s) => s.is_published !== false);
     const pubStages = Array.from(new Set(schRows.map((s) => s.stage)));
@@ -1008,31 +1125,52 @@ export function CoordinatorMarksAuditPage() {
   if (loading) return <LoadingState />;
 
   const stageLabel = (st: number) => (st === 0 ? '0th Review' : st === 1 ? '1st Review' : st === 2 ? '2nd Review' : '3rd Review');
-  const stageMarks = marks.filter((m) => m.stage === selectedStage);
+  const filteredTeamsAudit = scopedTeams.filter((t) =>
+    isCoordinatorScoped || coordFilter === 'all' ? true : t.verification_coordinator_id === coordFilter
+  );
+  const filteredTeamIdsAudit = new Set(filteredTeamsAudit.map((t) => t.id));
+  const filteredMarksAudit = marks.filter((m) => filteredTeamIdsAudit.has(m.team_id));
+  const stageMarks = filteredMarksAudit.filter((m) => m.stage === selectedStage);
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="font-headline text-headline-md text-[#3B0764]">Marks Audit &amp; Finalization (Review-wise)</h1>
-        <p className="text-body-md text-[#6B6370]">
-          Review and finalize/unlock evaluation marks stage by stage (0th, 1st, 2nd, 3rd Review).
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Marks Audit &amp; Finalization (Review-wise)</h1>
+          <p className="text-body-md text-[#6B6370]">
+            Review and finalize/unlock evaluation marks stage by stage (0th, 1st, 2nd, 3rd Review).
+          </p>
+        </div>
+        {!isCoordinatorScoped && (
+          <select
+            value={coordFilter}
+            onChange={(e) => setCoordFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md font-semibold text-[#3B0764] self-start"
+          >
+            <option value="all">All Coordinators</option>
+            {coordinators.map((c) => (
+              <option key={c.id} value={c.id}>
+                Coordinator: {c.full_name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Review-wise Finalization Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {([0, 1, 2, 3] as const).filter((st) => publishedStages.includes(st)).map((st) => {
-          const rows = marks.filter((m) => m.stage === st);
+          const rows = filteredMarksAudit.filter((m) => m.stage === st);
           const finCount = rows.filter((r) => r.is_finalized).length;
           const subCount = rows.filter((r) => r.is_submitted).length;
           const extReq = schedules.some((s) => s.stage === st && Boolean(s.external_review_enabled));
-          const completedTeamsCount = scopedTeams.filter((t) => {
+          const completedTeamsCount = filteredTeamsAudit.filter((t) => {
             const hasSup = rows.some((r) => r.team_id === t.id && r.evaluator_role === 'supervisor' && r.is_submitted);
             const hasInt = rows.some((r) => r.team_id === t.id && r.evaluator_role === 'internal_reviewer' && r.is_submitted);
             const hasExt = !extReq || rows.some((r) => r.team_id === t.id && r.evaluator_role === 'external_reviewer' && r.is_submitted);
             return hasSup && hasInt && hasExt;
           }).length;
-          const allTeamsCompleted = scopedTeams.length > 0 && completedTeamsCount === scopedTeams.length;
+          const allTeamsCompleted = filteredTeamsAudit.length > 0 && completedTeamsCount === filteredTeamsAudit.length;
           const allFinalized = rows.length > 0 && finCount === rows.length;
           const active = selectedStage === st;
           return (
@@ -1124,6 +1262,8 @@ export function CoordinatorSubmissionManagementPage() {
   const paramStage = searchParams.get('stage');
   const [subs, setSubs] = useState<ReviewSubmission[]>([]);
   const [verifierNames, setVerifierNames] = useState<Record<string, string>>({});
+  const [coordFilter, setCoordFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'revision_requested'>('all');
   const [stageFilter, setStageFilter] = useState(
     paramStage !== null && ['0', '1', '2', '3'].includes(paramStage) ? paramStage : 'all'
   );
@@ -1174,7 +1314,21 @@ export function CoordinatorSubmissionManagementPage() {
       .eq('id', s.id);
     if (error) toast.error('Status Update Failed', error.message);
     else {
-      toast.success(status === 'approved' ? 'Submission Verified & Approved' : 'Revision Requested');
+      toast.success(status === 'approved' ? 'Submission Verified & Approved' : 'Rejected / Revision Requested');
+      await supabase.from('notifications').insert({
+        title:
+          status === 'approved'
+            ? `Stage ${s.stage} PDF Verified & Approved`
+            : `Stage ${s.stage} PDF Rejected — Re-upload Required`,
+        message:
+          status === 'approved'
+            ? `Your Stage ${s.stage} upload (${s.file_name}) was approved by your Verification Coordinator.`
+            : `Your Stage ${s.stage} upload (${s.file_name}) was rejected. Please upload a revised PDF for verification.`,
+        category: 'submission',
+        target_role: 'student',
+        target_team_id: s.team_id,
+        created_by: user.id,
+      });
       window.dispatchEvent(new Event('portal:data-updated'));
       void logActivity({
         actorId: user.id,
@@ -1189,7 +1343,20 @@ export function CoordinatorSubmissionManagementPage() {
   };
 
   if (loading) return <LoadingState />;
-  const filtered = stageFilter === 'all' ? subs : subs.filter((s) => String(s.stage) === stageFilter);
+  const coordScopedSubs = subs.filter((s) => {
+    if (isCoordinatorScoped || coordFilter === 'all') return true;
+    return s.team?.verification_coordinator_id === coordFilter;
+  });
+  const stageFiltered = stageFilter === 'all' ? coordScopedSubs : coordScopedSubs.filter((s) => String(s.stage) === stageFilter);
+  const pendingCount = stageFiltered.filter((s) => s.status === 'submitted' || s.status === 'under_review').length;
+  const approvedCount = stageFiltered.filter((s) => s.status === 'approved').length;
+  const rejectedCount = stageFiltered.filter((s) => s.status === 'revision_requested').length;
+  const filtered = stageFiltered.filter((s) => {
+    if (statusFilter === 'pending') return s.status === 'submitted' || s.status === 'under_review';
+    if (statusFilter === 'approved') return s.status === 'approved';
+    if (statusFilter === 'revision_requested') return s.status === 'revision_requested';
+    return true;
+  });
 
   return (
     <div className="flex flex-col gap-5">
@@ -1200,13 +1367,52 @@ export function CoordinatorSubmissionManagementPage() {
             Only each team&apos;s assigned Verification Coordinator can verify Main Review PDFs. Supervisor &amp; Reviewer evaluation unlocks after verification.
           </p>
         </div>
-        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md self-start">
-          <option value="all">All Stages</option>
-          <option value="0">0th Review</option>
-          <option value="1">1st Review</option>
-          <option value="2">2nd Review</option>
-          <option value="3">3rd Review</option>
-        </select>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {!isCoordinatorScoped && (
+            <select
+              value={coordFilter}
+              onChange={(e) => setCoordFilter(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md font-semibold text-[#3B0764]"
+            >
+              <option value="all">All Coordinators</option>
+              {Object.entries(verifierNames).map(([cid, cname]) => (
+                <option key={cid} value={cid}>
+                  Coordinator: {cname}
+                </option>
+              ))}
+            </select>
+          )}
+          <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md">
+            <option value="all">All Stages</option>
+            <option value="0">0th Review</option>
+            <option value="1">1st Review</option>
+            <option value="2">2nd Review</option>
+            <option value="3">3rd Review</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Status Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { key: 'all' as const, label: `All (${stageFiltered.length})`, activeCls: 'bg-[#681B91] text-white' },
+          { key: 'pending' as const, label: `Pending (${pendingCount})`, activeCls: 'bg-[#B45309] text-white' },
+          { key: 'approved' as const, label: `Approved (${approvedCount})`, activeCls: 'bg-[#15803D] text-white' },
+          { key: 'revision_requested' as const, label: `Rejected / Redo (${rejectedCount})`, activeCls: 'bg-[#DC2626] text-white' },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setStatusFilter(tab.key)}
+            className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold border transition-colors ${
+              statusFilter === tab.key
+                ? `${tab.activeCls} border-transparent`
+                : 'bg-white border-[#E5E0EB] text-[#6B6370] hover:border-[#681B91]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-col gap-3">
@@ -1214,20 +1420,54 @@ export function CoordinatorSubmissionManagementPage() {
           const verifierId = s.team?.verification_coordinator_id;
           const canVerify = Boolean(user?.id && verifierId && verifierId === user.id);
           const verifierLabel = verifierId ? verifierNames[verifierId] || 'Assigned Coordinator' : 'Unassigned';
+          const isApproved = s.status === 'approved';
+          const isRejected = s.status === 'revision_requested';
+          const cardAccent = isApproved
+            ? 'border-[#86EFAC] border-l-4 border-l-[#15803D] bg-[#F0FDF4]/55'
+            : isRejected
+            ? 'border-[#FECACA] border-l-4 border-l-[#DC2626] bg-[#FEF2F2]/65'
+            : 'border-[#E5E0EB] border-l-4 border-l-[#681B91] bg-white';
           return (
-            <div key={s.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div key={s.id} className={`border rounded-xl p-4 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${cardAccent}`}>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
                     {s.team?.team_code}
                   </span>
                   <span className="text-label-md font-semibold text-[#3B0764]">Stage {s.stage}</span>
-                  <StatusBadge status={s.status} />
+                  <StatusBadge
+                    status={s.status}
+                    label={isApproved ? 'Verified & Approved' : isRejected ? 'Rejected / Revision' : 'Pending Verification'}
+                  />
                   <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#5B1682] font-semibold">
                     Verifier: {verifierLabel}
                   </span>
                 </div>
                 <p className="text-label-lg text-[#3B0764] mt-1.5">{s.file_name}</p>
+                <p className="text-body-sm text-[#6B6370] mt-0.5 flex items-center gap-1.5">
+                  {isApproved && s.verified_at ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D]" />
+                      <span className="text-[#15803D] font-semibold">
+                        Approved on {format(new Date(s.verified_at), 'dd MMM yyyy, hh:mm a')}
+                      </span>
+                    </>
+                  ) : isRejected ? (
+                    <>
+                      <XCircle className="w-3.5 h-3.5 text-[#DC2626]" />
+                      <span className="text-[#DC2626] font-semibold">
+                        Rejected — awaiting student re-upload
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Clock className="w-3.5 h-3.5 text-[#B45309]" />
+                      <span className="text-[#B45309] font-medium">
+                        Uploaded {format(new Date(s.uploaded_at), 'dd MMM yyyy, hh:mm a')} — awaiting review
+                      </span>
+                    </>
+                  )}
+                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1237,7 +1477,7 @@ export function CoordinatorSubmissionManagementPage() {
                     setPreviewUrl(url);
                     setPreviewOpen(true);
                   }}
-                  className="px-3 py-1.5 rounded-full border border-[#D9D2E3] text-label-md text-[#681B91] font-semibold hover:bg-[#FAF5FF] inline-flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-full border border-[#D9D2E3] bg-white text-label-md text-[#681B91] font-semibold hover:bg-[#FAF5FF] inline-flex items-center gap-1"
                 >
                   <Eye className="w-4 h-4" /> Preview
                 </button>
@@ -1245,17 +1485,27 @@ export function CoordinatorSubmissionManagementPage() {
                   <>
                     <button
                       type="button"
+                      disabled={isApproved}
                       onClick={() => updateStatus(s, 'approved')}
-                      className="px-3.5 py-1.5 rounded-full bg-[#15803D] text-white text-label-md font-bold hover:bg-[#166534] inline-flex items-center gap-1"
+                      className={`px-3.5 py-1.5 rounded-full text-label-md font-bold inline-flex items-center gap-1 ${
+                        isApproved
+                          ? 'bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC] cursor-default'
+                          : 'bg-[#15803D] text-white hover:bg-[#166534]'
+                      }`}
                     >
-                      <CheckCircle2 className="w-4 h-4" /> Verify &amp; Approve
+                      <CheckCircle2 className="w-4 h-4" /> {isApproved ? 'Approved' : 'Verify & Approve'}
                     </button>
                     <button
                       type="button"
+                      disabled={isRejected}
                       onClick={() => updateStatus(s, 'revision_requested')}
-                      className="px-3.5 py-1.5 rounded-full bg-[#D97706] text-white text-label-md font-bold hover:bg-[#B45309]"
+                      className={`px-3.5 py-1.5 rounded-full text-label-md font-bold inline-flex items-center gap-1 ${
+                        isRejected
+                          ? 'bg-[#FEE2E2] text-[#DC2626] border border-[#FECACA] cursor-default'
+                          : 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
+                      }`}
                     >
-                      Request Revision
+                      <XCircle className="w-4 h-4" /> {isRejected ? 'Rejected' : 'Reject / Redo'}
                     </button>
                   </>
                 ) : (

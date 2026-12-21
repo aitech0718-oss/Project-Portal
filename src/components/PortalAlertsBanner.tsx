@@ -65,7 +65,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
         ]);
         const settings = (setRow as AcademicSettings) || null;
         const pubSchedules = ((schRows || []) as ReviewSchedule[]).filter(
-          (s) => Boolean(s.scheduled_date) && s.is_published !== false && (!s.team_id || !teamId || s.team_id === teamId)
+          (s) => Boolean(s.scheduled_date) && s.is_published !== false && Boolean(teamId && s.team_id === teamId)
         );
 
         if (!teamId) {
@@ -168,10 +168,10 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
               list.push({
                 id: `stu-rev-rej-${s.stage}`,
                 severity: 'critical',
-                badge: 'Revision Required',
-                title: `Stage ${s.stage} Review PDF needs revision`,
-                description: `"${s.file_name}" was returned for revision. Upload an updated PDF for verification.`,
-                actionLabel: 'Replace PDF',
+                badge: 'Rejected / Redo',
+                title: `Stage ${s.stage} Review PDF rejected — re-upload required`,
+                description: `"${s.file_name}" was rejected by your Coordinator. Upload a revised PDF for verification.`,
+                actionLabel: 'Re-upload PDF',
                 to: `/student/reviews?stage=${s.stage}`,
               });
             });
@@ -245,7 +245,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           .filter((t): t is Team => Boolean(t));
         const teamIds = teams.map((t) => t.id);
         const pubSchedules = ((schRes.data || []) as ReviewSchedule[]).filter(
-          (s) => Boolean(s.scheduled_date) && s.is_published !== false && s.status !== 'cancelled'
+          (s) => Boolean(s.scheduled_date) && s.is_published !== false && s.status !== 'cancelled' && Boolean(s.team_id) && teamIds.includes(s.team_id!)
         );
         const dueSchedules = pubSchedules.filter(
           (s) => s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed'
@@ -333,6 +333,8 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             Boolean(s.scheduled_date) &&
             s.is_published !== false &&
             s.status !== 'cancelled' &&
+            Boolean(s.team_id) &&
+            teamIds.includes(s.team_id!) &&
             (s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed')
         );
 
@@ -409,7 +411,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
         ]);
 
         const teams = ((tRes.data || []) as Team[]).filter((t) => allow(t.id));
-        const schedules = ((schRes.data || []) as ReviewSchedule[]).filter((s) => !s.team_id || allow(s.team_id));
+        const schedules = ((schRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.team_id) && allow(s.team_id!));
         const subs = ((subRes.data || []) as ReviewSubmission[]).filter((s) => allow(s.team_id));
         const marks = ((mrkRes.data || []) as ReviewMarks[]).filter((m) => allow(m.team_id));
         const supSet = new Set(((supRes.data || []) as Array<{ team_id: string }>).map((s) => s.team_id));

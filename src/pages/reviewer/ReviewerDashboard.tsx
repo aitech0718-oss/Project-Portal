@@ -33,8 +33,9 @@ export function ReviewerDashboard() {
       .map((r) => r.team)
       .filter((t): t is Team => Boolean(t && t.is_finalized));
     const uniqueTeams = Array.from(new Map(allocatedTeams.map((t) => [t.id, t])).values());
+    const uniqueTeamIds = new Set(uniqueTeams.map((t) => t.id));
     setTeams(uniqueTeams);
-    setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date)));
+    setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date) && s.is_published !== false && Boolean(s.team_id) && uniqueTeamIds.has(s.team_id!)));
     setMarks((mrkRes.data || []) as ReviewMarks[]);
     setLoading(false);
   }, [user]);

@@ -17,14 +17,17 @@ export function filterScopedNotifications(
   { userId, role, teamId, assignedTeamIds, isCoordinatorScoped }: ScopeOptions
 ): NotificationItem[] {
   return items.filter((n) => {
+    // 1. Direct user-targeted notification
     if (n.target_user_id) {
       return Boolean(userId && n.target_user_id === userId);
     }
 
+    // 2. Role mismatch check (Admin can see all unless user-targeted)
     if (n.target_role && role && role !== 'admin' && n.target_role !== role) {
       return false;
     }
 
+    // 3. Team-targeted notification
     if (n.target_team_id) {
       if (role === 'student') {
         return Boolean(teamId && n.target_team_id === teamId);
@@ -35,10 +38,12 @@ export function filterScopedNotifications(
       if (role === 'supervisor' || role === 'reviewer') {
         return Boolean(assignedTeamIds && assignedTeamIds.includes(n.target_team_id));
       }
+      return true;
     }
 
-    // Scoped Coordinators should NOT see untargeted global review/submission/instruction/allocation notifications
-    if (role === 'coordinator' && isCoordinatorScoped && !n.target_team_id && !n.target_role) {
+    // 4. Untargeted (no user, no team): only allow announcements/system broadcasts.
+    // Never leak untargeted review/submission/instruction/allocation notifications to scoped Coordinators or Students.
+    if (role !== 'admin') {
       return n.category === 'announcement' || n.category === 'system';
     }
 

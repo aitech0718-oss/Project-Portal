@@ -50,7 +50,7 @@ export function StudentDashboard() {
     ]);
     setSchedules(
       ((schedRes.data || []) as ReviewSchedule[]).filter(
-        (s) => Boolean(s.scheduled_date) && s.is_published !== false && (!s.team_id || !teamId || s.team_id === teamId)
+        (s) => Boolean(s.scheduled_date) && s.is_published !== false && Boolean(teamId && s.team_id === teamId)
       )
     );
     setNotifications(
