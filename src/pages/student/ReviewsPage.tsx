@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { fetchTeamCoordinatorMap, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
 import { uploadBucketFile, getSignedFileUrl, validateFileForBucket } from '@/services/storageService';
 import { useTeamReadiness, SubmissionLockBanner } from '@/components/SubmissionReadinessGate';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -48,13 +49,15 @@ export function ReviewsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [schRes, setRes] = await Promise.all([
+    const [schRes, setRes, tcMap] = await Promise.all([
       supabase.from('review_schedules').select('*').order('stage'),
       supabase.from('academic_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+      teamId ? fetchTeamCoordinatorMap([teamId]) : Promise.resolve({} as Record<string, string>),
     ]);
-    // Deduplicate by stage (one unified review & PDF upload per stage: 0th, 1st, 2nd, 3rd)
+    const teamCoordId = teamId ? tcMap[teamId] : null;
+    // Deduplicate by stage (Coordinator-based Main Reviews)
     const validSch = ((schRes.data || []) as ReviewSchedule[]).filter(
-      (s) => Boolean(s.scheduled_date) && s.is_published !== false && Boolean(teamId && s.team_id === teamId)
+      (s) => Boolean(s.scheduled_date) && s.is_published !== false && matchesTeamCoordinatorSchedule(s, teamCoordId)
     );
     const byStage = new Map<number, ReviewSchedule>();
     validSch.forEach((s) => {

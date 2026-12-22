@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
 import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { getScheduleCoordinatorId } from '@/lib/schedules';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
@@ -24,7 +25,7 @@ export function CoordinatorReviewSchedulingPage() {
   const [coordinators, setCoordinators] = useState<Array<{ id: string; full_name: string }>>([]);
   const [teamCoordMap, setTeamCoordMap] = useState<Record<string, string>>({});
   const [coordFilter, setCoordFilter] = useState<string>('all');
-  const [targetTeamId, setTargetTeamId] = useState<string>('all_scope');
+  const [targetCoordinatorId, setTargetCoordinatorId] = useState<string>('');
   const [monitoringSessions, setMonitoringSessions] = useState<Array<Meeting & { team?: Team }>>([]);
   const [viewTab, setViewTab] = useState<'reviews' | 'monitoring'>('reviews');
   const [monTeamFilter, setMonTeamFilter] = useState<string>('all');
@@ -69,12 +70,12 @@ export function CoordinatorReviewSchedulingPage() {
 
     setSchedules(
       ((data || []) as ReviewSchedule[]).filter((s) =>
-        isCoordinatorScoped ? Boolean(s.team_id && allow(s.team_id)) : true
+        isCoordinatorScoped ? Boolean(user?.id && getScheduleCoordinatorId(s) === user.id) : true
       )
     );
     setMonitoringSessions(((mData || []) as Array<Meeting & { team?: Team }>).filter((m) => allow(m.team_id)));
     setLoading(false);
-  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds, user?.id]);
 
   useEffect(() => {
     load();
@@ -91,7 +92,13 @@ export function CoordinatorReviewSchedulingPage() {
     setStatus('scheduled');
     setIsPublished(false);
     setExternalForStage(false);
-    setTargetTeamId('all_scope');
+    setTargetCoordinatorId(
+      isCoordinatorScoped
+        ? user?.id || ''
+        : coordFilter !== 'all'
+        ? coordFilter
+        : coordinators[0]?.id || user?.id || ''
+    );
     setModalOpen(true);
   };
 
@@ -140,9 +147,13 @@ export function CoordinatorReviewSchedulingPage() {
       return;
     }
     if (nextPub) {
-      if (isCoordinatorScoped && assignedTeamIds && assignedTeamIds.length > 0) {
+      const ownerCoordId = getScheduleCoordinatorId(s);
+      const notifyTeamIds = ownerCoordId
+        ? teams.filter((t) => teamCoordMap[t.id] === ownerCoordId).map((t) => t.id)
+        : [];
+      if (notifyTeamIds.length > 0) {
         await supabase.from('notifications').insert(
-          assignedTeamIds.map((tid) => ({
+          notifyTeamIds.map((tid) => ({
             title: `Review Scheduled: Stage ${s.stage}`,
             message: `${s.title} scheduled on ${s.scheduled_date} at ${s.venue || 'TBA'}.`,
             category: 'review',
@@ -151,15 +162,6 @@ export function CoordinatorReviewSchedulingPage() {
             created_by: user?.id,
           }))
         );
-      } else {
-        await supabase.from('notifications').insert({
-          title: `Review Scheduled: Stage ${s.stage}`,
-          message: `${s.title} scheduled on ${s.scheduled_date} at ${s.venue || 'TBA'}.`,
-          category: 'review',
-          target_role: 'student',
-          target_team_id: s.team_id || null,
-          created_by: user?.id,
-        });
       }
       toast.success('Review Published', 'Students can now view this review schedule.');
       void logActivity({
@@ -220,41 +222,35 @@ export function CoordinatorReviewSchedulingPage() {
       return;
     }
 
-    const scopedTeamsForInsert =
-      targetTeamId === 'all_scope'
-        ? teams
-            .filter((t) => (coordFilter === 'all' || isCoordinatorScoped ? true : teamCoordMap[t.id] === coordFilter))
-            .map((t) => t.id)
-        : [targetTeamId];
-
-    if (scopedTeamsForInsert.length === 0) {
+    const ownerCoordId = isCoordinatorScoped ? user?.id || null : targetCoordinatorId || user?.id || null;
+    if (!ownerCoordId) {
       setSaving(false);
-      toast.error('No Target Teams', 'No teams match the selected Coordinator/Team scope.');
+      toast.error('Coordinator Required', 'Please select a Coordinator for this review schedule.');
       return;
     }
 
-    const { error } = await supabase.from('review_schedules').insert(
-      scopedTeamsForInsert.map((tid) => ({
-        team_id: tid,
-        stage,
-        title: title.trim(),
-        scheduled_date: date,
-        start_time: '09:30:00',
-        end_time: '16:30:00',
-        venue: venue.trim() || 'TBA',
-        review_type: 'general',
-        status,
-        is_published: finalPublished,
-        external_review_enabled: externalForStage,
-        created_by: user?.id,
-      }))
-    );
+    const { error } = await supabase.from('review_schedules').insert({
+      coordinator_id: ownerCoordId,
+      team_id: null,
+      stage,
+      title: title.trim(),
+      scheduled_date: date,
+      start_time: '09:30:00',
+      end_time: '16:30:00',
+      venue: venue.trim() || 'TBA',
+      review_type: 'general',
+      status,
+      is_published: finalPublished,
+      external_review_enabled: externalForStage,
+      created_by: user?.id,
+    });
     setSaving(false);
     if (error) toast.error('Schedule Failed', error.message);
     else {
-      if (finalPublished) {
+      const coveredTeamIds = teams.filter((t) => teamCoordMap[t.id] === ownerCoordId).map((t) => t.id);
+      if (finalPublished && coveredTeamIds.length > 0) {
         await supabase.from('notifications').insert(
-          scopedTeamsForInsert.map((tid) => ({
+          coveredTeamIds.map((tid) => ({
             title: `Review Scheduled: Stage ${stage}`,
             message: `${title.trim()} scheduled on ${date} at ${venue.trim() || 'TBA'}.`,
             category: 'review',
@@ -265,15 +261,15 @@ export function CoordinatorReviewSchedulingPage() {
         );
       }
       toast.success(
-        finalPublished ? 'Review Published & Teams Notified' : 'Saved as Draft',
-        `Created team-specific schedule for ${scopedTeamsForInsert.length} team(s).`
+        finalPublished ? 'Review Published & Assigned Teams Notified' : 'Saved as Draft',
+        `Covers ${coveredTeamIds.length} team(s) under ${coordNameMap.get(ownerCoordId) || 'Coordinator'}.`
       );
       void logActivity({
         actorId: user?.id,
         actorRole: isCoordinatorScoped ? 'coordinator' : 'admin',
         action: finalPublished ? 'review_published' : 'review_drafted',
         entityType: 'review_schedules',
-        details: { stage, title: title.trim(), scheduled_date: date, team_count: scopedTeamsForInsert.length },
+        details: { stage, title: title.trim(), scheduled_date: date, coordinator_id: ownerCoordId },
       });
       setModalOpen(false);
       load();
@@ -282,12 +278,10 @@ export function CoordinatorReviewSchedulingPage() {
 
   if (loading) return <LoadingState />;
 
-  const teamMap = new Map(teams.map((t) => [t.id, t]));
   const coordNameMap = new Map(coordinators.map((c) => [c.id, c.full_name]));
   const visibleSchedules = schedules.filter((s) => {
     if (isCoordinatorScoped || coordFilter === 'all') return true;
-    if (!s.team_id) return false;
-    return teamCoordMap[s.team_id] === coordFilter;
+    return getScheduleCoordinatorId(s) === coordFilter;
   });
   const visibleMonitoring = monitoringSessions.filter((m) => {
     if (isCoordinatorScoped || coordFilter === 'all') return true;
@@ -351,15 +345,15 @@ export function CoordinatorReviewSchedulingPage() {
       {viewTab === 'reviews' ? (
         visibleSchedules.length === 0 ? (
           <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center">
-            <p className="font-headline text-title-md text-[#3B0764]">No Team Reviews Scheduled Yet</p>
-            <p className="text-body-md text-[#6B6370] mt-1">Click &ldquo;Schedule Review&rdquo; above to schedule 0th, 1st, 2nd, or 3rd review dates for specific teams.</p>
+            <p className="font-headline text-title-md text-[#3B0764]">No Coordinator Reviews Scheduled Yet</p>
+            <p className="text-body-md text-[#6B6370] mt-1">Click &ldquo;Schedule Review&rdquo; above to schedule 0th, 1st, 2nd, or 3rd review dates for your Coordinator scope.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {visibleSchedules.map((s) => {
-              const tObj = s.team_id ? teamMap.get(s.team_id) : null;
-              const coordId = s.team_id ? teamCoordMap[s.team_id] : undefined;
-              const coordLabel = coordId ? coordNameMap.get(coordId) : undefined;
+              const coordId = getScheduleCoordinatorId(s);
+              const coordLabel = coordId ? coordNameMap.get(coordId) || 'Coordinator' : 'Unassigned';
+              const coveredCount = coordId ? teams.filter((t) => teamCoordMap[t.id] === coordId).length : 0;
               return (
               <div key={s.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col justify-between gap-4">
                 <div>
@@ -368,20 +362,12 @@ export function CoordinatorReviewSchedulingPage() {
                       <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
                         {s.stage === 0 ? '0th Review' : s.stage === 1 ? '1st Review' : s.stage === 2 ? '2nd Review' : '3rd Review'}
                       </span>
-                      {tObj ? (
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#3B0764] font-mono text-label-sm font-bold">
-                          {tObj.team_code}
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#B91C1C] text-label-sm font-bold">
-                          Legacy Global
-                        </span>
-                      )}
-                      {coordLabel && !isCoordinatorScoped && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#E0E7FF] text-[#3730A3] text-[11px] font-semibold">
-                          Coord: {coordLabel}
-                        </span>
-                      )}
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#E0E7FF] text-[#3730A3] text-[11px] font-semibold">
+                        Coord: {coordLabel}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#5B1682] text-[11px] font-semibold">
+                        {coveredCount} Team{coveredCount === 1 ? '' : 's'}
+                      </span>
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-label-sm font-bold ${
                           s.is_published === false ? 'bg-[#FEF3C7] text-[#B45309]' : 'bg-[#DCFCE7] text-[#15803D]'
@@ -393,7 +379,6 @@ export function CoordinatorReviewSchedulingPage() {
                     <StatusBadge status={s.status} />
                   </div>
                   <h2 className="font-headline text-title-md text-[#3B0764] mt-2">{s.title}</h2>
-                  {tObj && <p className="text-label-sm text-[#6B6370] mt-0.5">{tObj.team_name}</p>}
                   <p className="text-body-md text-[#A16207] font-bold flex items-center gap-1.5 mt-1">
                     <Calendar className="w-4 h-4 text-[#681B91]" />
                     {format(new Date(s.scheduled_date), 'dd MMM yyyy')} &bull;{' '}
@@ -517,28 +502,20 @@ export function CoordinatorReviewSchedulingPage() {
         size="md"
       >
         <form onSubmit={handleSave} className="flex flex-col gap-3.5">
-          {!editing && (
+          {!editing && !isCoordinatorScoped && (
             <div className="flex flex-col gap-1">
-              <label className="text-label-sm text-[#3B0764]">Target Team *</label>
+              <label className="text-label-sm text-[#3B0764]">Coordinator *</label>
               <select
-                value={targetTeamId}
-                onChange={(e) => setTargetTeamId(e.target.value)}
+                required
+                value={targetCoordinatorId}
+                onChange={(e) => setTargetCoordinatorId(e.target.value)}
                 className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md"
               >
-                <option value="all_scope">
-                  {isCoordinatorScoped
-                    ? `All My Assigned Teams (${teams.length})`
-                    : coordFilter === 'all'
-                    ? `All Teams (${teams.length})`
-                    : `All Teams under ${coordNameMap.get(coordFilter) || 'Selected Coordinator'}`}
-                </option>
-                {teams
-                  .filter((t) => (coordFilter === 'all' || isCoordinatorScoped ? true : teamCoordMap[t.id] === coordFilter))
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.team_code} — {t.team_name}
-                    </option>
-                  ))}
+                {coordinators.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.full_name} ({teams.filter((t) => teamCoordMap[t.id] === c.id).length} teams)
+                  </option>
+                ))}
               </select>
             </div>
           )}

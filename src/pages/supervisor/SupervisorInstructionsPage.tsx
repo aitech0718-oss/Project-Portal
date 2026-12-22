@@ -36,12 +36,21 @@ export function SupervisorInstructionsPage() {
       return;
     }
     setLoading(true);
-    const [instRes, teamRes] = await Promise.all([
-      supabase.from('instructions').select('*').eq('created_by', user.id).order('created_at', { ascending: false }),
-      supabase.from('supervisor_allocations').select('team:teams(*)').eq('faculty_id', faculty.id),
-    ]);
-    setInstructions((instRes.data || []) as Instruction[]);
-    setTeams(((teamRes.data || []) as unknown as Array<{ team: Team }>).map((t) => t.team).filter(Boolean));
+    const teamRes = await supabase.from('supervisor_allocations').select('team:teams(*)').eq('faculty_id', faculty.id);
+    const assignedTeams = ((teamRes.data || []) as unknown as Array<{ team: Team }>).map((t) => t.team).filter(Boolean);
+    setTeams(assignedTeams);
+    const assignedIds = assignedTeams.map((t) => t.id);
+
+    const { data: instData } = await supabase
+      .from('instructions')
+      .select('*')
+      .order('created_at', { ascending: false });
+    const carried = ((instData || []) as Instruction[]).filter(
+      (inst) =>
+        inst.created_by === user.id ||
+        (Array.isArray(inst.target_team_ids) && inst.target_team_ids.some((tid) => assignedIds.includes(tid)))
+    );
+    setInstructions(carried);
     setLoading(false);
   }, [user, faculty]);
 

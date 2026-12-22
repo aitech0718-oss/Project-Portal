@@ -6,6 +6,7 @@ import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { fetchTeamCoordinatorMap, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
 import { getSignedFileUrl } from '@/services/storageService';
 import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
 import { ConfirmDialog, Modal, PdfPreviewModal } from '@/components/ui/Modal';
@@ -46,6 +47,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const [viewPopupOpen, setViewPopupOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [teamCoordMap, setTeamCoordMap] = useState<Record<string, string>>({});
   const [panelTab, setPanelTab] = useState<'entry' | 'history'>('entry');
   const [historyMarks, setHistoryMarks] = useState<ReviewMarks[]>([]);
   const [historySearch, setHistorySearch] = useState('');
@@ -57,14 +59,15 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
       setHistoryMarks([]);
       return;
     }
+    const roleFilter = Array.from(new Set([evaluatorRole, ...Object.values(teamRoleMap || {})]));
     const { data } = await supabase
       .from('review_marks')
       .select('*, team:teams(*)')
       .in('team_id', tIds)
-      .eq('evaluator_id', user.id)
+      .in('evaluator_role', roleFilter)
       .order('updated_at', { ascending: false });
     setHistoryMarks((data || []) as ReviewMarks[]);
-  }, [teams, user]);
+  }, [teams, user, evaluatorRole, teamRoleMap]);
 
   useEffect(() => {
     loadHistory();
@@ -80,16 +83,22 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
     }
   }, [teams, selectedTeamId, initialTeamId]);
 
+  const loadSchedulesAndCoords = useCallback(async () => {
+    const tIds = teams.map((t) => t.id);
+    const [{ data }, tcMap] = await Promise.all([
+      supabase.from('review_schedules').select('*').order('stage'),
+      tIds.length > 0 ? fetchTeamCoordinatorMap(tIds) : Promise.resolve({} as Record<string, string>),
+    ]);
+    setSchedules((data || []) as ReviewSchedule[]);
+    setTeamCoordMap(tcMap);
+    setSchedulesLoaded(true);
+  }, [teams]);
+
   useEffect(() => {
-    supabase
-      .from('review_schedules')
-      .select('*')
-      .order('stage')
-      .then(({ data }) => {
-        setSchedules((data || []) as ReviewSchedule[]);
-        setSchedulesLoaded(true);
-      });
-  }, []);
+    loadSchedulesAndCoords();
+  }, [loadSchedulesAndCoords]);
+
+  useRealtimeRefresh(['review_schedules', 'teams', 'coordinator_allocations'], loadSchedulesAndCoords);
 
   const effectiveRole: EvaluatorRole = (selectedTeamId && teamRoleMap?.[selectedTeamId]) || evaluatorRole;
   const todayStr = format(new Date(), 'yyyy-MM-dd');
@@ -110,14 +119,15 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
           schedules
             .filter((s) => {
               if (!s.scheduled_date || s.status === 'cancelled' || s.is_published === false) return false;
-              if (!selectedTeamId || s.team_id !== selectedTeamId) return false;
+              const teamCoordId = selectedTeamId ? teamCoordMap[selectedTeamId] : null;
+              if (!matchesTeamCoordinatorSchedule(s, teamCoordId)) return false;
               const isDueOrActive = s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed';
               return isDueOrActive;
             })
             .map((s) => s.stage)
         )
       ).sort((a, b) => a - b) as Array<0 | 1 | 2 | 3>,
-    [schedules, selectedTeamId, todayStr]
+    [schedules, selectedTeamId, teamCoordMap, todayStr]
   );
 
   useEffect(() => {

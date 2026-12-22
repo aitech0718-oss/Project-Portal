@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { fetchTeamCoordinatorMap, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
 import { StatCard } from '@/components/ui/StatCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LoadingState } from '@/components/ui/EmptyState';
@@ -24,19 +25,36 @@ export function ReviewerDashboard() {
       setLoading(false);
       return;
     }
-    const [allocRes, schRes, mrkRes] = await Promise.all([
-      supabase.from('reviewer_allocations').select('team:teams(*)').eq('reviewer_id', user.id),
+    const [allocRes, schRes] = await Promise.all([
+      supabase.from('reviewer_allocations').select('reviewer_type, team:teams(*)').eq('reviewer_id', user.id),
       supabase.from('review_schedules').select('*').order('stage'),
-      supabase.from('review_marks').select('*').eq('evaluator_id', user.id),
     ]);
-    const allocatedTeams = ((allocRes.data || []) as unknown as Array<{ team: Team | null }>)
+    const allocRows = (allocRes.data || []) as unknown as Array<{ reviewer_type: 'internal' | 'external'; team: Team | null }>;
+    const allocatedTeams = allocRows
       .map((r) => r.team)
       .filter((t): t is Team => Boolean(t && t.is_finalized));
     const uniqueTeams = Array.from(new Map(allocatedTeams.map((t) => [t.id, t])).values());
-    const uniqueTeamIds = new Set(uniqueTeams.map((t) => t.id));
+    const uniqueTeamIds = uniqueTeams.map((t) => t.id);
+    const [tcMap, mrkRes] = await Promise.all([
+      uniqueTeamIds.length ? fetchTeamCoordinatorMap(uniqueTeamIds) : Promise.resolve({} as Record<string, string>),
+      uniqueTeamIds.length ? supabase.from('review_marks').select('*').in('team_id', uniqueTeamIds) : Promise.resolve({ data: [] }),
+    ]);
+    const coordIds = new Set(Object.values(tcMap));
+    const carriedMarks = ((mrkRes.data || []) as ReviewMarks[]).filter((m) =>
+      allocRows.some(
+        (a) =>
+          a.team?.id === m.team_id &&
+          ((a.reviewer_type === 'internal' && m.evaluator_role === 'internal_reviewer') ||
+            (a.reviewer_type === 'external' && m.evaluator_role === 'external_reviewer'))
+      )
+    );
     setTeams(uniqueTeams);
-    setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date) && s.is_published !== false && Boolean(s.team_id) && uniqueTeamIds.has(s.team_id!)));
-    setMarks((mrkRes.data || []) as ReviewMarks[]);
+    setSchedules(
+      ((schRes.data || []) as ReviewSchedule[]).filter(
+        (s) => Boolean(s.scheduled_date) && s.is_published !== false && Array.from(coordIds).some((cid) => matchesTeamCoordinatorSchedule(s, cid))
+      )
+    );
+    setMarks(carriedMarks);
     setLoading(false);
   }, [user]);
 

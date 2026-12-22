@@ -120,12 +120,31 @@ export function ReviewerEvaluationHistoryPage() {
 
   const load = useCallback(async () => {
     if (!user) return;
+    const { data: allocs } = await supabase
+      .from('reviewer_allocations')
+      .select('team_id, reviewer_type')
+      .eq('reviewer_id', user.id);
+    const allocList = (allocs || []) as Array<{ team_id: string; reviewer_type: 'internal' | 'external' }>;
+    const teamIds = Array.from(new Set(allocList.map((a) => a.team_id)));
+    if (teamIds.length === 0) {
+      setMarks([]);
+      setLoading(false);
+      return;
+    }
     const { data } = await supabase
       .from('review_marks')
       .select('*, team:teams(*)')
-      .eq('evaluator_id', user.id)
+      .in('team_id', teamIds)
       .order('updated_at', { ascending: false });
-    setMarks((data || []) as ReviewMarks[]);
+    const carried = ((data || []) as ReviewMarks[]).filter((m) =>
+      allocList.some(
+        (a) =>
+          a.team_id === m.team_id &&
+          ((a.reviewer_type === 'internal' && m.evaluator_role === 'internal_reviewer') ||
+            (a.reviewer_type === 'external' && m.evaluator_role === 'external_reviewer'))
+      )
+    );
+    setMarks(carried);
     setLoading(false);
   }, [user]);
 
@@ -296,11 +315,30 @@ export function ReviewerReportsPage() {
   useEffect(() => {
     if (!user) return;
     supabase
-      .from('review_marks')
-      .select('*, team:teams(*)')
-      .eq('evaluator_id', user.id)
-      .then(({ data }) => {
-        setMarks((data || []) as ReviewMarks[]);
+      .from('reviewer_allocations')
+      .select('team_id, reviewer_type')
+      .eq('reviewer_id', user.id)
+      .then(async ({ data: allocs }) => {
+        const allocList = (allocs || []) as Array<{ team_id: string; reviewer_type: 'internal' | 'external' }>;
+        const teamIds = Array.from(new Set(allocList.map((a) => a.team_id)));
+        if (teamIds.length === 0) {
+          setMarks([]);
+          setLoading(false);
+          return;
+        }
+        const { data } = await supabase
+          .from('review_marks')
+          .select('*, team:teams(*)')
+          .in('team_id', teamIds);
+        const carried = ((data || []) as ReviewMarks[]).filter((m) =>
+          allocList.some(
+            (a) =>
+              a.team_id === m.team_id &&
+              ((a.reviewer_type === 'internal' && m.evaluator_role === 'internal_reviewer') ||
+                (a.reviewer_type === 'external' && m.evaluator_role === 'external_reviewer'))
+          )
+        );
+        setMarks(carried);
         setLoading(false);
       });
   }, [user]);

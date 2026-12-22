@@ -7,6 +7,7 @@ import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
+import { fetchTeamCoordinatorMap, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
 import { MarksEntryPanel } from '@/components/MarksEntryPanel';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmDialog, Modal, PdfPreviewModal } from '@/components/ui/Modal';
@@ -43,6 +44,7 @@ export function SupervisorReviewManagementPage() {
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [sessions, setSessions] = useState<Meeting[]>([]);
+  const [monTeamFilter, setMonTeamFilter] = useState<string>('all');
   const [viewTab, setViewTab] = useState<'monitoring' | 'reviews'>('monitoring');
 
   const [sessionTeamId, setSessionTeamId] = useState('');
@@ -74,14 +76,19 @@ export function SupervisorReviewManagementPage() {
   const [sessionComments, setSessionComments] = useState('');
   const [savingComplete, setSavingComplete] = useState(false);
 
-  const loadData = useCallback(() => {
-    supabase.from('review_schedules').select('*').order('stage').then(({ data }) => {
-      const rows = ((data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date));
-      setSchedules(rows);
-    });
+  const loadData = useCallback(async () => {
+    const ids = teams.map((t) => t.id);
+    const [schRes, tcMap] = await Promise.all([
+      supabase.from('review_schedules').select('*').order('stage'),
+      ids.length ? fetchTeamCoordinatorMap(ids) : Promise.resolve({} as Record<string, string>),
+    ]);
+    const coordIds = new Set(Object.values(tcMap));
+    const rows = ((schRes.data || []) as ReviewSchedule[]).filter(
+      (s) => Boolean(s.scheduled_date) && s.is_published !== false && Array.from(coordIds).some((cid) => matchesTeamCoordinatorSchedule(s, cid))
+    );
+    setSchedules(rows);
     if (teams.length) {
       if (!sessionTeamId) setSessionTeamId(teams[0].id);
-      const ids = teams.map((t) => t.id);
       supabase
         .from('review_marks')
         .select('*')
@@ -406,9 +413,25 @@ export function SupervisorReviewManagementPage() {
       {/* Scheduled Monitoring Sessions */}
       {sessions.length > 0 && (
         <div className="flex flex-col gap-3">
-          <h2 className="font-headline text-title-md text-[#3B0764]">My Scheduled Monitoring Sessions</h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="font-headline text-title-md text-[#3B0764]">My Scheduled Monitoring Sessions</h2>
+            <select
+              value={monTeamFilter}
+              onChange={(e) => setMonTeamFilter(e.target.value)}
+              className="px-3 py-1.5 rounded-lg border border-[#D9D2E3] bg-white text-body-md text-[#3B0764] self-start sm:self-auto"
+            >
+              <option value="all">All Assigned Teams ({sessions.length})</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.team_code} — {t.team_name} ({sessions.filter((s) => s.team_id === t.id).length})
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {sessions.map((m) => {
+            {sessions
+              .filter((m) => monTeamFilter === 'all' || m.team_id === monTeamFilter)
+              .map((m) => {
               const t = teams.find((x) => x.id === m.team_id);
               return (
                 <div

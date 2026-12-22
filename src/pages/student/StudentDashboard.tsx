@@ -15,6 +15,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { filterScopedNotifications } from '@/lib/notifications';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { matchesTeamCoordinatorSchedule } from '@/lib/schedules';
 import { StatCard } from '@/components/ui/StatCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LoadingState } from '@/components/ui/EmptyState';
@@ -48,11 +49,6 @@ export function StudentDashboard() {
       supabase.from('review_schedules').select('*').order('stage', { ascending: true }),
       supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(20),
     ]);
-    setSchedules(
-      ((schedRes.data || []) as ReviewSchedule[]).filter(
-        (s) => Boolean(s.scheduled_date) && s.is_published !== false && Boolean(teamId && s.team_id === teamId)
-      )
-    );
     setNotifications(
       filterScopedNotifications((notifRes.data || []) as NotificationItem[], {
         role: 'student',
@@ -85,6 +81,14 @@ export function StudentDashboard() {
         coordProf = (cp as Profile) || null;
       }
       setAssignedCoordinator(coordProf);
+      const teamCoordId = tData?.verification_coordinator_id || coordProf?.id || null;
+      setSchedules(
+        ((schedRes.data || []) as ReviewSchedule[]).filter(
+          (s) => Boolean(s.scheduled_date) && s.is_published !== false && matchesTeamCoordinatorSchedule(s, teamCoordId)
+        )
+      );
+    } else {
+      setSchedules([]);
     }
     setLoading(false);
   }, [teamId]);

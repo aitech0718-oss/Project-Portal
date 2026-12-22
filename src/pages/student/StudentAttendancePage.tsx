@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { fetchTeamCoordinatorMap, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 import type { AttendanceRecord, ReviewSchedule, Meeting, TeamMemberWithStudent } from '@/types/database';
@@ -23,7 +24,7 @@ export function StudentAttendancePage() {
       setLoading(false);
       return;
     }
-    const [aRes, sRes, mRes, memRes] = await Promise.all([
+    const [aRes, sRes, mRes, memRes, tcMap] = await Promise.all([
       supabase
         .from('attendance')
         .select('*, student:students(*, profile:profiles(*))')
@@ -39,9 +40,11 @@ export function StudentAttendancePage() {
         .from('team_members')
         .select('*, student:students(*, profile:profiles(*))')
         .eq('team_id', teamId),
+      fetchTeamCoordinatorMap([teamId]),
     ]);
+    const teamCoordId = tcMap[teamId];
     setAttendance((aRes.data || []) as AttendanceRecord[]);
-    setSchedules(((sRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date) && s.is_published !== false && Boolean(teamId && s.team_id === teamId)));
+    setSchedules(((sRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date) && s.is_published !== false && matchesTeamCoordinatorSchedule(s, teamCoordId)));
     setMeetings(((mRes.data || []) as Meeting[]).filter((m) => m.is_published !== false));
     setMembers((memRes.data || []) as TeamMemberWithStudent[]);
     setLoading(false);

@@ -15,6 +15,7 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { fetchTeamCoordinatorMap, getScheduleCoordinatorId, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
 import { Modal } from '@/components/ui/Modal';
 import type {
   PortalRole,
@@ -59,13 +60,15 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
 
     try {
       if (role === 'student') {
-        const [{ data: setRow }, { data: schRows }] = await Promise.all([
+        const [{ data: setRow }, { data: schRows }, tcMap] = await Promise.all([
           supabase.from('academic_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
           supabase.from('review_schedules').select('*').order('stage'),
+          teamId ? fetchTeamCoordinatorMap([teamId]) : Promise.resolve({} as Record<string, string>),
         ]);
         const settings = (setRow as AcademicSettings) || null;
+        const teamCoordId = teamId ? tcMap[teamId] : null;
         const pubSchedules = ((schRows || []) as ReviewSchedule[]).filter(
-          (s) => Boolean(s.scheduled_date) && s.is_published !== false && Boolean(teamId && s.team_id === teamId)
+          (s) => Boolean(s.scheduled_date) && s.is_published !== false && matchesTeamCoordinatorSchedule(s, teamCoordId)
         );
 
         if (!teamId) {
@@ -244,8 +247,14 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           .map((a) => a.team)
           .filter((t): t is Team => Boolean(t));
         const teamIds = teams.map((t) => t.id);
+        const tcMap = teamIds.length > 0 ? await fetchTeamCoordinatorMap(teamIds) : {};
+        const coordIdSet = new Set(Object.values(tcMap));
         const pubSchedules = ((schRes.data || []) as ReviewSchedule[]).filter(
-          (s) => Boolean(s.scheduled_date) && s.is_published !== false && s.status !== 'cancelled' && Boolean(s.team_id) && teamIds.includes(s.team_id!)
+          (s) =>
+            Boolean(s.scheduled_date) &&
+            s.is_published !== false &&
+            s.status !== 'cancelled' &&
+            Array.from(coordIdSet).some((cid) => matchesTeamCoordinatorSchedule(s, cid))
         );
         const dueSchedules = pubSchedules.filter(
           (s) => s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed'
@@ -278,7 +287,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
 
           dueSchedules.forEach((sch) => {
             teams.forEach((t) => {
-              if (sch.team_id && sch.team_id !== t.id) return;
+              if (!matchesTeamCoordinatorSchedule(sch, tcMap[t.id])) return;
               const stageSubs = subs.filter((s) => s.team_id === t.id && s.stage === sch.stage);
               const hasSub = stageSubs.length > 0;
               const isApproved = stageSubs.some((s) => s.status === 'approved');
@@ -328,20 +337,21 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
         const allocs = ((allocRes.data || []) as unknown as Array<{ team: Team | null; reviewer_type: 'internal' | 'external' }>)
           .filter((a) => Boolean(a.team && a.team.is_finalized));
         const teamIds = Array.from(new Set(allocs.map((a) => a.team!.id)));
+        const tcMap = teamIds.length > 0 ? await fetchTeamCoordinatorMap(teamIds) : {};
+        const coordIdSet = new Set(Object.values(tcMap));
         const dueSchedules = ((schRes.data || []) as ReviewSchedule[]).filter(
           (s) =>
             Boolean(s.scheduled_date) &&
             s.is_published !== false &&
             s.status !== 'cancelled' &&
-            Boolean(s.team_id) &&
-            teamIds.includes(s.team_id!) &&
+            Array.from(coordIdSet).some((cid) => matchesTeamCoordinatorSchedule(s, cid)) &&
             (s.scheduled_date <= todayStr || s.status === 'ongoing' || s.status === 'completed')
         );
 
         if (teamIds.length > 0 && dueSchedules.length > 0) {
           const [subRes, mrkRes, attRes] = await Promise.all([
             supabase.from('review_submissions').select('*').in('team_id', teamIds).order('updated_at', { ascending: false }),
-            supabase.from('review_marks').select('*').in('team_id', teamIds).eq('evaluator_id', user.id),
+            supabase.from('review_marks').select('*').in('team_id', teamIds),
             supabase.from('attendance').select('team_id, attendance_date').in('team_id', teamIds),
           ]);
           const subs = (subRes.data || []) as ReviewSubmission[];
@@ -351,7 +361,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           dueSchedules.forEach((sch) => {
             allocs.forEach(({ team, reviewer_type }) => {
               if (!team) return;
-              if (sch.team_id && sch.team_id !== team.id) return;
+              if (!matchesTeamCoordinatorSchedule(sch, tcMap[team.id])) return;
               if (reviewer_type === 'external' && !sch.external_review_enabled) return;
               const roleKey = reviewer_type === 'internal' ? 'internal_reviewer' : 'external_reviewer';
               const stageSubs = subs.filter((s) => s.team_id === team.id && s.stage === sch.stage);
@@ -411,7 +421,9 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
         ]);
 
         const teams = ((tRes.data || []) as Team[]).filter((t) => allow(t.id));
-        const schedules = ((schRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.team_id) && allow(s.team_id!));
+        const schedules = ((schRes.data || []) as ReviewSchedule[]).filter((s) =>
+          isCoordinatorScoped ? Boolean(user?.id && getScheduleCoordinatorId(s) === user.id) : true
+        );
         const subs = ((subRes.data || []) as ReviewSubmission[]).filter((s) => allow(s.team_id));
         const marks = ((mrkRes.data || []) as ReviewMarks[]).filter((m) => allow(m.team_id));
         const supSet = new Set(((supRes.data || []) as Array<{ team_id: string }>).map((s) => s.team_id));

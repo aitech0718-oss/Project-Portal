@@ -207,6 +207,8 @@ export interface ReviewSchedule {
   status: 'scheduled' | 'ongoing' | 'completed' | 'cancelled';
   review_type?: 'supervisor' | 'internal_reviewer' | 'external_reviewer' | 'general';
   team_id?: string | null;
+  coordinator_id?: string | null;
+  created_by?: string | null;
   is_published?: boolean;
   external_review_enabled?: boolean;
 }
