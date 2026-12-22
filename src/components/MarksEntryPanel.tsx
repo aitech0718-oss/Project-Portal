@@ -350,6 +350,16 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
       }
 
       toast.success(submitFinal ? 'Marks Submitted' : 'Draft Saved', `Stage ${stage} evaluation saved (${total}/${maxTotal}).`);
+      if (isPublished) {
+        await supabase.from('notifications').insert({
+          title: `Stage ${stage} Marks Published`,
+          message: `Your ${effectiveRole.replace('_', ' ')} marks (${total}/${maxTotal}) for Stage ${stage} have been published.`,
+          category: 'review',
+          target_role: 'student',
+          target_team_id: selectedTeamId,
+          created_by: user.id,
+        });
+      }
       window.dispatchEvent(new Event('portal:data-updated'));
       void logActivity({
         actorId: user.id,

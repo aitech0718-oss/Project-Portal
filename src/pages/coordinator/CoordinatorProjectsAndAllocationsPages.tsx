@@ -280,6 +280,26 @@ export function CoordinatorSupervisorAllocationPage() {
     setSaving(false);
     if (error) toast.error('Allocation Failed', error.message);
     else {
+      await supabase.from('notifications').insert([
+        {
+          title: 'Supervisor Assigned',
+          message: `${fac.profile?.full_name || 'A faculty member'} has been assigned as Supervisor for ${activeTeam.team_code}.`,
+          category: 'allocation',
+          target_role: 'student',
+          target_team_id: activeTeam.id,
+          created_by: user.id,
+        },
+        {
+          title: `New Team Assigned: ${activeTeam.team_code}`,
+          message: `You have been assigned as Supervisor for ${activeTeam.team_code} (${activeTeam.team_name}).`,
+          category: 'allocation',
+          target_role: 'supervisor',
+          target_user_id: fac.user_id,
+          target_team_id: activeTeam.id,
+          created_by: user.id,
+        },
+      ]);
+      window.dispatchEvent(new Event('portal:data-updated'));
       toast.success('Supervisor Allocated', `${fac.profile?.full_name} assigned to ${activeTeam.team_code}.`);
       setActiveTeam(null);
       load();
@@ -482,6 +502,26 @@ export function CoordinatorReviewerAllocationPage() {
     setSaving(false);
     if (error) toast.error('Assignment Blocked', error.message);
     else {
+      await supabase.from('notifications').insert([
+        {
+          title: `${slotType === 'internal' ? 'Internal' : 'External'} Reviewer Assigned`,
+          message: `${rev.profile?.full_name || 'A reviewer'} has been assigned as ${slotType} reviewer for ${activeTeam.team_code}.`,
+          category: 'allocation',
+          target_role: 'student',
+          target_team_id: activeTeam.id,
+          created_by: user.id,
+        },
+        {
+          title: `New Review Assignment: ${activeTeam.team_code}`,
+          message: `You have been assigned as ${slotType} reviewer for ${activeTeam.team_code} (${activeTeam.team_name}).`,
+          category: 'allocation',
+          target_role: 'reviewer',
+          target_user_id: rev.user_id,
+          target_team_id: activeTeam.id,
+          created_by: user.id,
+        },
+      ]);
+      window.dispatchEvent(new Event('portal:data-updated'));
       toast.success(
         existingSameSlot ? 'Reviewer Changed' : 'Reviewer Assigned',
         `${rev.profile?.full_name} set as ${slotType} reviewer for ${activeTeam.team_code}.`

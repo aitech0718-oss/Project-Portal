@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { CalendarCheck, Download, BarChart3 } from 'lucide-react';
 import { format } from 'date-fns';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell, LabelList } from 'recharts';
 import { supabase } from '@/lib/supabase';
 import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
-import { exportToCsv } from '@/services/exportService';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { fetchTeamCoordinatorMap, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
+import { exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 import type { AttendanceRecord, Meeting, ReviewSchedule, Team, TeamMemberWithStudent } from '@/types/database';
@@ -17,42 +19,49 @@ export function PortalAttendanceOverviewPage() {
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [membersMap, setMembersMap] = useState<Record<string, TeamMemberWithStudent[]>>({});
+  const [teamCoordMap, setTeamCoordMap] = useState<Record<string, string>>({});
   const [teamFilter, setTeamFilter] = useState('all');
   const [stageFilter, setStageFilter] = useState('all');
   const [loading, setLoading] = useState(true);
 
+  const load = useCallback(async () => {
+    if (scopeLoading) return;
+    const [tRes, aRes, sRes, mRes, memRes, tcMap] = await Promise.all([
+      supabase.from('teams').select('*').order('team_code'),
+      supabase.from('attendance').select('*, student:students(*, profile:profiles(*))').order('attendance_date', { ascending: false }),
+      supabase.from('review_schedules').select('*').order('stage'),
+      supabase.from('meetings').select('*').order('meeting_date', { ascending: false }),
+      supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
+      fetchTeamCoordinatorMap(),
+    ]);
+    const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
+    setTeams(((tRes.data || []) as Team[]).filter((t) => allow(t.id)));
+    setAttendance(((aRes.data || []) as AttendanceRecord[]).filter((a) => allow(a.team_id)));
+    setSchedules(((sRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date)));
+    setMeetings(((mRes.data || []) as Meeting[]).filter((m) => allow(m.team_id) && m.attendance_records && Object.keys(m.attendance_records).length > 0));
+    setTeamCoordMap(tcMap);
+    const map: Record<string, TeamMemberWithStudent[]> = {};
+    ((memRes.data || []) as TeamMemberWithStudent[]).forEach((mem) => {
+      if (!allow(mem.team_id)) return;
+      if (!map[mem.team_id]) map[mem.team_id] = [];
+      map[mem.team_id].push(mem);
+    });
+    setMembersMap(map);
+    setLoading(false);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
+
   useEffect(() => {
     if (scopeLoading) return;
-    const load = async () => {
-      setLoading(true);
-      const [tRes, aRes, sRes, mRes, memRes] = await Promise.all([
-        supabase.from('teams').select('*').order('team_code'),
-        supabase.from('attendance').select('*, student:students(*, profile:profiles(*))').order('attendance_date', { ascending: false }),
-        supabase.from('review_schedules').select('*').order('stage'),
-        supabase.from('meetings').select('*').order('meeting_date', { ascending: false }),
-        supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
-      ]);
-      const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
-      setTeams(((tRes.data || []) as Team[]).filter((t) => allow(t.id)));
-      setAttendance(((aRes.data || []) as AttendanceRecord[]).filter((a) => allow(a.team_id)));
-      setSchedules(((sRes.data || []) as ReviewSchedule[]).filter((s) => Boolean(s.scheduled_date)));
-      setMeetings(((mRes.data || []) as Meeting[]).filter((m) => allow(m.team_id) && m.attendance_records && Object.keys(m.attendance_records).length > 0));
-      const map: Record<string, TeamMemberWithStudent[]> = {};
-      ((memRes.data || []) as TeamMemberWithStudent[]).forEach((mem) => {
-        if (!allow(mem.team_id)) return;
-        if (!map[mem.team_id]) map[mem.team_id] = [];
-        map[mem.team_id].push(mem);
-      });
-      setMembersMap(map);
-      setLoading(false);
-    };
+    setLoading(true);
     load();
-  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
+  }, [scopeLoading, load]);
+
+  useRealtimeRefresh(['attendance', 'meetings', 'teams', 'team_members', 'review_schedules'], load);
 
   if (scopeLoading || loading) return <LoadingState message="Loading attendance overview..." />;
 
   const getMatchedStage = (dateStr: string, tid: string) =>
-    schedules.find((s) => s.scheduled_date === dateStr && (!s.team_id || s.team_id === tid));
+    schedules.find((s) => s.scheduled_date === dateStr && matchesTeamCoordinatorSchedule(s, teamCoordMap[tid]));
 
   const visibleTeams = teamFilter === 'all' ? teams : teams.filter((t) => t.id === teamFilter);
   const visibleReviewAtt = attendance.filter((a) => {
@@ -65,47 +74,107 @@ export function PortalAttendanceOverviewPage() {
   });
   const visibleMeetings = teamFilter === 'all' ? meetings : meetings.filter((m) => m.team_id === teamFilter);
 
-  const chartData = teams.map((t) => {
-    if (attTab === 'review') {
-      const recs = attendance.filter((a) => a.team_id === t.id);
-      const pres = recs.filter((a) => a.status === 'present' || a.status === 'late').length;
-      return { name: t.team_code, pct: recs.length > 0 ? Math.round((pres / recs.length) * 100) : 0 };
-    }
-    const vals = meetings
-      .filter((m) => m.team_id === t.id)
-      .flatMap((m) => Object.values(m.attendance_records || {}));
-    const pres = vals.filter((v) => v === 'present' || v === 'late').length;
-    return { name: t.team_code, pct: vals.length > 0 ? Math.round((pres / vals.length) * 100) : 0 };
-  });
+  const selectedTeamMembers = teamFilter !== 'all' ? membersMap[teamFilter] || [] : [];
+  const chartData =
+    teamFilter !== 'all'
+      ? selectedTeamMembers.map((mem) => {
+          const fullName = mem.student?.profile?.full_name || mem.student?.register_number || 'Student';
+          const shortName = fullName.split(' ')[0];
+          if (attTab === 'review') {
+            const recs = visibleReviewAtt.filter((a) => a.student_id === mem.student_id);
+            const pres = recs.filter((a) => a.status === 'present' || a.status === 'late').length;
+            return { name: shortName, pct: recs.length > 0 ? Math.round((pres / recs.length) * 100) : 0 };
+          }
+          const vals = visibleMeetings.map((m) => m.attendance_records?.[mem.student_id]).filter(Boolean);
+          const pres = vals.filter((v) => v === 'present' || v === 'late').length;
+          return { name: shortName, pct: vals.length > 0 ? Math.round((pres / vals.length) * 100) : 0 };
+        })
+      : visibleTeams.map((t) => {
+          if (attTab === 'review') {
+            const recs = visibleReviewAtt.filter((a) => a.team_id === t.id);
+            const pres = recs.filter((a) => a.status === 'present' || a.status === 'late').length;
+            return { name: t.team_code, pct: recs.length > 0 ? Math.round((pres / recs.length) * 100) : 0 };
+          }
+          const vals = visibleMeetings
+            .filter((m) => m.team_id === t.id)
+            .flatMap((m) => Object.values(m.attendance_records || {}));
+          const pres = vals.filter((v) => v === 'present' || v === 'late').length;
+          return { name: t.team_code, pct: vals.length > 0 ? Math.round((pres / vals.length) * 100) : 0 };
+        });
 
-  const handleExport = () => {
+  const handleExportExcel = () => {
     if (attTab === 'review') {
-      exportToCsv(
+      exportToExcel(
         'main_review_attendance',
-        visibleReviewAtt.map((a) => ({
-          TeamCode: teams.find((t) => t.id === a.team_id)?.team_code || '',
-          Date: a.attendance_date,
-          RegisterNumber: a.student?.register_number || '',
-          StudentName: a.student?.profile?.full_name || '',
-          Status: a.status,
-        }))
+        'Main Review Attendance Report',
+        ['Team Code', 'Date', 'Register Number', 'Student Name', 'Status'],
+        visibleReviewAtt.map((a) => [
+          teams.find((t) => t.id === a.team_id)?.team_code || '',
+          a.attendance_date,
+          a.student?.register_number || '',
+          a.student?.profile?.full_name || '',
+          a.status.toUpperCase(),
+        ])
       );
     } else {
       const rows = visibleMeetings.flatMap((m) =>
         (membersMap[m.team_id] || []).flatMap((mem) => {
           const st = m.attendance_records?.[mem.student_id];
           if (!st) return [];
-          return [{
-            TeamCode: teams.find((t) => t.id === m.team_id)?.team_code || '',
-            Date: format(new Date(m.meeting_date), 'yyyy-MM-dd'),
-            Session: m.title,
-            RegisterNumber: mem.student?.register_number || '',
-            StudentName: mem.student?.profile?.full_name || '',
-            Status: st,
-          }];
+          return [[
+            teams.find((t) => t.id === m.team_id)?.team_code || '',
+            format(new Date(m.meeting_date), 'yyyy-MM-dd'),
+            m.title,
+            mem.student?.register_number || '',
+            mem.student?.profile?.full_name || '',
+            st.toUpperCase(),
+          ]];
         })
       );
-      exportToCsv('monitoring_session_attendance', rows);
+      exportToExcel(
+        'monitoring_session_attendance',
+        'Monitoring Session Attendance Report',
+        ['Team Code', 'Date', 'Session', 'Register Number', 'Student Name', 'Status'],
+        rows
+      );
+    }
+  };
+
+  const handleExportPdf = () => {
+    if (attTab === 'review') {
+      exportPrintPdf(
+        'Main Review Attendance Report',
+        `Filtered Records (${visibleReviewAtt.length})`,
+        ['Team Code', 'Date', 'Register No', 'Student Name', 'Status'],
+        visibleReviewAtt.map((a) => [
+          teams.find((t) => t.id === a.team_id)?.team_code || '',
+          a.attendance_date,
+          a.student?.register_number || '',
+          a.student?.profile?.full_name || '',
+          a.status.toUpperCase(),
+        ])
+      );
+    } else {
+      const rows = visibleMeetings.flatMap((m) =>
+        (membersMap[m.team_id] || []).flatMap((mem) => {
+          const st = m.attendance_records?.[mem.student_id];
+          if (!st) return [];
+          return [[
+            teams.find((t) => t.id === m.team_id)?.team_code || '',
+            format(new Date(m.meeting_date), 'yyyy-MM-dd'),
+            m.title,
+            mem.student?.register_number || '',
+            mem.student?.profile?.full_name || '',
+            st.toUpperCase(),
+          ]];
+        })
+      );
+      exportPrintPdf(
+        'Monitoring Session Attendance Report',
+        `Filtered Sessions (${visibleMeetings.length})`,
+        ['Team Code', 'Date', 'Session', 'Register No', 'Student Name', 'Status'],
+        rows
+      );
     }
   };
 
@@ -145,10 +214,17 @@ export function PortalAttendanceOverviewPage() {
           </div>
           <button
             type="button"
-            onClick={handleExport}
+            onClick={handleExportExcel}
+            className="px-3.5 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" /> Excel
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
             className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5" /> Export CSV
+            <Download className="w-3.5 h-3.5" /> PDF
           </button>
         </div>
       </div>
@@ -168,8 +244,13 @@ export function PortalAttendanceOverviewPage() {
                   <BarChart3 className="w-4 h-4" />
                 </span>
                 <div>
-                  <p className="text-label-lg font-bold text-[#3B0764]">Team-wise Attendance (%)</p>
-                  <p className="text-label-sm text-[#6B6370]">{attTab === 'review' ? 'Main Reviews' : 'Monitoring Sessions'}</p>
+                  <p className="text-label-lg font-bold text-[#3B0764]">
+                    {teamFilter !== 'all' ? 'Student-wise Attendance (%)' : 'Team-wise Attendance (%)'}
+                  </p>
+                  <p className="text-label-sm text-[#6B6370]">
+                    {attTab === 'review' ? 'Main Reviews' : 'Monitoring Sessions'}
+                    {stageFilter !== 'all' && attTab === 'review' ? ` • Stage ${stageFilter}` : ''}
+                  </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -198,9 +279,9 @@ export function PortalAttendanceOverviewPage() {
                 </select>
               </div>
             </div>
-            <div className="h-52 w-full">
+            <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
+                <BarChart data={chartData} margin={{ top: 18, right: 8, left: -16, bottom: 0 }}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="#EFEAF4" />
                   <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#3B0764', fontWeight: 600 }} />
                   <YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#6B6370' }} unit="%" />
@@ -209,7 +290,12 @@ export function PortalAttendanceOverviewPage() {
                     contentStyle={{ borderRadius: 12, border: '1px solid #E5E0EB', fontSize: 12 }}
                     formatter={(v) => [`${v}%`, 'Present']}
                   />
-                  <Bar dataKey="pct" fill="#681B91" maxBarSize={36} radius={[8, 8, 0, 0]} background={{ fill: '#F6F2FA', radius: 8 }} />
+                  <Bar dataKey="pct" maxBarSize={40} radius={[8, 8, 0, 0]} background={{ fill: '#F6F2FA', radius: 8 }}>
+                    {chartData.map((entry, idx) => (
+                      <Cell key={`cell-${idx}`} fill={entry.pct >= 75 ? '#681B91' : entry.pct > 0 ? '#D97706' : '#D6CFD9'} />
+                    ))}
+                    <LabelList dataKey="pct" position="top" formatter={(v: number) => `${v}%`} style={{ fontSize: 11, fill: '#3B0764', fontWeight: 700 }} />
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>

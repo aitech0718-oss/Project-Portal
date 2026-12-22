@@ -7,6 +7,8 @@ import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { fetchTeamCoordinatorMap, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
 import { MarksEntryPanel } from '@/components/MarksEntryPanel';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -759,6 +761,8 @@ export function SupervisorSubmissionsPage() {
     load();
   }, [load]);
 
+  useRealtimeRefresh(['review_submissions', 'teams'], load);
+
   if (teamsLoading) return <LoadingState />;
 
   const filtered = submissions.filter((s) => {
@@ -766,6 +770,15 @@ export function SupervisorSubmissionsPage() {
     const okStage = stageFilter === 'all' || String(s.stage) === stageFilter;
     return okTeam && okStage;
   });
+
+  const groupedByTeam = Array.from(
+    filtered.reduce((map, s) => {
+      const list = map.get(s.team_id) || [];
+      list.push(s);
+      map.set(s.team_id, list);
+      return map;
+    }, new Map<string, ReviewSubmission[]>())
+  ).sort((a, b) => (a[1][0]?.team?.team_code || '').localeCompare(b[1][0]?.team?.team_code || ''));
 
   const openPreview = async (sub: ReviewSubmission) => {
     try {
@@ -780,19 +793,67 @@ export function SupervisorSubmissionsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">Student Submissions</h1>
-        <p className="text-body-md text-light-on-surface-variant">Preview and download review PDFs uploaded by your supervised teams.</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Student Submissions</h1>
+          <p className="text-body-md text-[#6B6370]">Team-wise review PDFs uploaded by your supervised teams.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              exportToExcel(
+                'supervisor-student-submissions',
+                'Supervisor Student Submissions',
+                ['Team Code', 'Team Name', 'Stage', 'File Name', 'Version', 'Status', 'Updated'],
+                filtered.map((s) => [
+                  s.team?.team_code || '',
+                  s.team?.team_name || '',
+                  `Stage ${s.stage}`,
+                  s.file_name,
+                  `v${s.version}`,
+                  s.status.toUpperCase(),
+                  format(new Date(s.updated_at), 'dd MMM yyyy, hh:mm a'),
+                ])
+              )
+            }
+            className="px-3.5 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> Excel
+          </button>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              exportPrintPdf(
+                'Supervisor Student Submissions',
+                `Team-wise Submissions (${filtered.length})`,
+                ['Team Code', 'Team Name', 'Stage', 'File Name', 'Status'],
+                filtered.map((s) => [
+                  s.team?.team_code || '',
+                  s.team?.team_name || '',
+                  `Stage ${s.stage}`,
+                  s.file_name,
+                  s.status.toUpperCase(),
+                ])
+              )
+            }
+            className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> PDF
+          </button>
+        </div>
       </div>
 
-      <div className="bg-light-surface border border-light-outline-variant rounded-md p-4 flex flex-col sm:flex-row gap-3">
-        <select value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md">
-          <option value="all">All Supervised Teams</option>
+      <div className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col sm:flex-row gap-3">
+        <select value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md">
+          <option value="all">All Supervised Teams ({teams.length})</option>
           {teams.map((t) => (
             <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
           ))}
         </select>
-        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md">
+        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md">
           <option value="all">All Review Stages</option>
           <option value="0">0th Review</option>
           <option value="1">1st Review</option>
@@ -801,44 +862,61 @@ export function SupervisorSubmissionsPage() {
         </select>
       </div>
 
-      {filtered.length === 0 ? (
+      {groupedByTeam.length === 0 ? (
         <EmptyState title="No Submissions Found" description="No PDF submissions match the selected filters." />
       ) : (
-        <div className="flex flex-col gap-3">
-          {filtered.map((s) => (
-            <div key={s.id} className="bg-light-surface border border-light-outline-variant rounded-md p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-mono-sm text-light-primary font-bold">{s.team?.team_code}</span>
-                  <span className="text-label-md text-light-on-surface-variant">Stage {s.stage}</span>
-                  <StatusBadge status={s.status} />
+        <div className="flex flex-col gap-4">
+          {groupedByTeam.map(([tid, teamSubs]) => {
+            const tInfo = teamSubs[0]?.team;
+            return (
+              <div key={tid} className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#F0EBF4]">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-3 py-0.5 rounded-full">
+                      {tInfo?.team_code || 'Team'}
+                    </span>
+                    <h2 className="font-headline text-title-sm text-[#3B0764]">{tInfo?.team_name || 'Team'}</h2>
+                  </div>
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#FAF5FF] text-[#6B6370] font-semibold">
+                    {teamSubs.length} Upload{teamSubs.length === 1 ? '' : 's'}
+                  </span>
                 </div>
-                <p className="text-label-lg text-light-on-surface mt-1">{s.file_name}</p>
-                <p className="text-label-sm text-light-outline">
-                  v{s.version} &bull; {format(new Date(s.updated_at), 'dd MMM yyyy, hh:mm a')}
-                </p>
+                {teamSubs.sort((a, b) => a.stage - b.stage).map((s) => (
+                  <div key={s.id} className="bg-[#FCFAFD] border border-[#E5E0EB] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-label-md font-semibold text-[#3B0764]">Stage {s.stage}</span>
+                        <StatusBadge status={s.status} />
+                      </div>
+                      <p className="text-label-lg text-[#3B0764] mt-1">{s.file_name}</p>
+                      <p className="text-label-sm text-[#6B6370]">
+                        v{s.version} &bull; {format(new Date(s.updated_at), 'dd MMM yyyy, hh:mm a')}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openPreview(s)}
+                        className="px-3 py-1.5 rounded-full border border-[#D9D2E3] bg-white text-label-md text-[#681B91] font-semibold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5"
+                      >
+                        <Eye className="w-4 h-4" /> Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const url = await getSignedFileUrl('review-submissions', s.file_path);
+                          window.open(url, '_blank');
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373] inline-flex items-center gap-1.5"
+                      >
+                        <Download className="w-4 h-4" /> Download
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => openPreview(s)}
-                  className="px-3 py-2 rounded border border-light-outline-variant text-label-md text-light-primary hover:bg-light-surface-container inline-flex items-center gap-1.5"
-                >
-                  <Eye className="w-4 h-4" /> Preview
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const url = await getSignedFileUrl('review-submissions', s.file_path);
-                    window.open(url, '_blank');
-                  }}
-                  className="px-3 py-2 rounded bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] inline-flex items-center gap-1.5"
-                >
-                  <Download className="w-4 h-4" /> Download
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

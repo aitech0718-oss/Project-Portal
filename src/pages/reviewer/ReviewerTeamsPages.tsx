@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, ClipboardCheck, Download } from 'lucide-react';
+import { Calendar, ClipboardCheck, Download, Eye, Mail } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -9,8 +9,9 @@ import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { DataTable } from '@/components/ui/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { Modal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { Team, ProjectAllocation, ReviewSchedule, ReviewMarks } from '@/types/database';
+import type { Team, ProjectAllocation, ReviewSchedule, ReviewMarks, TeamMemberWithStudent } from '@/types/database';
 import type { ColumnDef } from '@tanstack/react-table';
 
 interface ReviewerTeamRow extends Team {
@@ -25,6 +26,20 @@ export function ReviewerAllottedTeamsPage() {
   const navigate = useNavigate();
   const [rows, setRows] = useState<ReviewerTeamRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [viewingTeam, setViewingTeam] = useState<ReviewerTeamRow | null>(null);
+  const [viewingMembers, setViewingMembers] = useState<TeamMemberWithStudent[]>([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
+
+  const openTeamModal = async (t: ReviewerTeamRow) => {
+    setViewingTeam(t);
+    setLoadingMembers(true);
+    const { data } = await supabase
+      .from('team_members')
+      .select('*, student:students(*, profile:profiles(*))')
+      .eq('team_id', t.id);
+    setViewingMembers((data || []) as TeamMemberWithStudent[]);
+    setLoadingMembers(false);
+  };
 
   const load = useCallback(async () => {
     if (!user) {
@@ -92,14 +107,14 @@ export function ReviewerAllottedTeamsPage() {
     },
     {
       id: 'actions',
-      header: 'Evaluate',
+      header: 'Details',
       cell: ({ row }) => (
         <button
           type="button"
-          onClick={() => navigate(`/reviewer/evaluation?teamId=${row.original.id}`)}
-          className="px-3.5 py-1.5 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373]"
+          onClick={() => openTeamModal(row.original)}
+          className="px-3.5 py-1.5 rounded-full border border-[#D9D2E3] text-label-md font-semibold text-[#681B91] hover:bg-[#FAF5FF] inline-flex items-center gap-1.5"
         >
-          Evaluate Team
+          <Eye className="w-3.5 h-3.5" /> View
         </button>
       ),
     },
@@ -174,14 +189,73 @@ export function ReviewerAllottedTeamsPage() {
             <p className="text-body-sm text-[#3B0764]">{t.projectTitle || 'No project claimed yet'}</p>
             <button
               type="button"
-              onClick={() => navigate(`/reviewer/evaluation?teamId=${t.id}`)}
-              className="mt-1 py-2 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373]"
+              onClick={() => openTeamModal(t)}
+              className="mt-1 py-2 rounded-full border border-[#D9D2E3] text-[#681B91] font-semibold text-label-md hover:bg-[#FAF5FF] inline-flex items-center justify-center gap-1.5"
             >
-              Evaluate Team
+              <Eye className="w-4 h-4" /> View Team Members
             </button>
           </div>
         )}
       />
+
+      <Modal
+        open={Boolean(viewingTeam)}
+        onClose={() => setViewingTeam(null)}
+        title={viewingTeam ? `${viewingTeam.team_code} — ${viewingTeam.team_name}` : 'Team Details'}
+        subtitle={viewingTeam ? `${viewingTeam.department} • ${viewingTeam.projectTitle || 'No project claimed'}` : undefined}
+        size="lg"
+        footer={
+          viewingTeam ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setViewingTeam(null)}
+                className="px-4 py-2 rounded-full border border-[#D9D2E3] text-label-md font-semibold text-[#6B6370]"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = viewingTeam.id;
+                  setViewingTeam(null);
+                  navigate(`/reviewer/evaluation?teamId=${id}`);
+                }}
+                className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373]"
+              >
+                Open Mark Entry
+              </button>
+            </div>
+          ) : undefined
+        }
+      >
+        {loadingMembers ? (
+          <LoadingState message="Loading team members..." />
+        ) : viewingMembers.length === 0 ? (
+          <p className="text-body-md text-[#6B6370] py-4 text-center">No members found in this team.</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {viewingMembers.map((m) => (
+              <div key={m.id} className="p-4 rounded-xl border border-[#E5E0EB] bg-[#FCFAFD] flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-label-lg font-semibold text-[#3B0764]">{m.student?.profile?.full_name || 'Student'}</p>
+                  {m.is_leader && <StatusBadge status="active" label="Leader" />}
+                </div>
+                <span className="font-mono text-mono-sm font-bold text-[#5B1682]">{m.student?.register_number}</span>
+                <p className="text-body-sm text-[#6B6370]">
+                  {m.student?.department} &bull; Year {m.student?.year} / Sem {m.student?.semester}
+                </p>
+                {m.student?.profile?.email && (
+                  <p className="text-body-sm text-[#6B6370] flex items-center gap-1.5 mt-0.5 truncate">
+                    <Mail className="w-3.5 h-3.5 text-[#681B91] shrink-0" />
+                    <span className="truncate">{m.student.profile.email}</span>
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

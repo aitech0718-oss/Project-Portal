@@ -6,6 +6,8 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
+import { exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { MarksEntryPanel } from '@/components/MarksEntryPanel';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PdfPreviewModal } from '@/components/ui/Modal';
@@ -49,86 +51,180 @@ function useReviewerTeamsAndRole() {
 }
 
 export function ReviewerSubmissionsPage() {
+  const { teams, loading: teamsLoading } = useReviewerTeamsAndRole();
   const toast = useToast();
   const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
+  const [teamFilter, setTeamFilter] = useState('all');
   const [stageFilter, setStageFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
-  useEffect(() => {
-    supabase
+  const load = useCallback(async () => {
+    if (teamsLoading) return;
+    if (teams.length === 0) {
+      setSubmissions([]);
+      setLoading(false);
+      return;
+    }
+    const { data } = await supabase
       .from('review_submissions')
       .select('*, team:teams(*)')
-      .order('updated_at', { ascending: false })
-      .then(({ data }) => {
-        setSubmissions((data || []) as ReviewSubmission[]);
-        setLoading(false);
-      });
-  }, []);
+      .in('team_id', teams.map((t) => t.id))
+      .order('updated_at', { ascending: false });
+    setSubmissions((data || []) as ReviewSubmission[]);
+    setLoading(false);
+  }, [teams, teamsLoading]);
 
-  if (loading) return <LoadingState />;
-  const filtered = stageFilter === 'all' ? submissions : submissions.filter((s) => String(s.stage) === stageFilter);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useRealtimeRefresh(['review_submissions', 'teams'], load);
+
+  if (teamsLoading || loading) return <LoadingState />;
+  const filtered = submissions.filter((s) => {
+    if (teamFilter !== 'all' && s.team_id !== teamFilter) return false;
+    if (stageFilter !== 'all' && String(s.stage) !== stageFilter) return false;
+    return true;
+  });
+
+  const groupedByTeam = Array.from(
+    filtered.reduce((map, s) => {
+      const list = map.get(s.team_id) || [];
+      list.push(s);
+      map.set(s.team_id, list);
+      return map;
+    }, new Map<string, ReviewSubmission[]>())
+  ).sort((a, b) => (a[1][0]?.team?.team_code || '').localeCompare(b[1][0]?.team?.team_code || ''));
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="font-headline text-headline-md text-light-on-surface">Student Submissions</h1>
-          <p className="text-body-md text-light-on-surface-variant">Preview and download review PDFs from your allotted teams.</p>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Student Submissions</h1>
+          <p className="text-body-md text-[#6B6370]">Team-wise review PDFs from your allotted teams.</p>
         </div>
-        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md self-start">
-          <option value="all">All Stages</option>
-          <option value="0">0th Review</option>
-          <option value="1">1st Review</option>
-          <option value="2">2nd Review</option>
-          <option value="3">3rd Review</option>
-        </select>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <select value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md">
+            <option value="all">All Teams ({teams.length})</option>
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
+            ))}
+          </select>
+          <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md">
+            <option value="all">All Stages</option>
+            <option value="0">0th Review</option>
+            <option value="1">1st Review</option>
+            <option value="2">2nd Review</option>
+            <option value="3">3rd Review</option>
+          </select>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              exportToExcel(
+                'reviewer-student-submissions',
+                'Reviewer Student Submissions',
+                ['Team Code', 'Team Name', 'Stage', 'File Name', 'Status', 'Updated'],
+                filtered.map((s) => [
+                  s.team?.team_code || '',
+                  s.team?.team_name || '',
+                  `Stage ${s.stage}`,
+                  s.file_name,
+                  s.status.toUpperCase(),
+                  format(new Date(s.updated_at), 'dd MMM yyyy, hh:mm a'),
+                ])
+              )
+            }
+            className="px-3 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> Excel
+          </button>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              exportPrintPdf(
+                'Reviewer Student Submissions',
+                `Team-wise Submissions (${filtered.length})`,
+                ['Team Code', 'Team Name', 'Stage', 'File Name', 'Status'],
+                filtered.map((s) => [
+                  s.team?.team_code || '',
+                  s.team?.team_name || '',
+                  `Stage ${s.stage}`,
+                  s.file_name,
+                  s.status.toUpperCase(),
+                ])
+              )
+            }
+            className="px-3 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> PDF
+          </button>
+        </div>
       </div>
 
-      {filtered.length === 0 ? (
-        <EmptyState title="No Submissions" description="No PDF submissions found for the selected stage." />
+      {groupedByTeam.length === 0 ? (
+        <EmptyState title="No Submissions" description="No PDF submissions found for the selected filters." />
       ) : (
-        <div className="flex flex-col gap-3">
-          {filtered.map((s) => (
-            <div key={s.id} className="bg-light-surface border border-light-outline-variant rounded-md p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-mono-sm text-light-primary">{s.team?.team_code}</span>
-                  <span className="text-label-md">Stage {s.stage}</span>
-                  <StatusBadge status={s.status} />
+        <div className="flex flex-col gap-4">
+          {groupedByTeam.map(([tid, teamSubs]) => {
+            const tInfo = teamSubs[0]?.team;
+            return (
+              <div key={tid} className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#F0EBF4]">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-3 py-0.5 rounded-full">
+                      {tInfo?.team_code || 'Team'}
+                    </span>
+                    <h2 className="font-headline text-title-sm text-[#3B0764]">{tInfo?.team_name || 'Team'}</h2>
+                  </div>
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#FAF5FF] text-[#6B6370] font-semibold">
+                    {teamSubs.length} Upload{teamSubs.length === 1 ? '' : 's'}
+                  </span>
                 </div>
-                <p className="text-label-lg text-light-on-surface mt-1">{s.file_name}</p>
+                {teamSubs.sort((a, b) => a.stage - b.stage).map((s) => (
+                  <div key={s.id} className="bg-[#FCFAFD] border border-[#E5E0EB] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-label-md font-semibold text-[#3B0764]">Stage {s.stage}</span>
+                        <StatusBadge status={s.status} />
+                      </div>
+                      <p className="text-label-lg text-[#3B0764] mt-1">{s.file_name}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const url = await getSignedFileUrl('review-submissions', s.file_path);
+                            setPreviewUrl(url);
+                            setPreviewOpen(true);
+                          } catch (e) {
+                            toast.error('Preview Failed', e instanceof Error ? e.message : 'Unable to preview');
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-full border border-[#D9D2E3] bg-white text-label-md text-[#681B91] font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Eye className="w-4 h-4" /> Preview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const url = await getSignedFileUrl('review-submissions', s.file_path);
+                          window.open(url, '_blank');
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-[#681B91] text-white text-label-md font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Download className="w-4 h-4" /> Download
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      const url = await getSignedFileUrl('review-submissions', s.file_path);
-                      setPreviewUrl(url);
-                      setPreviewOpen(true);
-                    } catch (e) {
-                      toast.error('Preview Failed', e instanceof Error ? e.message : 'Unable to preview');
-                    }
-                  }}
-                  className="px-3 py-2 rounded border border-light-outline-variant text-label-md text-light-primary inline-flex items-center gap-1.5"
-                >
-                  <Eye className="w-4 h-4" /> Preview
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const url = await getSignedFileUrl('review-submissions', s.file_path);
-                    window.open(url, '_blank');
-                  }}
-                  className="px-3 py-2 rounded bg-light-primary text-light-on-primary text-label-md inline-flex items-center gap-1.5"
-                >
-                  <Download className="w-4 h-4" /> Download
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
