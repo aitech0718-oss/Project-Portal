@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
-import { exportToCsv, exportPrintPdf } from '@/services/exportService';
+import { exportToCsv, exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PdfPreviewModal } from '@/components/ui/Modal';
 import { LoadingState, EmptyState } from '@/components/ui/EmptyState';
@@ -132,6 +132,8 @@ export function SupervisorReportsPage() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [teamFilter, setTeamFilter] = useState('all');
+  const [stageFilter, setStageFilter] = useState('all');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -159,79 +161,149 @@ export function SupervisorReportsPage() {
 
   if (loading) return <LoadingState />;
 
+  const filteredMarks = marks.filter((m) => {
+    if (teamFilter !== 'all' && m.team_id !== teamFilter) return false;
+    if (stageFilter !== 'all' && String(m.stage) !== stageFilter) return false;
+    return true;
+  });
+  const filteredAtt = attendance.filter((a) => teamFilter === 'all' || a.team_id === teamFilter);
+
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">Reports &amp; Export</h1>
-        <p className="text-body-md text-light-on-surface-variant">Export supervisor marks, attendance summaries, and team progress reports.</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Reports &amp; Export</h1>
+          <p className="text-body-md text-[#6B6370]">Filter by team or review stage and export aligned Excel or PDF reports.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <select
+            value={teamFilter}
+            onChange={(e) => setTeamFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md text-[#3B0764]"
+          >
+            <option value="all">All Teams ({teams.length})</option>
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.team_code} — {t.team_name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={stageFilter}
+            onChange={(e) => setStageFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md text-[#3B0764]"
+          >
+            <option value="all">All Stages</option>
+            <option value="0">0th Review</option>
+            <option value="1">1st Review</option>
+            <option value="2">2nd Review</option>
+            <option value="3">3rd Review</option>
+          </select>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card flex flex-col justify-between gap-4">
+        <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col justify-between gap-4">
           <div>
-            <h2 className="font-headline text-title-md text-light-on-surface">Supervisor Marks Report</h2>
-            <p className="text-body-md text-light-on-surface-variant mt-1">{marks.length} evaluation records across {teams.length} teams.</p>
+            <h2 className="font-headline text-title-md text-[#3B0764]">Supervisor Marks Report</h2>
+            <p className="text-body-md text-[#6B6370] mt-1">{filteredMarks.length} evaluation record(s) matching filters.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              disabled={filteredMarks.length === 0}
               onClick={() =>
-                exportToCsv(
+                exportToExcel(
                   'supervisor-marks-report',
-                  marks.map((m) => ({
-                    TeamCode: m.team?.team_code || '',
-                    Stage: m.stage,
-                    Role: m.evaluator_role,
-                    TotalMarks: m.total_marks,
-                    MaxMarks: m.max_marks,
-                    Submitted: m.is_submitted ? 'Yes' : 'No',
-                  }))
+                  'Supervisor Marks Report',
+                  ['Team Code', 'Team Name', 'Stage', 'Role', 'Total Marks', 'Max Marks', 'Status'],
+                  filteredMarks.map((m) => [
+                    m.team?.team_code || '',
+                    m.team?.team_name || '',
+                    `Stage ${m.stage}`,
+                    m.evaluator_role.replace('_', ' '),
+                    m.total_marks,
+                    m.max_marks,
+                    m.is_finalized ? 'Finalized' : m.is_submitted ? 'Submitted' : 'Draft',
+                  ])
                 )
               }
-              className="px-3.5 py-2 rounded border border-light-outline-variant text-label-md text-light-on-surface hover:bg-light-surface-container inline-flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-full border border-[#681B91] text-label-md font-semibold text-[#681B91] hover:bg-[#FAF5FF] inline-flex items-center gap-1.5 disabled:opacity-45"
             >
-              <Download className="w-4 h-4" /> Export CSV/Excel
+              <Download className="w-4 h-4" /> Export Excel
             </button>
             <button
               type="button"
+              disabled={filteredMarks.length === 0}
               onClick={() =>
                 exportPrintPdf(
                   'Supervisor Marks Report',
-                  `Supervised Teams (${teams.length})`,
-                  ['Team', 'Stage', 'Role', 'Score', 'Status'],
-                  marks.map((m) => [m.team?.team_code || '', `Stage ${m.stage}`, m.evaluator_role, `${m.total_marks}/${m.max_marks}`, m.is_submitted ? 'Submitted' : 'Draft'])
+                  `Filtered Records (${filteredMarks.length})`,
+                  ['Team Code', 'Team Name', 'Stage', 'Role', 'Score', 'Status'],
+                  filteredMarks.map((m) => [
+                    m.team?.team_code || '',
+                    m.team?.team_name || '',
+                    `Stage ${m.stage}`,
+                    m.evaluator_role.replace('_', ' '),
+                    `${m.total_marks}/${m.max_marks}`,
+                    m.is_finalized ? 'Finalized' : m.is_submitted ? 'Submitted' : 'Draft',
+                  ])
                 )
               }
-              className="px-3.5 py-2 rounded bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] inline-flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373] inline-flex items-center gap-1.5 disabled:opacity-45"
             >
               <Download className="w-4 h-4" /> Export PDF
             </button>
           </div>
         </div>
 
-        <div className="bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card flex flex-col justify-between gap-4">
+        <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col justify-between gap-4">
           <div>
-            <h2 className="font-headline text-title-md text-light-on-surface">Attendance Report</h2>
-            <p className="text-body-md text-light-on-surface-variant mt-1">{attendance.length} student attendance logs recorded.</p>
+            <h2 className="font-headline text-title-md text-[#3B0764]">Attendance Report</h2>
+            <p className="text-body-md text-[#6B6370] mt-1">{filteredAtt.length} student attendance log(s) matching filters.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              disabled={filteredAtt.length === 0}
               onClick={() =>
-                exportToCsv(
+                exportToExcel(
                   'supervisor-attendance-report',
-                  attendance.map((a) => ({
-                    Date: a.attendance_date,
-                    TeamCode: a.team?.team_code || '',
-                    RegisterNo: a.student?.register_number || '',
-                    Student: a.student?.profile?.full_name || '',
-                    Status: a.status,
-                  }))
+                  'Supervisor Attendance Report',
+                  ['Date', 'Team Code', 'Register No', 'Student Name', 'Status'],
+                  filteredAtt.map((a) => [
+                    a.attendance_date,
+                    a.team?.team_code || '',
+                    a.student?.register_number || '',
+                    a.student?.profile?.full_name || '',
+                    a.status.toUpperCase(),
+                  ])
                 )
               }
-              className="px-3.5 py-2 rounded border border-light-outline-variant text-label-md text-light-on-surface hover:bg-light-surface-container inline-flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-full border border-[#681B91] text-label-md font-semibold text-[#681B91] hover:bg-[#FAF5FF] inline-flex items-center gap-1.5 disabled:opacity-45"
             >
-              <Download className="w-4 h-4" /> Export CSV/Excel
+              <Download className="w-4 h-4" /> Export Excel
+            </button>
+            <button
+              type="button"
+              disabled={filteredAtt.length === 0}
+              onClick={() =>
+                exportPrintPdf(
+                  'Supervisor Attendance Report',
+                  `Attendance Logs (${filteredAtt.length})`,
+                  ['Date', 'Team Code', 'Register No', 'Student Name', 'Status'],
+                  filteredAtt.map((a) => [
+                    a.attendance_date,
+                    a.team?.team_code || '',
+                    a.student?.register_number || '',
+                    a.student?.profile?.full_name || '',
+                    a.status.toUpperCase(),
+                  ])
+                )
+              }
+              className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373] inline-flex items-center gap-1.5 disabled:opacity-45"
+            >
+              <Download className="w-4 h-4" /> Export PDF
             </button>
           </div>
         </div>

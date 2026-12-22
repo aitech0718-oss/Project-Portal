@@ -370,6 +370,18 @@ export function ReviewsPage() {
             const stageMarks = marks.filter((m) => m.stage === stage && m.is_submitted);
             const stageRemarks = remarks.filter((r) => r.stage === stage);
             const stageLabel = stage === 0 ? '0th Review' : stage === 1 ? '1st Review' : stage === 2 ? '2nd Review' : '3rd Review';
+            const requiredRoles = activeEvaluatorRolesFor(Boolean(sch.external_review_enabled));
+            const allEvaluated = requiredRoles.every((r) => stageMarks.some((m) => m.evaluator_role === r));
+            const cardStatus =
+              sch.status === 'cancelled'
+                ? 'cancelled'
+                : allEvaluated
+                ? 'completed'
+                : sub
+                ? 'under_review'
+                : sch.status === 'ongoing'
+                ? 'ongoing'
+                : 'scheduled';
 
             return (
               <button
@@ -390,7 +402,20 @@ export function ReviewsPage() {
                     </span>
                     <h3 className="font-headline text-title-md text-[#3B0764] mt-2">{sch.title}</h3>
                   </div>
-                  <StatusBadge status={sch.status} />
+                  <StatusBadge
+                    status={cardStatus}
+                    label={
+                      cardStatus === 'completed'
+                        ? 'Completed'
+                        : cardStatus === 'under_review'
+                        ? 'Submitted'
+                        : cardStatus === 'ongoing'
+                        ? 'Ongoing'
+                        : cardStatus === 'cancelled'
+                        ? 'Cancelled'
+                        : 'Pending'
+                    }
+                  />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-4 text-body-md text-[#6B6370]">

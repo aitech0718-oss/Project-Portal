@@ -1,10 +1,12 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { UploadCloud, Trash2, Send, Eye } from 'lucide-react';
-import { format } from 'date-fns';
+import { UploadCloud, Trash2, Send, Eye, Activity, UserCheck, CheckCircle2, ShieldAlert, Search, Download, FileSpreadsheet, FileText, LayoutGrid, Table as TableIcon, RotateCcw } from 'lucide-react';
+import { format, isToday } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { uploadBucketFile, getSignedFileUrl } from '@/services/storageService';
+import { exportToCsv, exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { FileUploadField } from '@/components/ui/FileUploadField';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PdfPreviewModal } from '@/components/ui/Modal';
@@ -271,6 +273,8 @@ export function CoordinatorNotificationManagementPage() {
     load();
   }, [load]);
 
+  useRealtimeRefresh(['notifications'], load);
+
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !message.trim()) return;
@@ -284,6 +288,7 @@ export function CoordinatorNotificationManagementPage() {
     if (error) toast.error('Send Failed', error.message);
     else {
       toast.success('Announcement Sent');
+      window.dispatchEvent(new Event('portal:data-updated'));
       setTitle('');
       setMessage('');
       load();
@@ -293,35 +298,38 @@ export function CoordinatorNotificationManagementPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">Notification Management</h1>
-        <p className="text-body-md text-light-on-surface-variant">Broadcast announcements to specific roles or the entire portal.</p>
+        <h1 className="font-headline text-headline-md text-[#3B0764]">Notification Management</h1>
+        <p className="text-body-md text-[#6B6370]">Broadcast announcements to specific roles or the entire portal.</p>
       </div>
 
-      <form onSubmit={send} className="bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card flex flex-col gap-4">
+      <form onSubmit={send} className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input type="text" required placeholder="Announcement Title" value={title} onChange={(e) => setTitle(e.target.value)} className="px-3.5 py-2 rounded border border-light-outline-variant text-body-md" />
-          <select value={targetRole} onChange={(e) => setTargetRole(e.target.value)} className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md">
+          <input type="text" required placeholder="Announcement Title" value={title} onChange={(e) => setTitle(e.target.value)} className="px-3.5 py-2.5 rounded-lg border border-[#D9D2E3] text-body-md" />
+          <select value={targetRole} onChange={(e) => setTargetRole(e.target.value)} className="px-3.5 py-2.5 rounded-lg border border-[#D9D2E3] bg-white text-body-md">
             <option value="all">All Roles</option>
             <option value="student">Students Only</option>
             <option value="supervisor">Supervisors Only</option>
             <option value="reviewer">Reviewers Only</option>
+            <option value="coordinator">Coordinators Only</option>
           </select>
         </div>
-        <textarea rows={3} required placeholder="Announcement message..." value={message} onChange={(e) => setMessage(e.target.value)} className="px-3.5 py-2 rounded border border-light-outline-variant text-body-md" />
-        <button type="submit" className="self-end px-4 py-2.5 rounded bg-light-primary text-light-on-primary text-label-lg inline-flex items-center gap-2">
+        <textarea rows={3} required placeholder="Announcement message..." value={message} onChange={(e) => setMessage(e.target.value)} className="px-3.5 py-2.5 rounded-lg border border-[#D9D2E3] text-body-md" />
+        <button type="submit" className="self-end px-5 py-2.5 rounded-full bg-[#681B91] text-white text-label-lg font-semibold hover:bg-[#521373] inline-flex items-center gap-2">
           <Send className="w-4 h-4" /> Send Notification
         </button>
       </form>
 
       <div className="flex flex-col gap-2.5">
         {history.map((n) => (
-          <div key={n.id} className="bg-light-surface border border-light-outline-variant rounded-md p-4">
-            <div className="flex items-center justify-between">
-              <p className="text-label-lg text-light-on-surface">{n.title}</p>
-              <span className="text-label-sm uppercase text-light-primary">{n.target_role || 'All Roles'}</span>
+          <div key={n.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-label-lg font-semibold text-[#3B0764]">{n.title}</p>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-[11px] font-bold uppercase shrink-0">
+                {n.target_role || 'All Roles'}
+              </span>
             </div>
-            <p className="text-body-md text-light-on-surface-variant mt-1">{n.message}</p>
-            <p className="text-label-sm text-light-outline mt-1">{format(new Date(n.created_at), 'dd MMM yyyy, hh:mm a')}</p>
+            <p className="text-body-md text-[#6B6370] mt-1">{n.message}</p>
+            <p className="text-label-sm text-[#6B6370] mt-1.5">{format(new Date(n.created_at), 'dd MMM yyyy, hh:mm a')}</p>
           </div>
         ))}
       </div>
@@ -329,62 +337,356 @@ export function CoordinatorNotificationManagementPage() {
   );
 }
 
+type LogCategory =
+  | 'All Activities'
+  | 'Authentication'
+  | 'Role Switching'
+  | 'Reviews & Scheduling'
+  | 'Submissions & Verification'
+  | 'Marks & Audit'
+  | 'Team & Project'
+  | 'Users & Settings';
+
+const LOG_CATEGORIES: LogCategory[] = [
+  'All Activities',
+  'Authentication',
+  'Role Switching',
+  'Reviews & Scheduling',
+  'Submissions & Verification',
+  'Marks & Audit',
+  'Team & Project',
+  'Users & Settings',
+];
+
+function classifyLogCategory(l: ActivityLog): Exclude<LogCategory, 'All Activities'> {
+  const act = (l.action || '').toLowerCase();
+  const ent = (l.entity_type || '').toLowerCase();
+  if (act.includes('login') || act.includes('logout') || act.includes('password') || ent === 'auth') return 'Authentication';
+  if (act.includes('role_switch') || act.includes('switch_role')) return 'Role Switching';
+  if (ent === 'review_schedules' || ent === 'meetings' || act.includes('review_') || act.includes('monitoring_')) return 'Reviews & Scheduling';
+  if (ent === 'review_submissions' || act.includes('submission')) return 'Submissions & Verification';
+  if (ent === 'review_marks' || act.includes('marks_') || act.includes('finaliz')) return 'Marks & Audit';
+  if (ent === 'teams' || ent === 'project_allocations' || ent === 'projects' || act.includes('team_') || act.includes('project_')) return 'Team & Project';
+  return 'Users & Settings';
+}
+
+function formatLogDescription(l: ActivityLog): string {
+  const actor = l.actor?.full_name || 'System';
+  const role = l.actor_role ? l.actor_role.toUpperCase() : 'SYSTEM';
+  const actionText = (l.action || 'updated').replace(/_/g, ' ');
+  const details = l.details && typeof l.details === 'object' ? Object.entries(l.details).map(([k, v]) => `${k}: ${String(v)}`).join(', ') : '';
+  return `${actor} (${role}) performed ${actionText} on ${l.entity_type}${details ? ` — ${details}` : ''}.`;
+}
+
 export function CoordinatorActivityLogsPage() {
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [category, setCategory] = useState<LogCategory>('All Activities');
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
-  useEffect(() => {
-    supabase
+  const load = useCallback(async () => {
+    const { data } = await supabase
       .from('activity_logs')
       .select('*, actor:profiles(full_name, email)')
       .order('created_at', { ascending: false })
-      .limit(50)
-      .then(({ data }) => {
-        setLogs((data || []) as ActivityLog[]);
-        setLoading(false);
-      });
+      .limit(300);
+    setLogs((data || []) as ActivityLog[]);
+    setLoading(false);
   }, []);
 
-  if (loading) return <LoadingState />;
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useRealtimeRefresh(['activity_logs'], load);
+
+  if (loading) return <LoadingState message="Loading audit & activity logs..." />;
+
+  const todayCount = logs.filter((l) => isToday(new Date(l.created_at))).length;
+  const loginCount = logs.filter((l) => (l.action || '').toLowerCase().includes('login')).length;
+  const approvalCount = logs.filter((l) => {
+    const a = (l.action || '').toLowerCase();
+    return a.includes('verified') || a.includes('approved') || a.includes('published') || a.includes('finalized');
+  }).length;
+  const rejectionCount = logs.filter((l) => {
+    const a = (l.action || '').toLowerCase();
+    return a.includes('reject') || a.includes('revision') || a.includes('delete') || a.includes('unpublish');
+  }).length;
+
+  const q = search.trim().toLowerCase();
+  const filtered = logs.filter((l) => {
+    const cat = classifyLogCategory(l);
+    if (category !== 'All Activities' && cat !== category) return false;
+    if (roleFilter !== 'all' && (l.actor_role || '').toLowerCase() !== roleFilter) return false;
+    const dStr = format(new Date(l.created_at), 'yyyy-MM-dd');
+    if (fromDate && dStr < fromDate) return false;
+    if (toDate && dStr > toDate) return false;
+    if (q) {
+      const actorName = (l.actor?.full_name || '').toLowerCase();
+      const act = (l.action || '').toLowerCase();
+      const ent = (l.entity_type || '').toLowerCase();
+      const det = JSON.stringify(l.details || {}).toLowerCase();
+      if (!actorName.includes(q) && !act.includes(q) && !ent.includes(q) && !det.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const exportColumns = ['Timestamp', 'Actor', 'Role', 'Category', 'Action', 'Entity', 'Summary'];
+  const exportRows = filtered.map((l) => [
+    format(new Date(l.created_at), 'dd MMM yyyy, hh:mm a'),
+    l.actor?.full_name || 'System',
+    (l.actor_role || 'system').toUpperCase(),
+    classifyLogCategory(l),
+    l.action,
+    l.entity_type,
+    formatLogDescription(l),
+  ]);
+
+  const resetFilters = () => {
+    setCategory('All Activities');
+    setSearch('');
+    setRoleFilter('all');
+    setFromDate('');
+    setToDate('');
+  };
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="font-headline text-headline-md text-[#3B0764]">Audit &amp; Activity Logs</h1>
-        <p className="text-body-md text-[#6B6370]">Auditable history of academic portal actions.</p>
-      </div>
-      {logs.length === 0 ? (
-        <div className="bg-white border border-[#E5E0EB] rounded-xl p-8 text-center text-body-md text-[#6B6370]">
-          No activity logs recorded yet.
+      {/* Clean White Header (No Purple Banner) */}
+      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Audit &amp; Activity Logs</h1>
+          <p className="text-body-md text-[#6B6370] mt-0.5">
+            Immutable, human-readable activity trail across authentication, reviews, submissions, marks, and team allocations.
+          </p>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {logs.map((l) => (
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => exportPrintPdf('Audit & Activity Logs', `Category: ${category} • Role: ${roleFilter}`, exportColumns, exportRows)}
+            className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 disabled:opacity-45"
+          >
+            <FileText className="w-3.5 h-3.5" /> PDF
+          </button>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => exportToExcel('audit_activity_logs', 'Audit & Activity Logs', exportColumns, exportRows)}
+            className="px-3.5 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5 disabled:opacity-45"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+          </button>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              exportToCsv(
+                'audit_activity_logs',
+                filtered.map((l) => ({
+                  Timestamp: format(new Date(l.created_at), 'dd MMM yyyy, hh:mm a'),
+                  Actor: l.actor?.full_name || 'System',
+                  Role: (l.actor_role || 'system').toUpperCase(),
+                  Category: classifyLogCategory(l),
+                  Action: l.action,
+                  Entity: l.entity_type,
+                  Summary: formatLogDescription(l),
+                }))
+              )
+            }
+            className="px-3.5 py-2 rounded-full border border-[#D9D2E3] text-[#3B0764] text-label-sm font-bold hover:bg-[#F3EFF6] inline-flex items-center gap-1.5 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> CSV
+          </button>
+        </div>
+      </div>
+
+      {/* 4 KPI Stat Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {[
+          { label: "TODAY'S ACTIVITIES", val: todayCount, icon: Activity },
+          { label: 'RECORDED LOGINS', val: loginCount, icon: UserCheck },
+          { label: 'APPROVALS & PUBLISHES', val: approvalCount, icon: CheckCircle2 },
+          { label: 'REJECTIONS & EDITS', val: rejectionCount, icon: ShieldAlert },
+        ].map((stat) => {
+          const Icon = stat.icon;
+          return (
+            <div key={stat.label} className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-bold tracking-wider text-[#6B6370] uppercase">{stat.label}</p>
+                <p className="font-headline text-headline-lg text-[#3B0764] mt-2 tabular-nums">{stat.val}</p>
+              </div>
+              <div className="w-9 h-9 rounded-full bg-[#FAF5FF] border border-[#EFE2FA] text-[#681B91] flex items-center justify-center shrink-0">
+                <Icon className="w-4 h-4" />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Category Pills + Search & Date Filters */}
+      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {LOG_CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategory(cat)}
+              className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold transition-colors ${
+                category === cat
+                  ? 'bg-[#681B91] text-white'
+                  : 'text-[#6B6370] hover:bg-[#FAF5FF] hover:text-[#3B0764]'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#6B6370] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search actor, team, action..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#D9D2E3] bg-[#FCFAFD] text-body-md text-[#3B0764] focus:outline-none focus:border-[#681B91]"
+            />
+          </div>
+          <select
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-[#D9D2E3] bg-[#FCFAFD] text-body-md text-[#3B0764]"
+          >
+            <option value="all">All Roles</option>
+            <option value="student">Student</option>
+            <option value="supervisor">Supervisor</option>
+            <option value="reviewer">Reviewer</option>
+            <option value="coordinator">Coordinator</option>
+            <option value="admin">Admin</option>
+          </select>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            aria-label="From Date"
+            className="px-3 py-2 rounded-xl border border-[#D9D2E3] bg-[#FCFAFD] text-body-md text-[#3B0764]"
+          />
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            aria-label="To Date"
+            className="px-3 py-2 rounded-xl border border-[#D9D2E3] bg-[#FCFAFD] text-body-md text-[#3B0764]"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="text-body-sm text-[#6B6370]">
+            Showing <strong className="text-[#3B0764]">{filtered.length}</strong> of {logs.length} matching records
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="px-3 py-1.5 rounded-full text-label-sm font-semibold text-[#6B6370] hover:bg-[#F3EFF6] inline-flex items-center gap-1"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Reset Filters
+            </button>
+            <div className="inline-flex rounded-full bg-[#F3ECF8] p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`px-3 py-1 rounded-full text-label-sm font-bold inline-flex items-center gap-1 ${
+                  viewMode === 'table' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+                }`}
+              >
+                <TableIcon className="w-3.5 h-3.5" /> Table
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`px-3 py-1 rounded-full text-label-sm font-bold inline-flex items-center gap-1 ${
+                  viewMode === 'cards' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" /> Cards
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="bg-white border border-[#E5E0EB] rounded-2xl p-8 text-center text-body-md text-[#6B6370]">
+          No activity logs match the selected filters.
+        </div>
+      ) : viewMode === 'cards' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {filtered.map((l) => (
             <div
               key={l.id}
-              className="bg-white border border-[#E5E0EB] rounded-xl p-3.5 shadow-card flex flex-col justify-between gap-2"
+              className="bg-white border border-[#E5E0EB] rounded-2xl p-4 shadow-card flex flex-col justify-between gap-3"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] truncate">
-                  {l.action}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-[#F3EFF6] text-[#6B6370] text-[10px] font-bold uppercase shrink-0">
-                  {l.actor_role || 'system'}
-                </span>
-              </div>
-              <div className="min-w-0">
-                <p className="text-label-md text-[#3B0764] font-semibold truncate">
-                  {l.actor?.full_name || 'System'}
-                </p>
-                <p className="text-body-sm text-[#6B6370] truncate">
-                  Entity: <span className="font-medium text-[#3B0764]">{l.entity_type}</span>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-label-lg font-bold text-[#3B0764] truncate">
+                    {l.actor?.full_name || 'System'}
+                  </p>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-[10px] font-bold uppercase shrink-0">
+                    {l.actor_role || 'SYSTEM'}
+                  </span>
+                </div>
+                <p className="text-body-sm text-[#3B0764]/85 mt-1.5 line-clamp-2">
+                  {formatLogDescription(l)}
                 </p>
               </div>
-              <p className="text-[11px] text-[#6B6370] pt-1.5 border-t border-[#F0EBF4]">
-                {format(new Date(l.created_at), 'dd MMM yyyy, hh:mm a')}
-              </p>
+              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#F0EBF4] text-[11px] text-[#6B6370]">
+                <span className="font-medium truncate">{classifyLogCategory(l)}</span>
+                <span className="shrink-0 tabular-nums">{format(new Date(l.created_at), 'dd MMM yyyy, hh:mm a')}</span>
+              </div>
             </div>
           ))}
+        </div>
+      ) : (
+        <div className="bg-white border border-[#E5E0EB] rounded-2xl shadow-card overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[#E5E0EB] bg-[#FAF8FC] text-[11px] font-bold uppercase text-[#6B6370]">
+                <th className="px-4 py-3">Timestamp</th>
+                <th className="px-4 py-3">Actor</th>
+                <th className="px-4 py-3">Role</th>
+                <th className="px-4 py-3">Category</th>
+                <th className="px-4 py-3">Summary</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F0EBF4] text-body-sm">
+              {filtered.map((l) => (
+                <tr key={l.id} className="hover:bg-[#FAF5FF]/50">
+                  <td className="px-4 py-3 whitespace-nowrap text-[#6B6370] tabular-nums">
+                    {format(new Date(l.created_at), 'dd MMM yyyy, hh:mm a')}
+                  </td>
+                  <td className="px-4 py-3 font-semibold text-[#3B0764] whitespace-nowrap">
+                    {l.actor?.full_name || 'System'}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-[10px] font-bold uppercase">
+                      {l.actor_role || 'SYSTEM'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-[#5B1682] font-medium">
+                    {classifyLogCategory(l)}
+                  </td>
+                  <td className="px-4 py-3 text-[#3B0764]">{formatLogDescription(l)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

@@ -8,7 +8,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
 import { getSignedFileUrl } from '@/services/storageService';
-import { exportToCsv, exportPrintPdf } from '@/services/exportService';
+import { exportToCsv, exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PdfPreviewModal } from '@/components/ui/Modal';
 import { LoadingState, EmptyState } from '@/components/ui/EmptyState';
@@ -196,6 +196,53 @@ export function ReviewerEvaluationHistoryPage() {
           <span className="px-3 py-1 rounded-full bg-[#F3EFF6] text-[#3B0764] font-mono text-label-sm font-bold">
             Avg {avgPct}%
           </span>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              exportToExcel(
+                'reviewer-evaluation-history',
+                'Reviewer Evaluation History',
+                ['Team Code', 'Team Name', 'Stage', 'Role', 'Marks', 'Max', 'Status', 'Updated'],
+                filtered.map((m) => [
+                  m.team?.team_code || '',
+                  m.team?.team_name || '',
+                  `Stage ${m.stage}`,
+                  m.evaluator_role.replace('_', ' '),
+                  m.total_marks,
+                  m.max_marks,
+                  m.is_finalized ? 'Finalized' : m.is_submitted ? 'Submitted' : 'Draft',
+                  format(new Date(m.updated_at), 'dd MMM yyyy, hh:mm a'),
+                ])
+              )
+            }
+            className="px-3 py-1 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> Excel
+          </button>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              exportPrintPdf(
+                'Reviewer Evaluation History',
+                `Filtered Records (${filtered.length})`,
+                ['Team Code', 'Team Name', 'Stage', 'Role', 'Score', 'Status', 'Updated'],
+                filtered.map((m) => [
+                  m.team?.team_code || '',
+                  m.team?.team_name || '',
+                  `Stage ${m.stage}`,
+                  m.evaluator_role.replace('_', ' '),
+                  `${m.total_marks}/${m.max_marks}`,
+                  m.is_finalized ? 'Finalized' : m.is_submitted ? 'Submitted' : 'Draft',
+                  format(new Date(m.updated_at), 'dd MMM yyyy, hh:mm a'),
+                ])
+              )
+            }
+            className="px-3 py-1 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> PDF
+          </button>
         </div>
       </div>
 

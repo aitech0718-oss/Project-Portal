@@ -10,7 +10,7 @@ import { getScheduleCoordinatorId } from '@/lib/schedules';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { getSignedFileUrl } from '@/services/storageService';
-import { exportToCsv, exportPrintPdf } from '@/services/exportService';
+import { exportToCsv, exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
@@ -723,6 +723,57 @@ export function CoordinatorStudentMarksPage() {
           </button>
           <button type="button" onClick={exportStudentWise} className="px-3 py-2 rounded-full border border-light-primary text-light-primary text-label-sm hover:bg-light-primary hover:text-light-on-primary inline-flex items-center gap-1.5">
             <Download className="w-3.5 h-3.5" /> Student-wise CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const teamMap = new Map(teams.map((t) => [t.id, t]));
+              if (viewMode === 'student') {
+                exportToExcel(
+                  `marks_student_wise_review_${stage}`,
+                  `Stage ${stage} Student-Wise Marks`,
+                  ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'External', 'Average'],
+                  members.map((m) => {
+                    const t = teamMap.get(m.team_id);
+                    const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
+                    const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
+                    const extR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer');
+                    const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
+                    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+                    return [
+                      m.student?.register_number || '—',
+                      m.student?.profile?.full_name || 'Student',
+                      t ? `${t.team_code} (${t.team_name})` : '—',
+                      sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                      intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                      extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                      avg,
+                    ];
+                  })
+                );
+              } else {
+                exportToExcel(
+                  `marks_team_wise_review_${stage}`,
+                  `Stage ${stage} Team-Wise Marks`,
+                  ['Team Code', 'Team Name', 'Supervisor', 'Internal', 'External'],
+                  teams.map((t) => {
+                    const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
+                    const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
+                    const extR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer');
+                    return [
+                      t.team_code,
+                      t.team_name,
+                      sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                      intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                      extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                    ];
+                  })
+                );
+              }
+            }}
+            className="px-3.5 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" /> Export Excel
           </button>
           <button
             type="button"
