@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Users, Eye, AlertTriangle } from 'lucide-react';
+import { Users, Eye, AlertTriangle, Download } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { DataTable } from '@/components/ui/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
@@ -85,9 +86,56 @@ export function SupervisorMyTeamsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">My Teams</h1>
-        <p className="text-body-md text-light-on-surface-variant">All capstone teams assigned under your supervision.</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">My Teams</h1>
+          <p className="text-body-md text-[#6B6370]">All capstone teams assigned under your supervision.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            disabled={rows.length === 0}
+            onClick={() =>
+              exportToExcel(
+                'supervisor-my-teams',
+                'Supervised Teams',
+                ['Team ID', 'Team Name', 'Department', 'Project Code', 'Project Title', 'Allocation Status'],
+                rows.map((r) => [
+                  r.team_code,
+                  r.team_name,
+                  r.department,
+                  r.projectCode || '—',
+                  r.projectTitle || 'Not Claimed',
+                  (r.allocationStatus || 'unallocated').toUpperCase(),
+                ])
+              )
+            }
+            className="px-3.5 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> Excel
+          </button>
+          <button
+            type="button"
+            disabled={rows.length === 0}
+            onClick={() =>
+              exportPrintPdf(
+                'Supervised Teams Report',
+                `Total Teams: ${rows.length}`,
+                ['Team ID', 'Team Name', 'Department', 'Project', 'Status'],
+                rows.map((r) => [
+                  r.team_code,
+                  r.team_name,
+                  r.department,
+                  r.projectTitle || 'Not Claimed',
+                  (r.allocationStatus || 'unallocated').toUpperCase(),
+                ])
+              )
+            }
+            className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> PDF
+          </button>
+        </div>
       </div>
       <DataTable
         data={rows}

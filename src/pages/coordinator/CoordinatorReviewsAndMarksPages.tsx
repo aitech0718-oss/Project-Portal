@@ -732,41 +732,61 @@ export function CoordinatorStudentMarksPage() {
                 exportToExcel(
                   `marks_student_wise_review_${stage}`,
                   `Stage ${stage} Student-Wise Marks`,
-                  ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'External', 'Average'],
+                  externalEnabled
+                    ? ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'External', 'Average']
+                    : ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'Average'],
                   members.map((m) => {
                     const t = teamMap.get(m.team_id);
                     const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
                     const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
-                    const extR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer');
+                    const extR = externalEnabled ? marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer') : undefined;
                     const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
                     const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
-                    return [
-                      m.student?.register_number || '—',
-                      m.student?.profile?.full_name || 'Student',
-                      t ? `${t.team_code} (${t.team_name})` : '—',
-                      sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                      intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
-                      extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
-                      avg,
-                    ];
+                    return externalEnabled
+                      ? [
+                          m.student?.register_number || '—',
+                          m.student?.profile?.full_name || 'Student',
+                          t ? `${t.team_code} (${t.team_name})` : '—',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                          extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                          avg,
+                        ]
+                      : [
+                          m.student?.register_number || '—',
+                          m.student?.profile?.full_name || 'Student',
+                          t ? `${t.team_code} (${t.team_name})` : '—',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                          avg,
+                        ];
                   })
                 );
               } else {
                 exportToExcel(
                   `marks_team_wise_review_${stage}`,
                   `Stage ${stage} Team-Wise Marks`,
-                  ['Team Code', 'Team Name', 'Supervisor', 'Internal', 'External'],
+                  externalEnabled
+                    ? ['Team Code', 'Team Name', 'Supervisor', 'Internal', 'External']
+                    : ['Team Code', 'Team Name', 'Supervisor', 'Internal'],
                   teams.map((t) => {
                     const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
                     const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
-                    const extR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer');
-                    return [
-                      t.team_code,
-                      t.team_name,
-                      sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                      intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
-                      extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
-                    ];
+                    const extR = externalEnabled ? marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer') : undefined;
+                    return externalEnabled
+                      ? [
+                          t.team_code,
+                          t.team_name,
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                          extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                        ]
+                      : [
+                          t.team_code,
+                          t.team_name,
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                        ];
                   })
                 );
               }
@@ -783,41 +803,61 @@ export function CoordinatorStudentMarksPage() {
                 exportPrintPdf(
                   `Stage ${stage} Student-Wise Marks Report`,
                   'Team marks allocated to each individual student member',
-                  ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'External', 'Average'],
+                  externalEnabled
+                    ? ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'External', 'Average']
+                    : ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'Average'],
                   members.map((m) => {
                     const t = teamMap.get(m.team_id);
                     const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
                     const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
-                    const extR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer');
+                    const extR = externalEnabled ? marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer') : undefined;
                     const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
                     const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
-                    return [
-                      m.student?.register_number || '—',
-                      m.student?.profile?.full_name || 'Student',
-                      t ? `${t.team_code} (${t.team_name})` : '—',
-                      sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                      intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
-                      extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
-                      avg,
-                    ];
+                    return externalEnabled
+                      ? [
+                          m.student?.register_number || '—',
+                          m.student?.profile?.full_name || 'Student',
+                          t ? `${t.team_code} (${t.team_name})` : '—',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                          extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                          avg,
+                        ]
+                      : [
+                          m.student?.register_number || '—',
+                          m.student?.profile?.full_name || 'Student',
+                          t ? `${t.team_code} (${t.team_name})` : '—',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                          avg,
+                        ];
                   })
                 );
               } else {
                 exportPrintPdf(
                   `Stage ${stage} Team-Wise Marks Report`,
-                  'Supervisor, Internal & External Reviewer Evaluation Summary',
-                  ['Team Code', 'Team Name', 'Supervisor', 'Internal', 'External'],
+                  externalEnabled ? 'Supervisor, Internal & External Reviewer Evaluation Summary' : 'Supervisor & Internal Reviewer Evaluation Summary',
+                  externalEnabled
+                    ? ['Team Code', 'Team Name', 'Supervisor', 'Internal', 'External']
+                    : ['Team Code', 'Team Name', 'Supervisor', 'Internal'],
                   teams.map((t) => {
                     const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
                     const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
-                    const extR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer');
-                    return [
-                      t.team_code,
-                      t.team_name,
-                      sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                      intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
-                      extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
-                    ];
+                    const extR = externalEnabled ? marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer') : undefined;
+                    return externalEnabled
+                      ? [
+                          t.team_code,
+                          t.team_name,
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                          extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                        ]
+                      : [
+                          t.team_code,
+                          t.team_name,
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                        ];
                   })
                 );
               }
@@ -1025,7 +1065,7 @@ export function CoordinatorStudentMarksPage() {
               <th className="px-4 py-3">Team</th>
               <th className="px-4 py-3">Supervisor Marks</th>
               <th className="px-4 py-3">Internal Reviewer Marks</th>
-              <th className="px-4 py-3">External Reviewer Marks</th>
+              {externalEnabled && <th className="px-4 py-3">External Reviewer Marks</th>}
               <th className="px-4 py-3">Average</th>
             </tr>
           </thead>
@@ -1033,7 +1073,7 @@ export function CoordinatorStudentMarksPage() {
             {teams.map((t) => {
               const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
               const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
-              const extR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer');
+              const extR = externalEnabled ? marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer') : undefined;
               const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
               const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
 
@@ -1045,7 +1085,7 @@ export function CoordinatorStudentMarksPage() {
                   </td>
                   <td className="px-4 py-3 font-mono text-mono-sm">{sup ? `${sup.total_marks}/${sup.max_marks}` : '—'}</td>
                   <td className="px-4 py-3 font-mono text-mono-sm">{intR ? `${intR.total_marks}/${intR.max_marks}` : '—'}</td>
-                  <td className="px-4 py-3 font-mono text-mono-sm">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</td>
+                  {externalEnabled && <td className="px-4 py-3 font-mono text-mono-sm">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</td>}
                   <td className="px-4 py-3 font-mono text-mono-sm font-bold text-light-primary">{avg}</td>
                 </tr>
               );
@@ -1292,6 +1332,7 @@ export function CoordinatorSubmissionManagementPage() {
   const [evaluatedKeys, setEvaluatedKeys] = useState<Set<string>>(new Set());
   const [verifierNames, setVerifierNames] = useState<Record<string, string>>({});
   const [coordFilter, setCoordFilter] = useState<string>('all');
+  const [teamFilter, setTeamFilter] = useState<string>('all');
   const [subSearch, setSubSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'revision_requested'>('all');
   const [stageFilter, setStageFilter] = useState(
@@ -1390,7 +1431,15 @@ export function CoordinatorSubmissionManagementPage() {
     if (isCoordinatorScoped || coordFilter === 'all') return true;
     return s.team?.verification_coordinator_id === coordFilter;
   });
-  const stageFiltered = stageFilter === 'all' ? coordScopedSubs : coordScopedSubs.filter((s) => String(s.stage) === stageFilter);
+  const uniqueTeams = Array.from(
+    new Map(
+      coordScopedSubs
+        .filter((s) => Boolean(s.team))
+        .map((s) => [s.team_id, s.team!])
+    ).values()
+  ).sort((a, b) => (a.team_code || '').localeCompare(b.team_code || ''));
+  const teamScopedSubs = teamFilter === 'all' ? coordScopedSubs : coordScopedSubs.filter((s) => s.team_id === teamFilter);
+  const stageFiltered = stageFilter === 'all' ? teamScopedSubs : teamScopedSubs.filter((s) => String(s.stage) === stageFilter);
   const pendingCount = stageFiltered.filter((s) => s.status === 'submitted' || s.status === 'under_review').length;
   const approvedCount = stageFiltered.filter((s) => s.status === 'approved').length;
   const rejectedCount = stageFiltered.filter((s) => s.status === 'revision_requested').length;
@@ -1432,6 +1481,14 @@ export function CoordinatorSubmissionManagementPage() {
               ))}
             </select>
           )}
+          <select value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md font-semibold text-[#3B0764]">
+            <option value="all">All Teams ({uniqueTeams.length})</option>
+            {uniqueTeams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.team_code} — {t.team_name}
+              </option>
+            ))}
+          </select>
           <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md">
             <option value="all">All Stages</option>
             <option value="0">0th Review</option>
@@ -1439,6 +1496,51 @@ export function CoordinatorSubmissionManagementPage() {
             <option value="2">2nd Review</option>
             <option value="3">3rd Review</option>
           </select>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              exportToExcel(
+                'submission-verification-report',
+                'Main Review Upload Verification',
+                ['Team Code', 'Team Name', 'Stage', 'File Name', 'Status', 'Verifier', 'Uploaded At'],
+                filtered.map((s) => [
+                  s.team?.team_code || '',
+                  s.team?.team_name || '',
+                  `Stage ${s.stage}`,
+                  s.file_name,
+                  s.status.toUpperCase(),
+                  s.team?.verification_coordinator_id ? verifierNames[s.team.verification_coordinator_id] || 'Assigned' : 'Unassigned',
+                  format(new Date(s.uploaded_at), 'dd MMM yyyy, hh:mm a'),
+                ])
+              )
+            }
+            className="px-3 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> Excel
+          </button>
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              exportPrintPdf(
+                'Main Review Upload Verification',
+                `Team-wise Submission Status (${filtered.length} records)`,
+                ['Team Code', 'Team Name', 'Stage', 'File Name', 'Status', 'Verifier'],
+                filtered.map((s) => [
+                  s.team?.team_code || '',
+                  s.team?.team_name || '',
+                  `Stage ${s.stage}`,
+                  s.file_name,
+                  s.status.toUpperCase(),
+                  s.team?.verification_coordinator_id ? verifierNames[s.team.verification_coordinator_id] || 'Assigned' : 'Unassigned',
+                ])
+              )
+            }
+            className="px-3 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> PDF
+          </button>
         </div>
       </div>
 
@@ -1477,11 +1579,41 @@ export function CoordinatorSubmissionManagementPage() {
         </div>
       </div>
 
-      <div className="flex flex-col gap-3">
-        {filtered.map((s) => {
-          const verifierId = s.team?.verification_coordinator_id;
+      <div className="flex flex-col gap-5">
+        {(() => {
+          const groupedByTeam = Array.from(
+            filtered.reduce((map, s) => {
+              const list = map.get(s.team_id) || [];
+              list.push(s);
+              map.set(s.team_id, list);
+              return map;
+            }, new Map<string, ReviewSubmission[]>())
+          ).sort((a, b) => (a[1][0]?.team?.team_code || '').localeCompare(b[1][0]?.team?.team_code || ''));
+
+          return groupedByTeam.map(([tid, teamSubs]) => {
+            const tInfo = teamSubs[0]?.team;
+            const verifierId = tInfo?.verification_coordinator_id;
+            const verifierLabel = verifierId ? verifierNames[verifierId] || 'Assigned Coordinator' : 'Unassigned';
+            return (
+              <div key={tid} className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#F0EBF4]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-3 py-0.5 rounded-full">
+                      {tInfo?.team_code || 'Team'}
+                    </span>
+                    <h2 className="font-headline text-title-sm text-[#3B0764]">{tInfo?.team_name || 'Team'}</h2>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#5B1682] font-semibold">
+                      Verifier: {verifierLabel}
+                    </span>
+                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#FAF5FF] text-[#6B6370] font-semibold">
+                      {teamSubs.length} Upload{teamSubs.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                </div>
+                {teamSubs.sort((a, b) => a.stage - b.stage).map((s) => {
           const canVerify = Boolean(user?.id && verifierId && verifierId === user.id);
-          const verifierLabel = verifierId ? verifierNames[verifierId] || 'Assigned Coordinator' : 'Unassigned';
           const isApproved = s.status === 'approved';
           const isRejected = s.status === 'revision_requested';
           const isEvaluated = evaluatedKeys.has(`${s.team_id}:${s.stage}`);
@@ -1584,7 +1716,11 @@ export function CoordinatorSubmissionManagementPage() {
               </div>
             </div>
           );
-        })}
+                })}
+              </div>
+            );
+          });
+        })()}
       </div>
 
       <PdfPreviewModal open={previewOpen} onClose={() => setPreviewOpen(false)} title="Submission PDF" url={previewUrl} />

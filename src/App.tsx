@@ -499,8 +499,8 @@ export default function App() {
               <Route path="bulk-import" element={<AdminDataHub />} />
               <Route path="bulk-export" element={<AdminDataHub />} />
               <Route path="reports" element={<AdminDataHub />} />
-              <Route path="notifications-management" element={<AdminCommsHub />} />
-              <Route path="activity-logs" element={<AdminCommsHub />} />
+              <Route path="notifications-management" element={<CoordinatorNotificationManagementPage />} />
+              <Route path="activity-logs" element={<CoordinatorActivityLogsPage />} />
               <Route path="notifications" element={<NotificationsPage />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="help" element={<HelpSupportPage />} />
@@ -538,8 +538,8 @@ export default function App() {
               <Route path="bulk-import" element={<CoordinatorDataHub />} />
               <Route path="bulk-export" element={<CoordinatorDataHub />} />
               <Route path="reports" element={<CoordinatorDataHub />} />
-              <Route path="notifications-management" element={<CoordinatorCommsHub />} />
-              <Route path="activity-logs" element={<CoordinatorCommsHub />} />
+              <Route path="notifications-management" element={<CoordinatorNotificationManagementPage />} />
+              <Route path="activity-logs" element={<CoordinatorActivityLogsPage />} />
               <Route path="notifications" element={<NotificationsPage />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="help" element={<HelpSupportPage />} />

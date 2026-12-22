@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { UploadCloud, Trash2, Send, Eye, Activity, UserCheck, CheckCircle2, ShieldAlert, Search, Download, FileSpreadsheet, FileText, LayoutGrid, Table as TableIcon, RotateCcw } from 'lucide-react';
-import { format, isToday } from 'date-fns';
+import { UploadCloud, Trash2, Send, Eye, Activity, UserCheck, CheckCircle2, ShieldAlert, Search, Download, FileSpreadsheet, FileText, LayoutGrid, Table as TableIcon, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
+import { format, isToday, addDays } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -382,10 +382,11 @@ export function CoordinatorActivityLogsPage() {
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [category, setCategory] = useState<LogCategory>('All Activities');
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(todayStr);
+  const [toDate, setToDate] = useState(todayStr);
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
   const load = useCallback(async () => {
@@ -450,8 +451,15 @@ export function CoordinatorActivityLogsPage() {
     setCategory('All Activities');
     setSearch('');
     setRoleFilter('all');
-    setFromDate('');
-    setToDate('');
+    setFromDate(todayStr);
+    setToDate(todayStr);
+  };
+
+  const shiftDay = (delta: number) => {
+    const base = fromDate && fromDate === toDate ? new Date(`${fromDate}T00:00:00`) : new Date();
+    const target = format(addDays(base, delta), 'yyyy-MM-dd');
+    setFromDate(target);
+    setToDate(target);
   };
 
   return (
@@ -587,9 +595,47 @@ export function CoordinatorActivityLogsPage() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <span className="text-body-sm text-[#6B6370]">
-            Showing <strong className="text-[#3B0764]">{filtered.length}</strong> of {logs.length} matching records
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-body-sm text-[#6B6370]">
+              Showing <strong className="text-[#3B0764]">{filtered.length}</strong> of {logs.length} matching records
+            </span>
+            <div className="inline-flex items-center gap-1 bg-[#FAF5FF] border border-[#E9D5FF] rounded-full p-0.5">
+              <button
+                type="button"
+                onClick={() => shiftDay(-1)}
+                title="Previous Day"
+                className="p-1 rounded-full text-[#5B1682] hover:bg-white"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => { setFromDate(todayStr); setToDate(todayStr); }}
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  fromDate === todayStr && toDate === todayStr ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white'
+                }`}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => shiftDay(1)}
+                title="Next Day"
+                className="p-1 rounded-full text-[#5B1682] hover:bg-white"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => { setFromDate(''); setToDate(''); }}
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  !fromDate && !toDate ? 'bg-[#681B91] text-white' : 'text-[#5B1682] hover:bg-white'
+                }`}
+              >
+                All Days
+              </button>
+            </div>
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"

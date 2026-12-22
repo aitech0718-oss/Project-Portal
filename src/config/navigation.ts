@@ -169,10 +169,14 @@ export const ADMIN_NAV: NavItem[] = [
     matchPaths: ['/admin/bulk-import', '/admin/bulk-export', '/admin/reports'],
   },
   {
-    label: 'Announcements & Logs',
+    label: 'Announcements',
     to: '/admin/notifications-management',
     icon: Bell,
-    matchPaths: ['/admin/notifications-management', '/admin/activity-logs'],
+  },
+  {
+    label: 'Audit Logs',
+    to: '/admin/activity-logs',
+    icon: History,
   },
   { label: 'Profile & App', to: '/admin/profile', icon: User },
   { label: 'Help & Support', to: '/admin/help', icon: HelpCircle },
@@ -206,10 +210,14 @@ export const COORDINATOR_NAV: NavItem[] = [
     matchPaths: ['/coordinator/sdg-management', '/coordinator/publications', '/coordinator/templates'],
   },
   {
-    label: 'Announcements & Logs',
+    label: 'Announcements',
     to: '/coordinator/notifications-management',
     icon: Bell,
-    matchPaths: ['/coordinator/notifications-management', '/coordinator/activity-logs'],
+  },
+  {
+    label: 'Audit Logs',
+    to: '/coordinator/activity-logs',
+    icon: History,
   },
   {
     label: 'Reports & Export',

@@ -406,34 +406,46 @@ export function ReviewerReportsPage() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            disabled={marks.length === 0}
             onClick={() =>
-              exportToCsv(
+              exportToExcel(
                 'reviewer-evaluations',
-                marks.map((m) => ({
-                  TeamCode: m.team?.team_code || '',
-                  TeamName: m.team?.team_name || '',
-                  Stage: m.stage,
-                  TotalMarks: m.total_marks,
-                  MaxMarks: m.max_marks,
-                  Finalized: m.is_finalized ? 'Yes' : 'No',
-                }))
+                'Reviewer Evaluation Summary',
+                ['Team Code', 'Team Name', 'Stage', 'Role', 'Total Marks', 'Max Marks', 'Status'],
+                marks.map((m) => [
+                  m.team?.team_code || '',
+                  m.team?.team_name || '',
+                  `Stage ${m.stage}`,
+                  m.evaluator_role.replace('_', ' '),
+                  m.total_marks,
+                  m.max_marks,
+                  m.is_finalized ? 'Finalized' : m.is_submitted ? 'Submitted' : 'Draft',
+                ])
               )
             }
-            className="px-3.5 py-2 rounded border border-light-outline-variant text-label-md hover:bg-light-surface-container inline-flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-md font-semibold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5 disabled:opacity-45"
           >
-            <Download className="w-4 h-4" /> Export CSV/Excel
+            <Download className="w-4 h-4" /> Export Excel
           </button>
           <button
             type="button"
+            disabled={marks.length === 0}
             onClick={() =>
               exportPrintPdf(
                 'Reviewer Evaluation Report',
                 `${marks.length} evaluations`,
-                ['Team Code', 'Team Name', 'Stage', 'Score', 'Status'],
-                marks.map((m) => [m.team?.team_code || '', m.team?.team_name || '', `Stage ${m.stage}`, `${m.total_marks}/${m.max_marks}`, m.is_finalized ? 'Finalized' : 'Submitted'])
+                ['Team Code', 'Team Name', 'Stage', 'Role', 'Score', 'Status'],
+                marks.map((m) => [
+                  m.team?.team_code || '',
+                  m.team?.team_name || '',
+                  `Stage ${m.stage}`,
+                  m.evaluator_role.replace('_', ' '),
+                  `${m.total_marks}/${m.max_marks}`,
+                  m.is_finalized ? 'Finalized' : m.is_submitted ? 'Submitted' : 'Draft',
+                ])
               )
             }
-            className="px-3.5 py-2 rounded bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] inline-flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373] inline-flex items-center gap-1.5 disabled:opacity-45"
           >
             <Download className="w-4 h-4" /> Export PDF
           </button>

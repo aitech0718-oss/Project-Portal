@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { CalendarCheck, Calendar } from 'lucide-react';
+import { CalendarCheck, Calendar, Download } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { fetchTeamCoordinatorMap, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
+import { exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 import type { AttendanceRecord, ReviewSchedule, Meeting, TeamMemberWithStudent } from '@/types/database';
@@ -83,24 +84,66 @@ export function StudentAttendancePage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-full bg-[#F3EFF6] p-1 self-start">
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <div className="inline-flex rounded-full bg-[#F3EFF6] p-1">
+            <button
+              type="button"
+              onClick={() => setTab('review')}
+              className={`px-4 py-1.5 rounded-full text-label-sm font-bold transition-colors ${
+                tab === 'review' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
+              }`}
+            >
+              Main Review Attendance
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('monitoring')}
+              className={`px-4 py-1.5 rounded-full text-label-sm font-bold transition-colors ${
+                tab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
+              }`}
+            >
+              Monitoring Sessions
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => setTab('review')}
-            className={`px-4 py-1.5 rounded-full text-label-sm font-bold transition-colors ${
-              tab === 'review' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
-            }`}
+            disabled={activeReviewList.length === 0}
+            onClick={() =>
+              exportToExcel(
+                'student-attendance-report',
+                'Student Review Attendance',
+                ['Date', 'Student Name', 'Register No', 'Status'],
+                activeReviewList.map((a) => [
+                  a.attendance_date,
+                  a.student?.profile?.full_name || 'Student',
+                  a.student?.register_number || '—',
+                  a.status.toUpperCase(),
+                ])
+              )
+            }
+            className="px-3 py-1.5 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1 disabled:opacity-45"
           >
-            Main Review Attendance
+            <Download className="w-3.5 h-3.5" /> Excel
           </button>
           <button
             type="button"
-            onClick={() => setTab('monitoring')}
-            className={`px-4 py-1.5 rounded-full text-label-sm font-bold transition-colors ${
-              tab === 'monitoring' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
-            }`}
+            disabled={activeReviewList.length === 0}
+            onClick={() =>
+              exportPrintPdf(
+                'Student Review Attendance Report',
+                `Attendance Percentage: ${reviewPct}% (${reviewPresent}/${activeReviewList.length})`,
+                ['Date', 'Student Name', 'Register No', 'Status'],
+                activeReviewList.map((a) => [
+                  a.attendance_date,
+                  a.student?.profile?.full_name || 'Student',
+                  a.student?.register_number || '—',
+                  a.status.toUpperCase(),
+                ])
+              )
+            }
+            className="px-3 py-1.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1 disabled:opacity-45"
           >
-            Monitoring Sessions ({recordedMeetings.length})
+            <Download className="w-3.5 h-3.5" /> PDF
           </button>
         </div>
       </div>
