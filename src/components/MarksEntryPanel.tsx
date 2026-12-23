@@ -227,11 +227,9 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const isLocked = Boolean(existingMark?.is_finalized);
   const hasReviewPdf = Boolean(stageSubmission);
   const hasSdgUpload = Boolean(sdgSubmission);
-  const bothUploadsPresent = hasReviewPdf && hasSdgUpload;
-  const isCoordinatorVerified = stageSubmission?.status === 'approved';
   const docViewed = Boolean(stageSubmission && viewedDocIds[stageSubmission.id]);
-  const requiresDocView = Boolean(!existingMark?.is_submitted && (!bothUploadsPresent || !isCoordinatorVerified || !docViewed));
-  const inputsDisabled = isLocked || !bothUploadsPresent || !isCoordinatorVerified;
+  const requiresDocView = false;
+  const inputsDisabled = isLocked;
 
   const openSubmittedDoc = async () => {
     if (!stageSubmission) return;
@@ -302,18 +300,6 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
 
   const saveMarks = async (submitFinal: boolean) => {
     if (!user || !selectedTeamId) return;
-    if (!bothUploadsPresent) {
-      toast.error('Uploads Missing', 'Both Main Review PDF and SDG upload are required before entering marks.');
-      return;
-    }
-    if (!isCoordinatorVerified) {
-      toast.error('Verification Required', 'Assigned Coordinator verification is required before saving or submitting marks.');
-      return;
-    }
-    if (!existingMark?.is_submitted && !docViewed) {
-      toast.error('View Document First', 'Please preview the verified Main Review PDF before saving marks.');
-      return;
-    }
     const err = validateAll();
     if (err) {
       toast.error('Invalid Input', err);
@@ -723,28 +709,11 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
               </div>
             </div>
 
-            {!bothUploadsPresent && !existingMark?.is_submitted && (
-              <div className="p-3.5 rounded-xl bg-[#FEF9C3] border border-[#FDE047] text-[#854D0E] text-label-md flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+            {!hasReviewPdf && !existingMark?.is_submitted && (
+              <div className="p-3.5 rounded-xl bg-[#FAF5FF] border border-[#E9D5FF] text-[#5B1682] text-label-md flex items-center gap-2">
+                <FileText className="w-4 h-4 shrink-0" />
                 <span>
-                  Marks entry is blocked until both uploads are completed:{' '}
-                  <strong>
-                    {!hasReviewPdf && !hasSdgUpload
-                      ? 'Missing Review PDF & SDG Upload'
-                      : !hasReviewPdf
-                        ? `Missing Review PDF (Stage ${stage})`
-                        : 'Missing SDG Upload'}
-                  </strong>
-                  .
-                </span>
-              </div>
-            )}
-
-            {bothUploadsPresent && !isCoordinatorVerified && !existingMark?.is_submitted && (
-              <div className="p-3.5 rounded-xl bg-[#FEF3C7] border border-[#FCD34D] text-[#B45309] text-label-md flex items-center gap-2">
-                <Lock className="w-4 h-4 shrink-0" />
-                <span>
-                  Awaiting Assigned Coordinator Verification — Main Review PDF (status: <strong>{stageSubmission?.status?.replace('_', ' ')}</strong>) must be verified by the team&apos;s assigned Coordinator before evaluation.
+                  Students will upload their Stage {stage} Review PDF after both Supervisor and Reviewer complete marks entry.
                 </span>
               </div>
             )}

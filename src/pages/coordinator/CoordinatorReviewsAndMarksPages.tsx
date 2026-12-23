@@ -9,6 +9,7 @@ import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { getScheduleCoordinatorId } from '@/lib/schedules';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
 import { getSignedFileUrl } from '@/services/storageService';
 import { exportToCsv, exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -646,6 +647,29 @@ export function CoordinatorStudentMarksPage() {
   const publishedStageSet = new Set(schedules.map((s) => s.stage));
   const publishedStagesList = ([0, 1, 2, 3] as const).filter((st) => publishedStageSet.has(st));
   const externalEnabled = schedules.some((s) => s.stage === stage && Boolean(s.external_review_enabled));
+  const stageCriteria = REVIEW_CRITERIA_MAP[stage] || [];
+
+  const renderSplitChips = (m?: ReviewMarks) => {
+    if (!m) return <span className="text-[#6B6370]">—</span>;
+    return (
+      <div className="flex flex-col gap-1">
+        <span className="font-mono text-mono-sm font-bold text-[#3B0764]">
+          {m.total_marks}/{m.max_marks}
+        </span>
+        <div className="flex flex-wrap gap-1">
+          {stageCriteria.map((c) => (
+            <span
+              key={c.key}
+              title={c.label}
+              className="px-1.5 py-0.5 rounded bg-[#FAF5FF] border border-[#E9D5FF] text-[10px] font-mono text-[#5B1682]"
+            >
+              {c.label.split(' ')[0].slice(0, 4)}:{m.criteria_scores?.[c.key] ?? 0}/{c.max}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   if (loading) return <LoadingState />;
 
@@ -955,19 +979,19 @@ export function CoordinatorStudentMarksPage() {
                     <span className="font-mono text-label-sm text-[#6B6370]">{t?.team_code || '—'}</span>
                   </div>
                   <p className="text-label-lg text-[#3B0764] truncate">{m.student?.profile?.full_name || 'Student'}</p>
-                  <div className={`grid ${externalEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-center`}>
-                    <div className="p-2 rounded-lg bg-[#F9F6FB]">
-                      <p className="text-label-sm text-[#6B6370]">Supervisor</p>
-                      <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{sup ? `${sup.total_marks}/${sup.max_marks}` : '—'}</p>
+                  <div className={`grid ${externalEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+                    <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
+                      <p className="text-label-sm text-[#6B6370] mb-1">Supervisor</p>
+                      {renderSplitChips(sup)}
                     </div>
-                    <div className="p-2 rounded-lg bg-[#F9F6FB]">
-                      <p className="text-label-sm text-[#6B6370]">Internal</p>
-                      <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{intR ? `${intR.total_marks}/${intR.max_marks}` : '—'}</p>
+                    <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
+                      <p className="text-label-sm text-[#6B6370] mb-1">Internal</p>
+                      {renderSplitChips(intR)}
                     </div>
                     {externalEnabled && (
-                      <div className="p-2 rounded-lg bg-[#F9F6FB]">
-                        <p className="text-label-sm text-[#6B6370]">External</p>
-                        <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</p>
+                      <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
+                        <p className="text-label-sm text-[#6B6370] mb-1">External</p>
+                        {renderSplitChips(extR)}
                       </div>
                     )}
                   </div>
@@ -993,19 +1017,19 @@ export function CoordinatorStudentMarksPage() {
                     {t.team_code}
                   </span>
                   <p className="text-label-lg text-[#3B0764] truncate">{t.team_name}</p>
-                  <div className={`grid ${externalEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-center`}>
-                    <div className="p-2 rounded-lg bg-[#F9F6FB]">
-                      <p className="text-label-sm text-[#6B6370]">Supervisor</p>
-                      <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{sup ? `${sup.total_marks}/${sup.max_marks}` : '—'}</p>
+                  <div className={`grid ${externalEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+                    <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
+                      <p className="text-label-sm text-[#6B6370] mb-1">Supervisor</p>
+                      {renderSplitChips(sup)}
                     </div>
-                    <div className="p-2 rounded-lg bg-[#F9F6FB]">
-                      <p className="text-label-sm text-[#6B6370]">Internal</p>
-                      <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{intR ? `${intR.total_marks}/${intR.max_marks}` : '—'}</p>
+                    <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
+                      <p className="text-label-sm text-[#6B6370] mb-1">Internal</p>
+                      {renderSplitChips(intR)}
                     </div>
                     {externalEnabled && (
-                      <div className="p-2 rounded-lg bg-[#F9F6FB]">
-                        <p className="text-label-sm text-[#6B6370]">External</p>
-                        <p className="font-mono text-mono-sm font-bold text-[#3B0764]">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</p>
+                      <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
+                        <p className="text-label-sm text-[#6B6370] mb-1">External</p>
+                        {renderSplitChips(extR)}
                       </div>
                     )}
                   </div>
@@ -1049,9 +1073,9 @@ export function CoordinatorStudentMarksPage() {
                     <td className="px-4 py-3">
                       <span className="font-mono text-mono-sm text-light-primary">{t?.team_code || '—'}</span>
                     </td>
-                    <td className="px-4 py-3 font-mono text-mono-sm">{sup ? `${sup.total_marks}/${sup.max_marks}` : '—'}</td>
-                    <td className="px-4 py-3 font-mono text-mono-sm">{intR ? `${intR.total_marks}/${intR.max_marks}` : '—'}</td>
-                    {externalEnabled && <td className="px-4 py-3 font-mono text-mono-sm">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</td>}
+                    <td className="px-4 py-3">{renderSplitChips(sup)}</td>
+                    <td className="px-4 py-3">{renderSplitChips(intR)}</td>
+                    {externalEnabled && <td className="px-4 py-3">{renderSplitChips(extR)}</td>}
                     <td className="px-4 py-3 font-mono text-mono-sm font-bold text-light-primary">{avg}</td>
                   </tr>
                 );
@@ -1083,9 +1107,9 @@ export function CoordinatorStudentMarksPage() {
                     <span className="font-mono text-mono-sm text-light-primary">{t.team_code}</span>
                     <span className="block text-body-md text-light-on-surface-variant">{t.team_name}</span>
                   </td>
-                  <td className="px-4 py-3 font-mono text-mono-sm">{sup ? `${sup.total_marks}/${sup.max_marks}` : '—'}</td>
-                  <td className="px-4 py-3 font-mono text-mono-sm">{intR ? `${intR.total_marks}/${intR.max_marks}` : '—'}</td>
-                  {externalEnabled && <td className="px-4 py-3 font-mono text-mono-sm">{extR ? `${extR.total_marks}/${extR.max_marks}` : '—'}</td>}
+                  <td className="px-4 py-3">{renderSplitChips(sup)}</td>
+                  <td className="px-4 py-3">{renderSplitChips(intR)}</td>
+                  {externalEnabled && <td className="px-4 py-3">{renderSplitChips(extR)}</td>}
                   <td className="px-4 py-3 font-mono text-mono-sm font-bold text-light-primary">{avg}</td>
                 </tr>
               );

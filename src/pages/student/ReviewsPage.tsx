@@ -257,8 +257,11 @@ export function ReviewsPage() {
   const activeSub = activeStage !== null ? submissions.find((s) => s.stage === activeStage) || null : null;
   const activeMarks = activeStage !== null ? marks.filter((m) => m.stage === activeStage && m.is_submitted) : [];
   const activeRemarks = activeStage !== null ? remarks.filter((r) => r.stage === activeStage) : [];
-  const isVerificationCompleted = activeMarks.length > 0;
-  const canReplace = !isVerificationCompleted && (!activeSub || ['submitted', 'revision_requested'].includes(activeSub.status));
+  const marksCompletedForUpload =
+    activeEvaluatorRoles.length > 0 &&
+    activeEvaluatorRoles.every((roleKey) => activeMarks.some((m) => m.evaluator_role === roleKey));
+  const canReplace =
+    marksCompletedForUpload && (!activeSub || ['submitted', 'revision_requested'].includes(activeSub.status));
 
   return (
     <div className="flex flex-col gap-6">
@@ -634,13 +637,18 @@ export function ReviewsPage() {
                 <Lock className="w-4 h-4 shrink-0" />
                 <span>PDF submissions are currently closed by the Coordinator.</span>
               </div>
+            ) : !marksCompletedForUpload ? (
+              <div className="p-3.5 rounded-xl bg-[#FEF9C3] border border-[#FDE047] text-[#854D0E] text-label-md flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>
+                  Document upload unlocks after both Supervisor and Reviewer complete marks entry for this review stage.
+                </span>
+              </div>
             ) : !canReplace ? (
               <div className="p-3.5 rounded-xl bg-[#DCFCE7] text-[#15803D] text-label-md flex items-center gap-2">
                 <Lock className="w-4 h-4 shrink-0" />
                 <span>
-                  {isVerificationCompleted
-                    ? 'Verification completed — uploaded document is locked and cannot be replaced.'
-                    : `This submission is ${activeSub?.status.replace('_', ' ')} and locked.`}
+                  This submission is {activeSub?.status.replace('_', ' ')} and locked.
                 </span>
               </div>
             ) : (

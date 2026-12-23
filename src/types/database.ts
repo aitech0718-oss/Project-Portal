@@ -78,6 +78,7 @@ export interface Team {
   is_finalized?: boolean;
   finalized_at?: string | null;
   verification_coordinator_id?: string | null;
+  max_members_override?: number | null;
   created_at: string;
 }
 

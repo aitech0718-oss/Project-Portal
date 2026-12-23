@@ -82,10 +82,11 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             to: '/student/team-details',
           });
         } else {
-          const [teamRes, allocRes, subRes, sdgRes, attRes, mtgRes] = await Promise.all([
+          const [teamRes, allocRes, subRes, mrkStuRes, sdgRes, attRes, mtgRes] = await Promise.all([
             supabase.from('teams').select('*').eq('id', teamId).maybeSingle(),
             supabase.from('project_allocations').select('id').eq('team_id', teamId).maybeSingle(),
             supabase.from('review_submissions').select('*').eq('team_id', teamId),
+            supabase.from('review_marks').select('*').eq('team_id', teamId).eq('is_submitted', true),
             supabase.from('sdg_submissions').select('*').eq('team_id', teamId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
             student?.id
               ? supabase.from('attendance').select('*').eq('team_id', teamId).eq('student_id', student.id)
@@ -96,6 +97,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
           const team = (teamRes.data as Team) || null;
           const hasProject = Boolean(allocRes.data);
           const subs = (subRes.data || []) as ReviewSubmission[];
+          const stuMarks = (mrkStuRes.data || []) as ReviewMarks[];
           const sdg = (sdgRes.data as SdgSubmission) || null;
 
           if (team && !team.is_finalized) {
@@ -180,21 +182,17 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             });
 
           pubSchedules.forEach((sch) => {
-            if (!subs.some((s) => s.stage === sch.stage)) {
-              const diffDays = differenceInCalendarDays(new Date(sch.scheduled_date), now);
-              const dateText = format(new Date(sch.scheduled_date), 'dd MMM yyyy');
-              const timing =
-                diffDays === 0
-                  ? `scheduled today (${dateText})`
-                  : diffDays > 0
-                  ? `in ${diffDays} day${diffDays === 1 ? '' : 's'} (${dateText})`
-                  : `${Math.abs(diffDays)} day${Math.abs(diffDays) === 1 ? '' : 's'} overdue (${dateText})`;
+            const stMarks = stuMarks.filter((m) => m.stage === sch.stage);
+            const hasSup = stMarks.some((m) => m.evaluator_role === 'supervisor');
+            const hasInt = stMarks.some((m) => m.evaluator_role === 'internal_reviewer');
+            const hasExt = !sch.external_review_enabled || stMarks.some((m) => m.evaluator_role === 'external_reviewer');
+            if (hasSup && hasInt && hasExt && !subs.some((s) => s.stage === sch.stage)) {
               list.push({
                 id: `stu-miss-sub-${sch.stage}`,
-                severity: sch.scheduled_date <= todayStr ? 'critical' : 'warning',
+                severity: 'warning',
                 badge: `Stage ${sch.stage}`,
-                title: `Stage ${sch.stage} Review PDF not uploaded`,
-                description: `${sch.title} is ${timing} — upload your Review PDF.`,
+                title: `Stage ${sch.stage} Review PDF upload unlocked`,
+                description: `Supervisor & Reviewer completed marks entry — upload your Stage ${sch.stage} Review PDF.`,
                 actionLabel: 'Upload Now',
                 to: `/student/reviews?stage=${sch.stage}`,
               });
@@ -302,26 +300,13 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
                   to: `/supervisor/attendance?teamId=${t.id}&date=${sch.scheduled_date}`,
                 });
               }
-              if (!hasSub) {
-                list.push({
-                  id: `sup-sub-${t.id}-${sch.stage}`,
-                  severity: 'info',
-                  badge: `Stage ${sch.stage} Upload`,
-                  title: `${t.team_code} has not uploaded Stage ${sch.stage} PDF`,
-                  description: 'Follow up with the team to submit their review PDF.',
-                  actionLabel: 'Check Submissions',
-                  to: '/supervisor/submissions',
-                });
-              } else if (
-                isApproved &&
-                !marks.some((m) => m.team_id === t.id && m.stage === sch.stage && m.is_submitted)
-              ) {
+              if (!marks.some((m) => m.team_id === t.id && m.stage === sch.stage && m.is_submitted)) {
                 list.push({
                   id: `sup-mrk-${t.id}-${sch.stage}`,
                   severity: 'critical',
                   badge: `Stage ${sch.stage} Marks`,
                   title: `Enter Supervisor marks for ${t.team_code} (Stage ${sch.stage})`,
-                  description: 'Coordinator verified the upload — Supervisor evaluation is pending.',
+                  description: `${sch.title} (${format(new Date(sch.scheduled_date), 'dd MMM yyyy')}) — Supervisor evaluation is pending.`,
                   actionLabel: 'Enter Marks',
                   to: `/supervisor/marks?teamId=${t.id}&stage=${sch.stage}`,
                 });
@@ -380,26 +365,13 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
                 });
               }
 
-              if (!hasSub) {
-                list.push({
-                  id: `rev-sub-${team.id}-${sch.stage}`,
-                  severity: 'info',
-                  badge: `Stage ${sch.stage} Upload`,
-                  title: `${team.team_code} upload missing for Stage ${sch.stage}`,
-                  description: 'Team has not uploaded their review PDF yet.',
-                  actionLabel: 'View Submissions',
-                  to: '/reviewer/submissions',
-                });
-              } else if (
-                isApproved &&
-                !marks.some((m) => m.team_id === team.id && m.stage === sch.stage && m.evaluator_role === roleKey && m.is_submitted)
-              ) {
+              if (!marks.some((m) => m.team_id === team.id && m.stage === sch.stage && m.evaluator_role === roleKey && m.is_submitted)) {
                 list.push({
                   id: `rev-mrk-${team.id}-${sch.stage}`,
                   severity: 'critical',
                   badge: `Stage ${sch.stage} Marks`,
                   title: `Enter Reviewer marks for ${team.team_code} (Stage ${sch.stage})`,
-                  description: 'Coordinator verified upload — Reviewer evaluation is due.',
+                  description: `${sch.title} (${format(new Date(sch.scheduled_date), 'dd MMM yyyy')}) — Reviewer evaluation is due.`,
                   actionLabel: 'Enter Marks',
                   to: `/reviewer/evaluation?teamId=${team.id}&stage=${sch.stage}`,
                 });

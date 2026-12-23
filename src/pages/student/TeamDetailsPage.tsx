@@ -115,6 +115,14 @@ export function TeamDetailsPage() {
     if (!student || !newTeamName.trim()) return;
     setBusy(true);
     try {
+      const sec = student.section || 'A';
+      const { data: secCoord } = await supabase
+        .from('coordinator_sections')
+        .select('coordinator_id')
+        .eq('section', sec)
+        .maybeSingle();
+      const autoCoordId = (secCoord as { coordinator_id?: string } | null)?.coordinator_id || null;
+
       const code = Math.random().toString(36).substring(2, 8).toUpperCase();
       const draftCode = `DRAFT-${code}`;
       const { data: createdTeam, error: tErr } = await supabase
@@ -123,15 +131,27 @@ export function TeamDetailsPage() {
           team_code: draftCode,
           team_name: newTeamName.trim(),
           department: student.department,
-          section: student.section || 'A',
+          section: sec,
           join_code: code,
           created_by_student_id: student.id,
+          verification_coordinator_id: autoCoordId,
           is_finalized: false,
           status: 'active',
         })
         .select()
         .single();
       if (tErr) throw tErr;
+
+      if (autoCoordId) {
+        await supabase.from('coordinator_allocations').upsert(
+          {
+            coordinator_id: autoCoordId,
+            team_id: (createdTeam as Team).id,
+            status: 'active',
+          },
+          { onConflict: 'coordinator_id,team_id' }
+        );
+      }
 
       const { error: mErr } = await supabase.from('team_members').insert({
         team_id: (createdTeam as Team).id,
@@ -174,15 +194,20 @@ export function TeamDetailsPage() {
         .eq('join_code', code)
         .maybeSingle();
       if (tErr || !targetTeam) throw new Error('Invalid team join code.');
-      if ((targetTeam as Team).is_finalized) throw new Error('This team has already been finalized.');
+      const typedTeam = targetTeam as Team;
+      if (typedTeam.is_finalized) throw new Error('This team has already been finalized.');
+      if (typedTeam.section && student.section && typedTeam.section !== student.section) {
+        throw new Error(`Same-section rule: you are in Section ${student.section}, but this team is in Section ${typedTeam.section}.`);
+      }
 
       const { count } = await supabase
         .from('team_members')
         .select('id', { count: 'exact', head: true })
-        .eq('team_id', (targetTeam as Team).id);
+        .eq('team_id', typedTeam.id);
 
-      if ((count || 0) >= maxSize) {
-        throw new Error(`This team has reached the maximum limit of ${maxSize} members.`);
+      const teamMaxLimit = typedTeam.max_members_override ?? maxSize;
+      if ((count || 0) >= teamMaxLimit) {
+        throw new Error(`This team has reached the maximum limit of ${teamMaxLimit} members.`);
       }
 
       const { error: mErr } = await supabase.from('team_members').insert({
@@ -473,7 +498,8 @@ export function TeamDetailsPage() {
     );
   }
 
-  const memberPct = Math.min(100, Math.round((members.length / Math.max(1, maxSize)) * 100));
+  const effectiveMaxSize = team.max_members_override ?? maxSize;
+  const memberPct = Math.min(100, Math.round((members.length / Math.max(1, effectiveMaxSize)) * 100));
   const meetsMin = members.length >= minSize;
 
   return (
@@ -485,11 +511,16 @@ export function TeamDetailsPage() {
               <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-3 py-0.5 rounded-full">
                 {team.team_code}
               </span>
+              {team.section && (
+                <span className="px-2.5 py-0.5 rounded-full bg-[#E0E7FF] text-[#3730A3] text-label-sm font-bold">
+                  Section {team.section}
+                </span>
+              )}
               <StatusBadge status={team.is_finalized ? 'finalized' : 'pending'} label={team.is_finalized ? 'Final Team ID' : 'Draft Team'} />
               <span className={`px-2.5 py-0.5 rounded-full text-label-sm font-semibold ${
                 meetsMin ? 'bg-[#E6F4EA] text-[#137333]' : 'bg-[#FEF7E0] text-[#B06000]'
               }`}>
-                {members.length} / {maxSize} Members (Min {minSize})
+                {members.length} / {effectiveMaxSize} Members (Min {minSize})
               </span>
             </div>
             <h1 className="font-headline text-headline-md text-[#3B0764] mt-2.5">{team.team_name}</h1>

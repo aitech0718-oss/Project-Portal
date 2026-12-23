@@ -433,6 +433,7 @@ export function CoordinatorReviewerAllocationPage() {
   const [teams, setTeams] = useState<TeamReviewerRow[]>([]);
   const [reviewers, setReviewers] = useState<ReviewerAccount[]>([]);
   const [coordinators, setCoordinators] = useState<Profile[]>([]);
+  const [sectionCoordMap, setSectionCoordMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [activeTeam, setActiveTeam] = useState<TeamReviewerRow | null>(null);
   const [slotType, setSlotType] = useState<'internal' | 'external' | 'verifier'>('internal');
@@ -440,14 +441,20 @@ export function CoordinatorReviewerAllocationPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [tRes, roleRes, coordRes, aRes, sRes, revAccRes] = await Promise.all([
+    const [tRes, roleRes, coordRes, aRes, sRes, revAccRes, secCoordRes] = await Promise.all([
       supabase.from('teams').select('*').order('team_code'),
       supabase.from('user_roles').select('user_id').eq('role', 'reviewer').eq('is_active', true),
       supabase.from('user_roles').select('user_id, profile:profiles(*)').eq('role', 'coordinator').eq('is_active', true),
       supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)'),
       supabase.from('supervisor_allocations').select('team_id, faculty:faculty(user_id, profile:profiles(full_name))'),
       supabase.from('reviewer_accounts').select('*, profile:profiles(*)').order('reviewer_code'),
+      supabase.from('coordinator_sections').select('*'),
     ]);
+    const secMap: Record<string, string> = {};
+    ((secCoordRes.data || []) as Array<{ section: string; coordinator_id: string }>).forEach((r) => {
+      secMap[r.section] = r.coordinator_id;
+    });
+    setSectionCoordMap(secMap);
     const coordProfiles = ((coordRes.data || []) as unknown as Array<{ profile: Profile | null }>)
       .map((r) => r.profile)
       .filter((p): p is Profile => Boolean(p));
@@ -623,13 +630,93 @@ export function CoordinatorReviewerAllocationPage() {
     },
   ];
 
+  const assignSectionCoordinator = async (section: string, coordId: string) => {
+    if (!user) return;
+    if (!coordId) {
+      await supabase.from('coordinator_sections').delete().eq('section', section);
+      toast.success(`Section ${section} Coordinator Cleared`);
+      load();
+      return;
+    }
+    const { error } = await supabase.from('coordinator_sections').upsert(
+      { section, coordinator_id: coordId, assigned_by: user.id },
+      { onConflict: 'section' }
+    );
+    if (error) {
+      toast.error('Section Assignment Failed', error.message);
+      return;
+    }
+    const secTeams = teams.filter((t) => (t.section || 'A') === section);
+    if (secTeams.length > 0) {
+      const secTeamIds = secTeams.map((t) => t.id);
+      await supabase.from('coordinator_allocations').delete().in('team_id', secTeamIds);
+      await Promise.all([
+        supabase.from('coordinator_allocations').upsert(
+          secTeamIds.map((tid) => ({
+            coordinator_id: coordId,
+            team_id: tid,
+            assigned_by: user.id,
+            status: 'active',
+          })),
+          { onConflict: 'coordinator_id,team_id' }
+        ),
+        supabase.from('teams').update({ verification_coordinator_id: coordId }).in('id', secTeamIds),
+      ]);
+    }
+    await supabase.from('notifications').insert({
+      title: `Section ${section} Coordinator Assigned`,
+      message: `You have been assigned to manage Section ${section} (${secTeams.length} team(s)).`,
+      category: 'allocation',
+      target_role: 'coordinator',
+      target_user_id: coordId,
+      created_by: user.id,
+    });
+    window.dispatchEvent(new Event('portal:data-updated'));
+    toast.success(`Section ${section} Assigned`, `Synced ${secTeams.length} team(s) in Section ${section}.`);
+    load();
+  };
+
   return (
     <div className="flex flex-col gap-5">
       <div>
         <h1 className="font-headline text-headline-md text-light-on-surface">Panel &amp; Verifier Allocation</h1>
         <p className="text-body-md text-light-on-surface-variant">
-          Assign Internal Reviewer, External Reviewer, and Verification Coordinator (for Main Review PDFs) per team.
+          Assign Section Coordinators (A–E) and configure Internal / External Reviewer panels.
         </p>
+      </div>
+
+      {/* Section -> Coordinator Assignment */}
+      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-3">
+        <div>
+          <h2 className="font-headline text-title-md text-[#3B0764]">Section-Wise Coordinator Assignment</h2>
+          <p className="text-body-sm text-[#6B6370]">Each section (A–E) has a dedicated Coordinator who manages all teams in that section.</p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {['A', 'B', 'C', 'D', 'E'].map((sec) => (
+            <div key={sec} className="p-3.5 rounded-xl border border-[#E5E0EB] bg-[#FCFAFD] flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                  Section {sec}
+                </span>
+                <span className="text-[11px] text-[#6B6370]">
+                  {teams.filter((t) => (t.section || 'A') === sec).length} teams
+                </span>
+              </div>
+              <select
+                value={sectionCoordMap[sec] || ''}
+                onChange={(e) => assignSectionCoordinator(sec, e.target.value)}
+                className="px-2.5 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
+              >
+                <option value="">Unassigned</option>
+                {coordinators.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
       </div>
 
       <DataTable

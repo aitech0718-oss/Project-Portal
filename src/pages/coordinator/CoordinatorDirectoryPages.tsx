@@ -336,6 +336,7 @@ export function CoordinatorTeamManagementPage() {
   const [loadingTeamDetail, setLoadingTeamDetail] = useState(false);
   const [editName, setEditName] = useState('');
   const [editFinalized, setEditFinalized] = useState(false);
+  const [editMaxMembers, setEditMaxMembers] = useState<number>(2);
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -373,6 +374,7 @@ export function CoordinatorTeamManagementPage() {
     setEditingTeam(t);
     setEditName(t.team_name);
     setEditFinalized(Boolean(t.is_finalized));
+    setEditMaxMembers(t.max_members_override ?? 2);
     setLoadingTeamDetail(true);
     const [mRes, sRes, rRes] = await Promise.all([
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', t.id),
@@ -395,6 +397,7 @@ export function CoordinatorTeamManagementPage() {
         team_name: editName.trim(),
         is_finalized: editFinalized,
         finalized_at: editFinalized ? editingTeam.finalized_at || new Date().toISOString() : null,
+        ...(!isCoordinatorScoped ? { max_members_override: Math.max(2, editMaxMembers) } : {}),
       })
       .eq('id', editingTeam.id);
     setBusy(false);
@@ -549,6 +552,19 @@ export function CoordinatorTeamManagementPage() {
                   <label className="text-label-md text-[#3B0764]">Team Name</label>
                   <input type="text" required value={editName} onChange={(e) => setEditName(e.target.value)} className="px-3.5 py-2 rounded-lg border border-light-outline-variant text-body-md" />
                 </div>
+                {!isCoordinatorScoped && (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-label-md text-[#3B0764]">Max Team Size (Admin Override)</label>
+                    <input
+                      type="number"
+                      min={2}
+                      max={6}
+                      value={editMaxMembers}
+                      onChange={(e) => setEditMaxMembers(Math.max(2, Number(e.target.value) || 2))}
+                      className="px-3.5 py-2 rounded-lg border border-light-outline-variant font-mono text-body-md"
+                    />
+                  </div>
+                )}
                 <label className="p-3 rounded-lg border border-light-outline-variant bg-[#F9F6FB] flex items-center justify-between cursor-pointer self-end">
                   <span className="text-label-md text-[#3B0764]">Finalized</span>
                   <input type="checkbox" checked={editFinalized} onChange={(e) => setEditFinalized(e.target.checked)} className="w-4 h-4 text-light-primary rounded" />
