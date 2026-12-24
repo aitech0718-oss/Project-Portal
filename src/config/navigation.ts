@@ -36,7 +36,7 @@ export const STUDENT_NAV: NavItem[] = [
     label: 'Reviews & PDFs',
     to: '/student/reviews',
     icon: ClipboardCheck,
-    matchPaths: ['/student/reviews', '/student/review-remarks', '/student/templates'],
+    matchPaths: ['/student/reviews', '/student/uploaded-documents', '/student/review-remarks', '/student/templates'],
   },
   {
     label: 'SDG & Publications',

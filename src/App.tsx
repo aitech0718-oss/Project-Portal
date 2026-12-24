@@ -26,7 +26,7 @@ import { MyProjectPage } from '@/pages/student/MyProjectPage';
 import { AvailableProjectsPage } from '@/pages/student/AvailableProjectsPage';
 import { TeamDetailsPage } from '@/pages/student/TeamDetailsPage';
 import { StudentAttendancePage } from '@/pages/student/StudentAttendancePage';
-import { ReviewsPage } from '@/pages/student/ReviewsPage';
+import { ReviewsPage, StudentUploadedDocumentsPage } from '@/pages/student/ReviewsPage';
 import { SdgSubmissionPage } from '@/pages/student/SdgSubmissionPage';
 import { PublicationsPage } from '@/pages/student/PublicationsPage';
 import { TemplatesPage } from '@/pages/student/TemplatesPage';
@@ -130,6 +130,7 @@ const StudentReviewsHub = () => (
   <TabbedHub
     tabs={[
       { id: 'reviews', label: 'Reviews & PDF Upload', path: '/student/reviews', render: () => <ReviewsPage /> },
+      { id: 'uploaded', label: 'Uploaded Documents', path: '/student/uploaded-documents', render: () => <StudentUploadedDocumentsPage /> },
       { id: 'remarks', label: 'Review Remarks', path: '/student/review-remarks', render: () => <ReviewRemarksPage /> },
       { id: 'templates', label: 'Templates', path: '/student/templates', render: () => <TemplatesPage /> },
     ]}
@@ -374,6 +375,7 @@ export default function App() {
               <Route path="available-projects" element={<StudentProjectsHub />} />
               <Route path="my-project" element={<StudentProjectsHub />} />
               <Route path="reviews" element={<StudentReviewsHub />} />
+              <Route path="uploaded-documents" element={<StudentReviewsHub />} />
               <Route path="upload-review" element={<Navigate to="/student/reviews" replace />} />
               <Route path="review-remarks" element={<StudentReviewsHub />} />
               <Route path="templates" element={<StudentReviewsHub />} />

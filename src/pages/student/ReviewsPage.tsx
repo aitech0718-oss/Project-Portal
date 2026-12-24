@@ -446,20 +446,50 @@ export function ReviewsPage() {
                   {sch.venue && <span>{sch.venue}</span>}
                 </div>
 
-                <div className="p-3 rounded-xl bg-[#F9F6FB] border border-light-outline-variant/60 flex items-center justify-between gap-2 w-full">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <FileText className="w-4 h-4 text-light-primary shrink-0" />
-                    <span className="text-body-md text-[#3B0764] truncate">
-                      {sub ? `${sub.file_name} (v${sub.version})` : 'No PDF submitted'}
-                    </span>
-                  </div>
-                  <StatusBadge status={sub ? sub.status : 'pending'} label={sub ? sub.status : 'Missing'} />
+                <div className="p-3 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB] flex flex-col gap-2 w-full">
+                  {(() => {
+                    const stageReqs = uploadReqs.filter((r) => r.stage === stage);
+                    if (stageReqs.length === 0) {
+                      return (
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileText className="w-4 h-4 text-[#681B91] shrink-0" />
+                            <span className="text-body-sm font-medium text-[#3B0764] truncate">
+                              {sub ? `${sub.file_name} (v${sub.version})` : 'Review PDF'}
+                            </span>
+                          </div>
+                          <StatusBadge status={sub ? sub.status : 'pending'} label={sub ? sub.status : 'Missing'} />
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="flex flex-wrap gap-1.5">
+                        {stageReqs.map((req) => {
+                          const s = submissions.find((x) => x.stage === stage && x.requirement_id === req.id);
+                          return (
+                            <span
+                              key={req.id}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                                s?.status === 'approved'
+                                  ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
+                                  : s
+                                    ? 'bg-[#EFE2FA] border-[#D8B4FE] text-[#5B1682]'
+                                    : 'bg-white border-[#E5E0EB] text-[#B45309]'
+                              }`}
+                            >
+                              {req.title}: {s ? (s.status === 'approved' ? 'Verified' : 'Uploaded') : 'Missing'}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full">
                   {activeEvaluatorRolesFor().map((role) => {
                     const m = stageMarks.find((x) => x.evaluator_role === role);
-                    const label = role === 'supervisor' ? 'Supervisor' : role === 'internal_reviewer' ? 'Internal' : 'External';
+                    const label = role === 'supervisor' ? 'Supervisor' : 'Reviewer';
                     const ts = m?.updated_at;
                     return (
                       <div
@@ -626,38 +656,51 @@ export function ReviewsPage() {
 
             {/* Required Upload Slots & Linked Templates */}
             {activeStageReqs.length > 0 && (
-              <div className="p-3.5 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB] flex flex-col gap-2">
-                <span className="text-label-sm font-bold text-[#3B0764] uppercase">Required Upload Slots</span>
-                <div className="flex flex-wrap gap-2">
+              <div className="p-4 rounded-2xl bg-[#FAF8FC] border border-[#E5E0EB] flex flex-col gap-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-label-sm font-bold text-[#3B0764] uppercase">Required Upload Slots</span>
+                  <span className="text-[11px] text-[#6B6370]">Click a slot to upload or view</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {activeStageReqs.map((req) => {
                     const slotSub = submissions.find((s) => s.stage === activeStage && s.requirement_id === req.id);
                     const isSel = effectiveReqId === req.id;
                     return (
-                      <div key={req.id} className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedReqId(req.id)}
-                          className={`px-3 py-1.5 rounded-full text-label-sm font-bold border transition-colors ${
-                            isSel
-                              ? 'bg-[#681B91] text-white border-[#681B91]'
-                              : 'bg-white text-[#3B0764] border-[#D9D2E3] hover:border-[#681B91]'
-                          }`}
-                        >
-                          {req.title} {slotSub ? `(${slotSub.status === 'approved' ? 'Verified' : 'Uploaded'})` : '• Missing'}
-                        </button>
-                        {req.template?.file_path && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const url = await getSignedFileUrl('templates', req.template!.file_path);
-                              window.open(url, '_blank');
-                            }}
-                            className="px-2.5 py-1 rounded-full bg-[#EFE2FA] text-[#5B1682] text-[11px] font-bold hover:bg-[#D8B4FE]"
-                            title={`Download ${req.template.title}`}
-                          >
-                            Template
-                          </button>
-                        )}
+                      <div
+                        key={req.id}
+                        onClick={() => setSelectedReqId(req.id)}
+                        className={`cursor-pointer p-3 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+                          isSel
+                            ? 'bg-[#FAF5FF] border-[#681B91] ring-2 ring-[#681B91]/15'
+                            : 'bg-white border-[#E5E0EB] hover:border-[#681B91]/50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-label-md font-bold text-[#3B0764] truncate">{req.title}</p>
+                          <p className="text-[11px] text-[#6B6370] truncate">
+                            {slotSub ? `${slotSub.file_name} (v${slotSub.version})` : 'Missing — click to upload'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {req.template?.file_path && (
+                            <button
+                              type="button"
+                              onClick={async (ev) => {
+                                ev.stopPropagation();
+                                const url = await getSignedFileUrl('templates', req.template!.file_path);
+                                window.open(url, '_blank');
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-[#EFE2FA] text-[#5B1682] text-[11px] font-bold hover:bg-[#D8B4FE]"
+                              title={`Download ${req.template.title}`}
+                            >
+                              Template
+                            </button>
+                          )}
+                          <StatusBadge
+                            status={slotSub ? slotSub.status : 'pending'}
+                            label={slotSub ? (slotSub.status === 'approved' ? 'Verified' : 'Uploaded') : 'Missing'}
+                          />
+                        </div>
                       </div>
                     );
                   })}
@@ -794,6 +837,134 @@ export function ReviewsPage() {
           </div>
         )}
       </Modal>
+
+      <PdfPreviewModal open={previewOpen} onClose={() => setPreviewOpen(false)} title={previewTitle} url={previewUrl} mimeType="application/pdf" />
+    </div>
+  );
+}
+
+export function StudentUploadedDocumentsPage() {
+  const { teamId } = useAuth();
+  const toast = useToast();
+  const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
+  const [reqs, setReqs] = useState<ReviewUploadRequirement[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewTitle, setPreviewTitle] = useState('');
+
+  const load = useCallback(async () => {
+    if (!teamId) {
+      setLoading(false);
+      return;
+    }
+    const [subRes, reqRes, mtgRes] = await Promise.all([
+      supabase.from('review_submissions').select('*').eq('team_id', teamId).order('stage').order('updated_at', { ascending: false }),
+      supabase.from('review_upload_requirements').select('*'),
+      supabase.from('meetings').select('*').eq('team_id', teamId).order('meeting_date', { ascending: false }),
+    ]);
+    setSubmissions((subRes.data || []) as ReviewSubmission[]);
+    setReqs((reqRes.data || []) as ReviewUploadRequirement[]);
+    setMeetings(((mtgRes.data || []) as Meeting[]).filter((m) => Boolean(m.document_path)));
+    setLoading(false);
+  }, [teamId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useRealtimeRefresh(['review_submissions', 'meetings'], load);
+
+  const openDoc = async (path: string, title: string) => {
+    try {
+      const url = await getSignedFileUrl('review-submissions', path);
+      setPreviewTitle(title);
+      setPreviewUrl(url);
+      setPreviewOpen(true);
+    } catch (e) {
+      toast.error('Preview Unavailable', e instanceof Error ? e.message : 'Unable to load PDF.');
+    }
+  };
+
+  if (loading) return <LoadingState message="Loading uploaded documents..." />;
+
+  const reqMap = new Map(reqs.map((r) => [r.id, r.title]));
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="font-headline text-headline-md text-[#3B0764]">Uploaded Documents</h1>
+        <p className="text-body-md text-[#6B6370]">
+          View and preview all Review PDFs and Monitoring Session documents uploaded by your team.
+        </p>
+      </div>
+
+      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-3">
+        <h2 className="font-headline text-title-md text-[#3B0764]">Review Submissions ({submissions.length})</h2>
+        {submissions.length === 0 ? (
+          <p className="text-body-md text-[#6B6370]">No review documents uploaded yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {submissions.map((s) => (
+              <div key={s.id} className="p-4 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-[11px] font-bold">
+                      Stage {s.stage}
+                    </span>
+                    {s.requirement_id && reqMap.get(s.requirement_id) && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#D8B4FE] text-[#3B0764] text-[11px] font-semibold">
+                        {reqMap.get(s.requirement_id)}
+                      </span>
+                    )}
+                    <StatusBadge status={s.status} />
+                  </div>
+                  <p className="text-label-lg font-bold text-[#3B0764] truncate mt-1.5">{s.file_name}</p>
+                  <p className="text-[11px] text-[#6B6370]">
+                    v{s.version} &bull; {format(new Date(s.updated_at), 'dd MMM yyyy, hh:mm a')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openDoc(s.file_path, `Stage ${s.stage} — ${s.file_name}`)}
+                  className="px-3.5 py-1.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <Eye className="w-3.5 h-3.5" /> Preview
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-3">
+        <h2 className="font-headline text-title-md text-[#3B0764]">Monitoring Session Documents ({meetings.length})</h2>
+        {meetings.length === 0 ? (
+          <p className="text-body-md text-[#6B6370]">No monitoring session documents uploaded yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {meetings.map((m) => (
+              <div key={m.id} className="p-4 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-label-sm font-bold text-[#681B91]">{m.title}</span>
+                  <p className="text-label-lg font-bold text-[#3B0764] truncate mt-0.5">{m.document_name}</p>
+                  <p className="text-[11px] text-[#6B6370]">
+                    {format(new Date(m.meeting_date), 'dd MMM yyyy')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openDoc(m.document_path!, `${m.title} — ${m.document_name || 'Document'}`)}
+                  className="px-3.5 py-1.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold hover:bg-[#681B91] hover:text-white inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <Eye className="w-3.5 h-3.5" /> Preview
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       <PdfPreviewModal open={previewOpen} onClose={() => setPreviewOpen(false)} title={previewTitle} url={previewUrl} mimeType="application/pdf" />
     </div>
