@@ -1,8 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2, BarChart3 } from 'lucide-react';
+import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2 } from 'lucide-react';
 import { format } from 'date-fns';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
@@ -317,75 +316,6 @@ export function SupervisorAttendancePage() {
           </button>
         </div>
       </div>
-
-      {/* Team-wise & Student-wise Attendance Graphs */}
-      {teams.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-8 rounded-lg bg-[#EFE2FA] text-[#681B91] flex items-center justify-center shrink-0">
-                  <BarChart3 className="w-4 h-4" />
-                </span>
-                <div>
-                  <p className="text-label-lg font-bold text-[#3B0764]">Team-wise Attendance</p>
-                  <p className="text-label-sm text-[#6B6370]">{attTab === 'review' ? 'Main Reviews' : 'Monitoring Sessions'}</p>
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
-                Avg {teamChartData.length > 0 ? Math.round(teamChartData.reduce((s, d) => s + d.pct, 0) / teamChartData.length) : 0}%
-              </span>
-            </div>
-            <div className="h-52 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={teamChartData} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="#EFEAF4" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#3B0764', fontWeight: 600 }} />
-                  <YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#6B6370' }} unit="%" />
-                  <Tooltip
-                    cursor={{ fill: '#FAF5FF' }}
-                    contentStyle={{ borderRadius: 12, border: '1px solid #E5E0EB', boxShadow: '0 8px 20px rgba(59,7,100,0.08)', fontSize: 12 }}
-                    formatter={(v) => [`${v}%`, 'Present']}
-                  />
-                  <Bar dataKey="pct" fill="#681B91" maxBarSize={36} radius={[8, 8, 0, 0]} background={{ fill: '#F6F2FA', radius: 8 }} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-8 rounded-lg bg-[#EFE2FA] text-[#5B1682] flex items-center justify-center shrink-0">
-                  <BarChart3 className="w-4 h-4" />
-                </span>
-                <div>
-                  <p className="text-label-lg font-bold text-[#3B0764]">Student-wise Attendance</p>
-                  <p className="text-label-sm text-[#6B6370]">{teams.find((t) => t.id === selectedTeamId)?.team_code || 'Team'}</p>
-                </div>
-              </div>
-              <span className="px-2.5 py-1 rounded-full bg-[#DCFCE7] text-[#15803D] font-mono text-label-sm font-bold">
-                Avg {studentChartData.length > 0 ? Math.round(studentChartData.reduce((s, d) => s + d.pct, 0) / studentChartData.length) : 0}%
-              </span>
-            </div>
-            <div className="h-52 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={studentChartData} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="#EFEAF4" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#3B0764', fontWeight: 600 }} />
-                  <YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#6B6370' }} unit="%" />
-                  <Tooltip
-                    cursor={{ fill: '#FAF5FF' }}
-                    contentStyle={{ borderRadius: 12, border: '1px solid #E5E0EB', boxShadow: '0 8px 20px rgba(59,7,100,0.08)', fontSize: 12 }}
-                    formatter={(v) => [`${v}%`, 'Present']}
-                  />
-                  <Bar dataKey="pct" fill="#7E22CE" maxBarSize={36} radius={[8, 8, 0, 0]} background={{ fill: '#F6F2FA', radius: 8 }} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      )}
 
       {attTab === 'monitoring' ? (
         <>

@@ -11,6 +11,8 @@ interface TeamMarksOverviewViewProps {
   teams: Team[];
   title: string;
   subtitle: string;
+  stages?: Array<0 | 1 | 2 | 3>;
+  submittedOnly?: boolean;
 }
 
 const SHORT_COL_LABELS: Record<string, string> = {
@@ -35,8 +37,13 @@ const CARD_SHORT_LABELS: Record<string, string> = {
   reference_paper: 'Ref',
 };
 
-export function TeamMarksOverviewView({ teams, title, subtitle }: TeamMarksOverviewViewProps) {
-  const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
+export function TeamMarksOverviewView({ teams, title, subtitle, stages = [0, 1, 2, 3], submittedOnly = false }: TeamMarksOverviewViewProps) {
+  const [stage, setStage] = useState<0 | 1 | 2 | 3>(stages[0] ?? 0);
+  useEffect(() => {
+    if (stages.length > 0 && !stages.includes(stage)) {
+      setStage(stages[0]);
+    }
+  }, [stages, stage]);
   const [sectionFilter, setSectionFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [sortOrder, setSortOrder] = useState<'roll' | 'team'>('roll');
@@ -55,9 +62,10 @@ export function TeamMarksOverviewView({ teams, title, subtitle }: TeamMarksOverv
       setLoading(false);
       return;
     }
+    const marksQuery = supabase.from('review_marks').select('*').in('team_id', tIds).eq('stage', stage);
     const [memRes, mRes, sRes, rRes] = await Promise.all([
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').in('team_id', tIds),
-      supabase.from('review_marks').select('*').in('team_id', tIds).eq('stage', stage),
+      submittedOnly ? marksQuery.eq('is_submitted', true) : marksQuery,
       supabase.from('supervisor_allocations').select('team_id, faculty:faculty(profile:profiles(full_name))').in('team_id', tIds),
       supabase.from('reviewer_allocations').select('team_id, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(full_name)').in('team_id', tIds).eq('reviewer_type', 'internal'),
     ]);
@@ -207,7 +215,7 @@ export function TeamMarksOverviewView({ teams, title, subtitle }: TeamMarksOverv
       <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 shadow-card flex flex-col gap-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
-            {([0, 1, 2, 3] as const).map((st) => (
+            {stages.map((st) => (
               <button
                 key={st}
                 type="button"

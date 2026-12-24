@@ -16,6 +16,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
 import { CoordinatorReviewUploadsMatrix } from '@/components/CoordinatorReviewUploadsView';
+import { TeamMarksOverviewView } from '@/components/TeamMarksOverviewView';
 import type { ReviewSchedule, ReviewMarks, ReviewSubmission, Team, TeamMemberWithStudent, Meeting } from '@/types/database';
 
 export function CoordinatorReviewSchedulingPage() {
@@ -267,7 +268,7 @@ export function CoordinatorReviewSchedulingPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="font-headline text-headline-md text-[#3B0764]">Review Scheduling &amp; Monitoring</h1>
-          <p className="text-body-md text-[#6B6370]">Switch between official Main Reviews (0thâ€“3rd) and synced Supervisor Monitoring Sessions.</p>
+          <p className="text-body-md text-[#6B6370]">Switch between official Main Reviews (0thÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“3rd) and synced Supervisor Monitoring Sessions.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
           <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full">
@@ -416,7 +417,7 @@ export function CoordinatorReviewSchedulingPage() {
               >
                 <option value="all">All Teams ({teamGroups.length})</option>
                 {teamGroups.map(([id, g]) => (
-                  <option key={id} value={id}>{g.teamCode}{g.teamName ? ` â€” ${g.teamName}` : ''}</option>
+                  <option key={id} value={id}>{g.teamCode}{g.teamName ? ` ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${g.teamName}` : ''}</option>
                 ))}
               </select>
             </div>
@@ -504,7 +505,7 @@ export function CoordinatorReviewSchedulingPage() {
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-label-sm text-[#3B0764]">Review Title</label>
-            <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. 0th Review â€” Problem Statement & SDG" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+            <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. 0th Review ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Problem Statement & SDG" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1">
@@ -542,525 +543,47 @@ export function CoordinatorReviewSchedulingPage() {
 
 export function CoordinatorStudentMarksPage() {
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
-  const [searchParams] = useSearchParams();
-  const paramStage = searchParams.get('stage');
-  const [stage, setStage] = useState<0 | 1 | 2 | 3>(
-    paramStage !== null && [0, 1, 2, 3].includes(Number(paramStage)) ? (Number(paramStage) as 0 | 1 | 2 | 3) : 0
-  );
-  useEffect(() => {
-    if (paramStage !== null && [0, 1, 2, 3].includes(Number(paramStage))) {
-      setStage(Number(paramStage) as 0 | 1 | 2 | 3);
-    }
-  }, [paramStage]);
-  const [viewMode, setViewMode] = useState<'team' | 'student'>('student');
-  const [viewLayout, setViewLayout] = useState<'table' | 'cards'>('table');
   const [teams, setTeams] = useState<Team[]>([]);
-  const [marks, setMarks] = useState<ReviewMarks[]>([]);
-  const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
-  const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
+  const [publishedStages, setPublishedStages] = useState<Array<0 | 1 | 2 | 3>>([0, 1, 2, 3]);
   const [loading, setLoading] = useState(true);
 
-  const loadMarks = useCallback(async () => {
+  const load = useCallback(async () => {
     if (scopeLoading) return;
-    const [tRes, mRes, memRes, schRes] = await Promise.all([
+    const [tRes, schRes] = await Promise.all([
       supabase.from('teams').select('*').order('team_code'),
-      supabase.from('review_marks').select('*').eq('is_submitted', true),
-      supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
-      supabase.from('review_schedules').select('*'),
+      supabase.from('review_schedules').select('stage, is_published'),
     ]);
     const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
-    const sortedTeams = ((tRes.data || []) as Team[])
-      .filter((t) => allow(t.id))
-      .sort((a, b) => (a.team_code || '').localeCompare(b.team_code || ''));
-    const sortedMembers = ((memRes.data || []) as TeamMemberWithStudent[])
-      .filter((m) => allow(m.team_id))
-      .sort((a, b) => (a.student?.register_number || '').localeCompare(b.student?.register_number || ''));
-    const pubStages = Array.from(
-      new Set(((schRes.data || []) as ReviewSchedule[]).filter((s) => s.is_published !== false).map((s) => s.stage))
-    ).sort((a, b) => a - b);
-    setTeams(sortedTeams);
-    setSchedules(((schRes.data || []) as ReviewSchedule[]).filter((s) => s.is_published !== false));
-    setMarks(((mRes.data || []) as ReviewMarks[]).filter((m) => allow(m.team_id) && pubStages.includes(m.stage)));
-    setMembers(sortedMembers);
-    if (pubStages.length > 0 && !pubStages.includes(stage)) {
-      setStage(pubStages[0] as 0 | 1 | 2 | 3);
-    }
+    setTeams(((tRes.data || []) as Team[]).filter((t) => allow(t.id)));
+    const pubs = Array.from(
+      new Set(((schRes.data || []) as Array<{ stage: number; is_published?: boolean }>).filter((s) => s.is_published !== false).map((s) => s.stage))
+    )
+      .filter((s): s is 0 | 1 | 2 | 3 => [0, 1, 2, 3].includes(s))
+      .sort((a, b) => a - b);
+    if (pubs.length > 0) setPublishedStages(pubs);
     setLoading(false);
   }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   useEffect(() => {
-    loadMarks();
-  }, [loadMarks]);
+    load();
+  }, [load]);
 
-  useRealtimeRefresh(['teams', 'team_members', 'review_marks', 'review_schedules'], loadMarks);
+  useRealtimeRefresh(['teams', 'review_schedules'], load);
 
-  const publishedStageSet = new Set(schedules.map((s) => s.stage));
-  const publishedStagesList = ([0, 1, 2, 3] as const).filter((st) => publishedStageSet.has(st));
-  const externalEnabled = false;
-  const stageCriteria = REVIEW_CRITERIA_MAP[stage] || [];
-
-  const pickStudentMark = (teamId: string, studentId: string, role: 'supervisor' | 'internal_reviewer') =>
-    marks.find((x) => x.team_id === teamId && x.stage === stage && x.evaluator_role === role && x.student_id === studentId) ||
-    marks.find((x) => x.team_id === teamId && x.stage === stage && x.evaluator_role === role && !x.student_id);
-
-  const renderSplitChips = (m?: ReviewMarks) => {
-    if (!m) return <span className="text-[#6B6370]">â€”</span>;
-    return (
-      <div className="flex flex-col gap-1">
-        <span className="font-mono text-mono-sm font-bold text-[#3B0764]">
-          {m.total_marks}/{m.max_marks}
-        </span>
-        <div className="flex flex-wrap gap-1">
-          {stageCriteria.map((c) => (
-            <span
-              key={c.key}
-              title={c.label}
-              className="px-1.5 py-0.5 rounded bg-[#FAF5FF] border border-[#E9D5FF] text-[10px] font-mono text-[#5B1682]"
-            >
-              {c.label.split(' ')[0].slice(0, 4)}:{m.criteria_scores?.[c.key] ?? 0}/{c.max}
-            </span>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
-  if (loading) return <LoadingState />;
-
-  const exportTeamWise = () => {
-    const rows = teams.map((t) => {
-      const s0 = marks.filter((m) => m.team_id === t.id && m.stage === 0).reduce((a, b) => a + b.total_marks, 0);
-      const s1 = marks.filter((m) => m.team_id === t.id && m.stage === 1).reduce((a, b) => a + b.total_marks, 0);
-      const s2 = marks.filter((m) => m.team_id === t.id && m.stage === 2).reduce((a, b) => a + b.total_marks, 0);
-      const s3 = marks.filter((m) => m.team_id === t.id && m.stage === 3).reduce((a, b) => a + b.total_marks, 0);
-      return {
-        TeamCode: t.team_code,
-        TeamName: t.team_name,
-        Section: t.section || 'A',
-        Review0_Total: s0,
-        Review1_Total: s1,
-        Review2_Total: s2,
-        Review3_Total: s3,
-        GrandTotal: s0 + s1 + s2 + s3,
-      };
-    });
-    exportToCsv('marks_team_wise', rows);
-  };
-
-  const exportReviewWise = () => {
-    const rows = teams.map((t) => {
-      const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
-      const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
-      const extR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer');
-      return {
-        Stage: `Review ${stage}`,
-        TeamCode: t.team_code,
-        TeamName: t.team_name,
-        Supervisor: sup ? `${sup.total_marks}/${sup.max_marks}` : '0',
-        InternalReviewer: intR ? `${intR.total_marks}/${intR.max_marks}` : '0',
-        ExternalReviewer: extR ? `${extR.total_marks}/${extR.max_marks}` : '0',
-      };
-    });
-    exportToCsv(`marks_review_${stage}_wise`, rows);
-  };
-
-  const exportStudentWise = () => {
-    const teamMap = new Map(teams.map((t) => [t.id, t]));
-    const rows = members.map((m) => {
-      const t = teamMap.get(m.team_id);
-      const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
-      const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
-      const extR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer');
-      return {
-        RegisterNumber: m.student?.register_number || '',
-        StudentName: m.student?.profile?.full_name || '',
-        Section: m.student?.section || t?.section || 'A',
-        TeamCode: t?.team_code || '',
-        Stage: `Review ${stage}`,
-        Supervisor: sup?.total_marks ?? 0,
-        InternalReviewer: intR?.total_marks ?? 0,
-        ExternalReviewer: extR?.total_marks ?? 0,
-      };
-    });
-    exportToCsv(`marks_student_wise_review_${stage}`, rows);
-  };
+  if (scopeLoading || loading) return <LoadingState message="Loading student marks overview..." />;
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-headline text-headline-md text-light-on-surface">Student Marks Overview</h1>
-          <p className="text-body-md text-light-on-surface-variant">Separate columns for Supervisor and Reviewer marks.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={exportTeamWise} className="px-3 py-2 rounded-full border border-light-outline-variant text-label-sm hover:bg-light-surface-container inline-flex items-center gap-1.5">
-            <Download className="w-3.5 h-3.5" /> Team-wise CSV
-          </button>
-          <button type="button" onClick={exportReviewWise} className="px-3 py-2 rounded-full border border-light-outline-variant text-label-sm hover:bg-light-surface-container inline-flex items-center gap-1.5">
-            <Download className="w-3.5 h-3.5" /> Review-wise CSV
-          </button>
-          <button type="button" onClick={exportStudentWise} className="px-3 py-2 rounded-full border border-light-primary text-light-primary text-label-sm hover:bg-light-primary hover:text-light-on-primary inline-flex items-center gap-1.5">
-            <Download className="w-3.5 h-3.5" /> Student-wise CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const teamMap = new Map(teams.map((t) => [t.id, t]));
-              if (viewMode === 'student') {
-                exportToExcel(
-                  `marks_student_wise_review_${stage}`,
-                  `Stage ${stage} Student-Wise Marks`,
-                  externalEnabled
-                    ? ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'External', 'Average']
-                    : ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'Average'],
-                  members.map((m) => {
-                    const t = teamMap.get(m.team_id);
-                    const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
-                    const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
-                    const extR = externalEnabled ? marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer') : undefined;
-                    const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
-                    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
-                    return externalEnabled
-                      ? [
-                          m.student?.register_number || 'â€”',
-                          m.student?.profile?.full_name || 'Student',
-                          t ? `${t.team_code} (${t.team_name})` : 'â€”',
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
-                          extR ? `${extR.total_marks}/${extR.max_marks}` : 'â€”',
-                          avg,
-                        ]
-                      : [
-                          m.student?.register_number || 'â€”',
-                          m.student?.profile?.full_name || 'Student',
-                          t ? `${t.team_code} (${t.team_name})` : 'â€”',
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
-                          avg,
-                        ];
-                  })
-                );
-              } else {
-                exportToExcel(
-                  `marks_team_wise_review_${stage}`,
-                  `Stage ${stage} Team-Wise Marks`,
-                  externalEnabled
-                    ? ['Team Code', 'Team Name', 'Supervisor', 'Internal', 'External']
-                    : ['Team Code', 'Team Name', 'Supervisor', 'Internal'],
-                  teams.map((t) => {
-                    const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
-                    const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
-                    const extR = externalEnabled ? marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer') : undefined;
-                    return externalEnabled
-                      ? [
-                          t.team_code,
-                          t.team_name,
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
-                          extR ? `${extR.total_marks}/${extR.max_marks}` : 'â€”',
-                        ]
-                      : [
-                          t.team_code,
-                          t.team_name,
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
-                        ];
-                  })
-                );
-              }
-            }}
-            className="px-3.5 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5"
-          >
-            <Download className="w-3.5 h-3.5" /> Export Excel
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (viewMode === 'student') {
-                const teamMap = new Map(teams.map((t) => [t.id, t]));
-                exportPrintPdf(
-                  `Stage ${stage} Student-Wise Marks Report`,
-                  'Team marks allocated to each individual student member',
-                  externalEnabled
-                    ? ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'External', 'Average']
-                    : ['Register No', 'Student Name', 'Team', 'Supervisor', 'Internal', 'Average'],
-                  members.map((m) => {
-                    const t = teamMap.get(m.team_id);
-                    const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
-                    const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
-                    const extR = externalEnabled ? marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer') : undefined;
-                    const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
-                    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
-                    return externalEnabled
-                      ? [
-                          m.student?.register_number || 'â€”',
-                          m.student?.profile?.full_name || 'Student',
-                          t ? `${t.team_code} (${t.team_name})` : 'â€”',
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
-                          extR ? `${extR.total_marks}/${extR.max_marks}` : 'â€”',
-                          avg,
-                        ]
-                      : [
-                          m.student?.register_number || 'â€”',
-                          m.student?.profile?.full_name || 'Student',
-                          t ? `${t.team_code} (${t.team_name})` : 'â€”',
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
-                          avg,
-                        ];
-                  })
-                );
-              } else {
-                exportPrintPdf(
-                  `Stage ${stage} Team-Wise Marks Report`,
-                  externalEnabled ? 'Supervisor, Internal & External Reviewer Evaluation Summary' : 'Supervisor & Internal Reviewer Evaluation Summary',
-                  externalEnabled
-                    ? ['Team Code', 'Team Name', 'Supervisor', 'Internal', 'External']
-                    : ['Team Code', 'Team Name', 'Supervisor', 'Internal'],
-                  teams.map((t) => {
-                    const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
-                    const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
-                    const extR = externalEnabled ? marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer') : undefined;
-                    return externalEnabled
-                      ? [
-                          t.team_code,
-                          t.team_name,
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
-                          extR ? `${extR.total_marks}/${extR.max_marks}` : 'â€”',
-                        ]
-                      : [
-                          t.team_code,
-                          t.team_name,
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
-                        ];
-                  })
-                );
-              }
-            }}
-            className="px-3.5 py-2 rounded-full bg-light-primary text-light-on-primary text-label-sm inline-flex items-center gap-1.5"
-          >
-            <Download className="w-3.5 h-3.5" /> Print PDF
-          </button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {publishedStagesList.length === 0 ? (
-            <span className="text-body-md text-[#6B6370]">No published review stages yet.</span>
-          ) : (
-            publishedStagesList.map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStage(st)}
-                className={`px-4 py-1.5 rounded-full text-label-md transition-colors ${
-                  stage === st
-                    ? 'bg-light-primary text-light-on-primary'
-                    : 'bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container'
-                }`}
-              >
-                {st === 0 ? '0th Review (25)' : `${st}${st === 1 ? 'st' : st === 2 ? 'nd' : 'rd'} Review (50)`}
-              </button>
-            ))
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-full bg-[#F3EFF6] p-1">
-            <button
-              type="button"
-              onClick={() => setViewLayout('table')}
-              className={`px-3 py-1 rounded-full text-label-sm font-bold inline-flex items-center gap-1 transition-colors ${
-                viewLayout === 'table' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
-              }`}
-            >
-              <TableIcon className="w-3.5 h-3.5" /> Table
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewLayout('cards')}
-              className={`px-3 py-1 rounded-full text-label-sm font-bold inline-flex items-center gap-1 transition-colors ${
-                viewLayout === 'cards' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" /> Cards
-            </button>
-          </div>
-
-          <div className="inline-flex rounded-full bg-[#F3EFF6] p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('student')}
-              className={`px-3.5 py-1 rounded-full text-label-sm font-bold transition-colors ${
-                viewMode === 'student' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
-              }`}
-            >
-              Roll No Order
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('team')}
-              className={`px-3.5 py-1 rounded-full text-label-sm font-bold transition-colors ${
-                viewMode === 'team' ? 'bg-[#681B91] text-white' : 'text-[#6B6370]'
-              }`}
-            >
-              Team ID Order
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {viewLayout === 'cards' ? (
-        viewMode === 'student' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {members.map((m) => {
-              const t = teams.find((x) => x.id === m.team_id);
-              const sup = pickStudentMark(m.team_id, m.student_id, 'supervisor');
-              const intR = pickStudentMark(m.team_id, m.student_id, 'internal_reviewer');
-              const vals = [sup?.total_marks, intR?.total_marks].filter((v): v is number => typeof v === 'number');
-              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
-              return (
-                <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
-                      {m.student?.register_number || 'â€”'}
-                    </span>
-                    <span className="font-mono text-label-sm text-[#6B6370]">{t?.team_code || 'â€”'}</span>
-                  </div>
-                  <p className="text-label-lg text-[#3B0764] truncate">{m.student?.profile?.full_name || 'Student'}</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
-                      <p className="text-label-sm text-[#6B6370] mb-1">Supervisor</p>
-                      {renderSplitChips(sup)}
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
-                      <p className="text-label-sm text-[#6B6370] mb-1">Internal</p>
-                      {renderSplitChips(intR)}
-                    </div>
-                  </div>
-                  <div className="pt-2 border-t border-[#E5E0EB] flex items-center justify-between">
-                    <span className="text-label-sm text-[#6B6370]">Average</span>
-                    <span className="font-mono text-mono-sm font-bold text-[#681B91]">{avg}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {teams.map((t) => {
-              const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
-              const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
-              const extR = externalEnabled ? marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer') : undefined;
-              const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
-              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
-              return (
-                <div key={t.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-3">
-                  <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full self-start">
-                    {t.team_code}
-                  </span>
-                  <p className="text-label-lg text-[#3B0764] truncate">{t.team_name}</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
-                      <p className="text-label-sm text-[#6B6370] mb-1">Supervisor</p>
-                      {renderSplitChips(sup)}
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
-                      <p className="text-label-sm text-[#6B6370] mb-1">Internal</p>
-                      {renderSplitChips(intR)}
-                    </div>
-                  </div>
-                  <div className="pt-2 border-t border-[#E5E0EB] flex items-center justify-between">
-                    <span className="text-label-sm text-[#6B6370]">Average</span>
-                    <span className="font-mono text-mono-sm font-bold text-[#681B91]">{avg}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )
-      ) : (
-      <div className="bg-light-surface border border-light-outline-variant rounded-xl overflow-x-auto shadow-card">
-        {viewMode === 'student' ? (
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
-                <th className="px-4 py-3">Register No</th>
-                <th className="px-4 py-3">Student Name</th>
-                <th className="px-4 py-3">Team</th>
-                <th className="px-4 py-3">Supervisor Marks</th>
-                <th className="px-4 py-3">Internal Reviewer Marks</th>
-                {externalEnabled && <th className="px-4 py-3">External Reviewer Marks</th>}
-                <th className="px-4 py-3">Average</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-light-outline-variant/60">
-              {members.map((m) => {
-                const t = teams.find((x) => x.id === m.team_id);
-                const sup = pickStudentMark(m.team_id, m.student_id, 'supervisor');
-                const intR = pickStudentMark(m.team_id, m.student_id, 'internal_reviewer');
-                const vals = [sup?.total_marks, intR?.total_marks].filter((v): v is number => typeof v === 'number');
-                const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
-
-                return (
-                  <tr key={m.id}>
-                    <td className="px-4 py-3 font-mono text-mono-sm text-light-primary">{m.student?.register_number || 'â€”'}</td>
-                    <td className="px-4 py-3 text-label-lg text-light-on-surface">{m.student?.profile?.full_name || 'Student'}</td>
-                    <td className="px-4 py-3">
-                      <span className="font-mono text-mono-sm text-light-primary">{t?.team_code || 'â€”'}</span>
-                    </td>
-                    <td className="px-4 py-3">{renderSplitChips(sup)}</td>
-                    <td className="px-4 py-3">{renderSplitChips(intR)}</td>
-                    <td className="px-4 py-3 font-mono text-mono-sm font-bold text-light-primary">{avg}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        ) : (
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-light-surface-container-low border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
-              <th className="px-4 py-3">Team</th>
-              <th className="px-4 py-3">Supervisor Marks</th>
-              <th className="px-4 py-3">Internal Reviewer Marks</th>
-              {externalEnabled && <th className="px-4 py-3">External Reviewer Marks</th>}
-              <th className="px-4 py-3">Average</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-light-outline-variant/60">
-            {teams.map((t) => {
-              const sup = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'supervisor');
-              const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
-              const extR = externalEnabled ? marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer') : undefined;
-              const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
-              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
-
-              return (
-                <tr key={t.id}>
-                  <td className="px-4 py-3">
-                    <span className="font-mono text-mono-sm text-light-primary">{t.team_code}</span>
-                    <span className="block text-body-md text-light-on-surface-variant">{t.team_name}</span>
-                  </td>
-                  <td className="px-4 py-3">{renderSplitChips(sup)}</td>
-                  <td className="px-4 py-3">{renderSplitChips(intR)}</td>
-                  {externalEnabled && <td className="px-4 py-3">{renderSplitChips(extR)}</td>}
-                  <td className="px-4 py-3 font-mono text-mono-sm font-bold text-light-primary">{avg}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        )}
-      </div>
-      )}
-    </div>
+    <TeamMarksOverviewView
+      teams={teams}
+      stages={publishedStages}
+      submittedOnly
+      title="Student Marks Overview"
+      subtitle="Supervisor & Reviewer criterion-wise marks for every team member in Roll Number or Team ID order."
+    />
   );
 }
+
+
 
 export function CoordinatorMarksAuditPage() {
   const { user } = useAuth();
@@ -1253,7 +776,7 @@ export function CoordinatorMarksAuditPage() {
       {/* Selected Review Stage Records */}
       <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-headline text-title-md text-[#3B0764]">{stageLabel(selectedStage)} â€” Evaluation Records</h2>
+          <h2 className="font-headline text-title-md text-[#3B0764]">{stageLabel(selectedStage)} ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Evaluation Records</h2>
           <span className="text-label-sm text-[#6B6370] font-semibold">{stageMarks.length} record(s)</span>
         </div>
         {stageMarks.length === 0 ? (

@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { CalendarCheck, Download, BarChart3 } from 'lucide-react';
+import { CalendarCheck, Download } from 'lucide-react';
 import { format } from 'date-fns';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell, LabelList } from 'recharts';
 import { supabase } from '@/lib/supabase';
 import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
@@ -239,67 +238,39 @@ export function PortalAttendanceOverviewPage() {
         />
       ) : (
         <>
-          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-8 rounded-lg bg-[#EFE2FA] text-[#681B91] flex items-center justify-center shrink-0">
-                  <BarChart3 className="w-4 h-4" />
-                </span>
-                <div>
-                  <p className="text-label-lg font-bold text-[#3B0764]">
-                    {teamFilter !== 'all' ? 'Student-wise Attendance (%)' : 'Team-wise Attendance (%)'}
-                  </p>
-                  <p className="text-label-sm text-[#6B6370]">
-                    {attTab === 'review' ? 'Main Reviews' : 'Monitoring Sessions'}
-                    {stageFilter !== 'all' && attTab === 'review' ? ` • Stage ${stageFilter}` : ''}
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {attTab === 'review' && (
-                  <select
-                    value={stageFilter}
-                    onChange={(e) => setStageFilter(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
-                  >
-                    <option value="all">All Reviews</option>
-                    <option value="0">0th Review</option>
-                    <option value="1">1st Review</option>
-                    <option value="2">2nd Review</option>
-                    <option value="3">3rd Review</option>
-                  </select>
-                )}
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 shadow-card flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-label-lg font-bold text-[#3B0764]">
+                {attTab === 'review' ? 'Main Review Attendance Filter' : 'Monitoring Session Attendance Filter'}
+              </p>
+              <p className="text-label-sm text-[#6B6370]">
+                Filter by review stage and team to inspect the attendance roster.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {attTab === 'review' && (
                 <select
-                  value={teamFilter}
-                  onChange={(e) => setTeamFilter(e.target.value)}
+                  value={stageFilter}
+                  onChange={(e) => setStageFilter(e.target.value)}
                   className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
                 >
-                  <option value="all">All Teams ({teams.length})</option>
-                  {teams.map((t) => (
-                    <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
-                  ))}
+                  <option value="all">All Reviews</option>
+                  <option value="0">0th Review</option>
+                  <option value="1">1st Review</option>
+                  <option value="2">2nd Review</option>
+                  <option value="3">3rd Review</option>
                 </select>
-              </div>
-            </div>
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 18, right: 8, left: -16, bottom: 0 }}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="#EFEAF4" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#3B0764', fontWeight: 600 }} />
-                  <YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#6B6370' }} unit="%" />
-                  <Tooltip
-                    cursor={{ fill: '#FAF5FF' }}
-                    contentStyle={{ borderRadius: 12, border: '1px solid #E5E0EB', fontSize: 12 }}
-                    formatter={(v) => [`${v}%`, 'Present']}
-                  />
-                  <Bar dataKey="pct" maxBarSize={40} radius={[8, 8, 0, 0]} background={{ fill: '#F6F2FA', radius: 8 }}>
-                    {chartData.map((entry, idx) => (
-                      <Cell key={`cell-${idx}`} fill={entry.pct >= 75 ? '#681B91' : entry.pct > 0 ? '#D97706' : '#D6CFD9'} />
-                    ))}
-                    <LabelList dataKey="pct" position="top" formatter={(v: number) => `${v}%`} style={{ fontSize: 11, fill: '#3B0764', fontWeight: 700 }} />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              )}
+              <select
+                value={teamFilter}
+                onChange={(e) => setTeamFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-body-md"
+              >
+                <option value="all">All Teams ({teams.length})</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
+                ))}
+              </select>
             </div>
           </div>
 
