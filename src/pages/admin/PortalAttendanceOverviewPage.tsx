@@ -22,6 +22,8 @@ export function PortalAttendanceOverviewPage() {
   const [teamCoordMap, setTeamCoordMap] = useState<Record<string, string>>({});
   const [teamFilter, setTeamFilter] = useState('all');
   const [stageFilter, setStageFilter] = useState('all');
+  const [rosterOrder, setRosterOrder] = useState<'roll' | 'team'>('roll');
+  const [rosterStatusFilter, setRosterStatusFilter] = useState<'all' | 'marked' | 'unmarked'>('all');
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -325,7 +327,17 @@ export function PortalAttendanceOverviewPage() {
                         status: (latest?.status || 'pending') as AttendanceRecord['status'] | 'pending',
                       };
                     })
-                  );
+                  )
+                    .filter((r) => {
+                      if (rosterStatusFilter === 'marked') return r.status !== 'pending';
+                      if (rosterStatusFilter === 'unmarked') return r.status === 'pending';
+                      return true;
+                    })
+                    .sort((a, b) =>
+                      rosterOrder === 'roll'
+                        ? a.regNo.localeCompare(b.regNo) || a.teamCode.localeCompare(b.teamCode)
+                        : a.teamCode.localeCompare(b.teamCode) || a.regNo.localeCompare(b.regNo)
+                    );
                   const presentCnt = rosterRows.filter((r) => r.status === 'present' || r.status === 'late').length;
                   const absentCnt = rosterRows.filter((r) => r.status === 'absent').length;
                   const pendingCnt = rosterRows.filter((r) => r.status === 'pending').length;
@@ -336,6 +348,35 @@ export function PortalAttendanceOverviewPage() {
                           Full Section Review-wise Roster ({rosterRows.length} Students)
                         </p>
                         <div className="flex flex-wrap items-center gap-2 text-label-sm font-bold">
+                          <div className="inline-flex bg-[#F3ECF8] p-0.5 rounded-full">
+                            <button
+                              type="button"
+                              onClick={() => setRosterOrder('roll')}
+                              className={`px-2.5 py-1 rounded-full text-label-sm font-bold ${
+                                rosterOrder === 'roll' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+                              }`}
+                            >
+                              Roll No Order
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRosterOrder('team')}
+                              className={`px-2.5 py-1 rounded-full text-label-sm font-bold ${
+                                rosterOrder === 'team' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+                              }`}
+                            >
+                              Team ID Order
+                            </button>
+                          </div>
+                          <select
+                            value={rosterStatusFilter}
+                            onChange={(e) => setRosterStatusFilter(e.target.value as 'all' | 'marked' | 'unmarked')}
+                            className="px-2.5 py-1 rounded-lg border border-[#D9D2E3] bg-white text-label-sm text-[#3B0764]"
+                          >
+                            <option value="all">All ({rosterRows.length})</option>
+                            <option value="marked">Marked Only</option>
+                            <option value="unmarked">Not Marked</option>
+                          </select>
                           <span className="px-2.5 py-1 rounded-full bg-[#DCFCE7] text-[#15803D]">Present: {presentCnt}</span>
                           <span className="px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#B91C1C]">Absent: {absentCnt}</span>
                           <span className="px-2.5 py-1 rounded-full bg-[#F3EFF6] text-[#6B6370]">Not Marked: {pendingCnt}</span>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+﻿import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download, Plus, Edit3, LayoutGrid, Table as TableIcon, XCircle, Clock, Search } from 'lucide-react';
 import { format } from 'date-fns';
@@ -15,6 +15,7 @@ import { exportToCsv, exportToExcel, exportPrintPdf } from '@/services/exportSer
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
+import { CoordinatorReviewUploadsMatrix } from '@/components/CoordinatorReviewUploadsView';
 import type { ReviewSchedule, ReviewMarks, ReviewSubmission, Team, TeamMemberWithStudent, Meeting } from '@/types/database';
 
 export function CoordinatorReviewSchedulingPage() {
@@ -266,7 +267,7 @@ export function CoordinatorReviewSchedulingPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="font-headline text-headline-md text-[#3B0764]">Review Scheduling &amp; Monitoring</h1>
-          <p className="text-body-md text-[#6B6370]">Switch between official Main Reviews (0th–3rd) and synced Supervisor Monitoring Sessions.</p>
+          <p className="text-body-md text-[#6B6370]">Switch between official Main Reviews (0thâ€“3rd) and synced Supervisor Monitoring Sessions.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
           <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full">
@@ -415,7 +416,7 @@ export function CoordinatorReviewSchedulingPage() {
               >
                 <option value="all">All Teams ({teamGroups.length})</option>
                 {teamGroups.map(([id, g]) => (
-                  <option key={id} value={id}>{g.teamCode}{g.teamName ? ` — ${g.teamName}` : ''}</option>
+                  <option key={id} value={id}>{g.teamCode}{g.teamName ? ` â€” ${g.teamName}` : ''}</option>
                 ))}
               </select>
             </div>
@@ -503,7 +504,7 @@ export function CoordinatorReviewSchedulingPage() {
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-label-sm text-[#3B0764]">Review Title</label>
-            <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. 0th Review — Problem Statement & SDG" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+            <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. 0th Review â€” Problem Statement & SDG" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1">
@@ -598,8 +599,12 @@ export function CoordinatorStudentMarksPage() {
   const externalEnabled = false;
   const stageCriteria = REVIEW_CRITERIA_MAP[stage] || [];
 
+  const pickStudentMark = (teamId: string, studentId: string, role: 'supervisor' | 'internal_reviewer') =>
+    marks.find((x) => x.team_id === teamId && x.stage === stage && x.evaluator_role === role && x.student_id === studentId) ||
+    marks.find((x) => x.team_id === teamId && x.stage === stage && x.evaluator_role === role && !x.student_id);
+
   const renderSplitChips = (m?: ReviewMarks) => {
-    if (!m) return <span className="text-[#6B6370]">—</span>;
+    if (!m) return <span className="text-[#6B6370]">â€”</span>;
     return (
       <div className="flex flex-col gap-1">
         <span className="font-mono text-mono-sm font-bold text-[#3B0764]">
@@ -714,23 +719,23 @@ export function CoordinatorStudentMarksPage() {
                     const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
                     const extR = externalEnabled ? marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer') : undefined;
                     const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
-                    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+                    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
                     return externalEnabled
                       ? [
-                          m.student?.register_number || '—',
+                          m.student?.register_number || 'â€”',
                           m.student?.profile?.full_name || 'Student',
-                          t ? `${t.team_code} (${t.team_name})` : '—',
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
-                          extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                          t ? `${t.team_code} (${t.team_name})` : 'â€”',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
+                          extR ? `${extR.total_marks}/${extR.max_marks}` : 'â€”',
                           avg,
                         ]
                       : [
-                          m.student?.register_number || '—',
+                          m.student?.register_number || 'â€”',
                           m.student?.profile?.full_name || 'Student',
-                          t ? `${t.team_code} (${t.team_name})` : '—',
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                          t ? `${t.team_code} (${t.team_name})` : 'â€”',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
                           avg,
                         ];
                   })
@@ -750,15 +755,15 @@ export function CoordinatorStudentMarksPage() {
                       ? [
                           t.team_code,
                           t.team_name,
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
-                          extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
+                          extR ? `${extR.total_marks}/${extR.max_marks}` : 'â€”',
                         ]
                       : [
                           t.team_code,
                           t.team_name,
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
                         ];
                   })
                 );
@@ -785,23 +790,23 @@ export function CoordinatorStudentMarksPage() {
                     const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
                     const extR = externalEnabled ? marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer') : undefined;
                     const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
-                    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+                    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
                     return externalEnabled
                       ? [
-                          m.student?.register_number || '—',
+                          m.student?.register_number || 'â€”',
                           m.student?.profile?.full_name || 'Student',
-                          t ? `${t.team_code} (${t.team_name})` : '—',
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
-                          extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                          t ? `${t.team_code} (${t.team_name})` : 'â€”',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
+                          extR ? `${extR.total_marks}/${extR.max_marks}` : 'â€”',
                           avg,
                         ]
                       : [
-                          m.student?.register_number || '—',
+                          m.student?.register_number || 'â€”',
                           m.student?.profile?.full_name || 'Student',
-                          t ? `${t.team_code} (${t.team_name})` : '—',
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                          t ? `${t.team_code} (${t.team_name})` : 'â€”',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
                           avg,
                         ];
                   })
@@ -821,15 +826,15 @@ export function CoordinatorStudentMarksPage() {
                       ? [
                           t.team_code,
                           t.team_name,
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
-                          extR ? `${extR.total_marks}/${extR.max_marks}` : '—',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
+                          extR ? `${extR.total_marks}/${extR.max_marks}` : 'â€”',
                         ]
                       : [
                           t.team_code,
                           t.team_name,
-                          sup ? `${sup.total_marks}/${sup.max_marks}` : '—',
-                          intR ? `${intR.total_marks}/${intR.max_marks}` : '—',
+                          sup ? `${sup.total_marks}/${sup.max_marks}` : 'â€”',
+                          intR ? `${intR.total_marks}/${intR.max_marks}` : 'â€”',
                         ];
                   })
                 );
@@ -914,21 +919,20 @@ export function CoordinatorStudentMarksPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {members.map((m) => {
               const t = teams.find((x) => x.id === m.team_id);
-              const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
-              const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
-              const extR = externalEnabled ? marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer') : undefined;
-              const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
-              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+              const sup = pickStudentMark(m.team_id, m.student_id, 'supervisor');
+              const intR = pickStudentMark(m.team_id, m.student_id, 'internal_reviewer');
+              const vals = [sup?.total_marks, intR?.total_marks].filter((v): v is number => typeof v === 'number');
+              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
               return (
                 <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
-                      {m.student?.register_number || '—'}
+                      {m.student?.register_number || 'â€”'}
                     </span>
-                    <span className="font-mono text-label-sm text-[#6B6370]">{t?.team_code || '—'}</span>
+                    <span className="font-mono text-label-sm text-[#6B6370]">{t?.team_code || 'â€”'}</span>
                   </div>
                   <p className="text-label-lg text-[#3B0764] truncate">{m.student?.profile?.full_name || 'Student'}</p>
-                  <div className={`grid ${externalEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+                  <div className="grid grid-cols-2 gap-2">
                     <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
                       <p className="text-label-sm text-[#6B6370] mb-1">Supervisor</p>
                       {renderSplitChips(sup)}
@@ -937,12 +941,6 @@ export function CoordinatorStudentMarksPage() {
                       <p className="text-label-sm text-[#6B6370] mb-1">Internal</p>
                       {renderSplitChips(intR)}
                     </div>
-                    {externalEnabled && (
-                      <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
-                        <p className="text-label-sm text-[#6B6370] mb-1">External</p>
-                        {renderSplitChips(extR)}
-                      </div>
-                    )}
                   </div>
                   <div className="pt-2 border-t border-[#E5E0EB] flex items-center justify-between">
                     <span className="text-label-sm text-[#6B6370]">Average</span>
@@ -959,14 +957,14 @@ export function CoordinatorStudentMarksPage() {
               const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
               const extR = externalEnabled ? marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer') : undefined;
               const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
-              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
               return (
                 <div key={t.id} className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-3">
                   <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full self-start">
                     {t.team_code}
                   </span>
                   <p className="text-label-lg text-[#3B0764] truncate">{t.team_name}</p>
-                  <div className={`grid ${externalEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+                  <div className="grid grid-cols-2 gap-2">
                     <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
                       <p className="text-label-sm text-[#6B6370] mb-1">Supervisor</p>
                       {renderSplitChips(sup)}
@@ -975,12 +973,6 @@ export function CoordinatorStudentMarksPage() {
                       <p className="text-label-sm text-[#6B6370] mb-1">Internal</p>
                       {renderSplitChips(intR)}
                     </div>
-                    {externalEnabled && (
-                      <div className="p-2.5 rounded-lg bg-[#F9F6FB]">
-                        <p className="text-label-sm text-[#6B6370] mb-1">External</p>
-                        {renderSplitChips(extR)}
-                      </div>
-                    )}
                   </div>
                   <div className="pt-2 border-t border-[#E5E0EB] flex items-center justify-between">
                     <span className="text-label-sm text-[#6B6370]">Average</span>
@@ -1009,22 +1001,20 @@ export function CoordinatorStudentMarksPage() {
             <tbody className="divide-y divide-light-outline-variant/60">
               {members.map((m) => {
                 const t = teams.find((x) => x.id === m.team_id);
-                const sup = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'supervisor');
-                const intR = marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'internal_reviewer');
-                const extR = externalEnabled ? marks.find((x) => x.team_id === m.team_id && x.stage === stage && x.evaluator_role === 'external_reviewer') : undefined;
-                const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
-                const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+                const sup = pickStudentMark(m.team_id, m.student_id, 'supervisor');
+                const intR = pickStudentMark(m.team_id, m.student_id, 'internal_reviewer');
+                const vals = [sup?.total_marks, intR?.total_marks].filter((v): v is number => typeof v === 'number');
+                const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
 
                 return (
                   <tr key={m.id}>
-                    <td className="px-4 py-3 font-mono text-mono-sm text-light-primary">{m.student?.register_number || '—'}</td>
+                    <td className="px-4 py-3 font-mono text-mono-sm text-light-primary">{m.student?.register_number || 'â€”'}</td>
                     <td className="px-4 py-3 text-label-lg text-light-on-surface">{m.student?.profile?.full_name || 'Student'}</td>
                     <td className="px-4 py-3">
-                      <span className="font-mono text-mono-sm text-light-primary">{t?.team_code || '—'}</span>
+                      <span className="font-mono text-mono-sm text-light-primary">{t?.team_code || 'â€”'}</span>
                     </td>
                     <td className="px-4 py-3">{renderSplitChips(sup)}</td>
                     <td className="px-4 py-3">{renderSplitChips(intR)}</td>
-                    {externalEnabled && <td className="px-4 py-3">{renderSplitChips(extR)}</td>}
                     <td className="px-4 py-3 font-mono text-mono-sm font-bold text-light-primary">{avg}</td>
                   </tr>
                 );
@@ -1048,7 +1038,7 @@ export function CoordinatorStudentMarksPage() {
               const intR = marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'internal_reviewer');
               const extR = externalEnabled ? marks.find((m) => m.team_id === t.id && m.stage === stage && m.evaluator_role === 'external_reviewer') : undefined;
               const vals = [sup?.total_marks, intR?.total_marks, extR?.total_marks].filter((v): v is number => typeof v === 'number');
-              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+              const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : 'â€”';
 
               return (
                 <tr key={t.id}>
@@ -1263,7 +1253,7 @@ export function CoordinatorMarksAuditPage() {
       {/* Selected Review Stage Records */}
       <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-headline text-title-md text-[#3B0764]">{stageLabel(selectedStage)} — Evaluation Records</h2>
+          <h2 className="font-headline text-title-md text-[#3B0764]">{stageLabel(selectedStage)} â€” Evaluation Records</h2>
           <span className="text-label-sm text-[#6B6370] font-semibold">{stageMarks.length} record(s)</span>
         </div>
         {stageMarks.length === 0 ? (
@@ -1294,407 +1284,5 @@ export function CoordinatorMarksAuditPage() {
 }
 
 export function CoordinatorSubmissionManagementPage() {
-  const { user } = useAuth();
-  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
-  const toast = useToast();
-  const [searchParams] = useSearchParams();
-  const paramStage = searchParams.get('stage');
-  const [subs, setSubs] = useState<ReviewSubmission[]>([]);
-  const [evaluatedKeys, setEvaluatedKeys] = useState<Set<string>>(new Set());
-  const [verifierNames, setVerifierNames] = useState<Record<string, string>>({});
-  const [coordFilter, setCoordFilter] = useState<string>('all');
-  const [teamFilter, setTeamFilter] = useState<string>('all');
-  const [subSearch, setSubSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'revision_requested'>('all');
-  const [stageFilter, setStageFilter] = useState(
-    paramStage !== null && ['0', '1', '2', '3'].includes(paramStage) ? paramStage : 'all'
-  );
-  useEffect(() => {
-    if (paramStage !== null && ['0', '1', '2', '3'].includes(paramStage)) {
-      setStageFilter(paramStage);
-    }
-  }, [paramStage]);
-  const [loading, setLoading] = useState(true);
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    if (scopeLoading) return;
-    setLoading(true);
-    const [{ data }, { data: coords }, { data: markRows }] = await Promise.all([
-      supabase.from('review_submissions').select('*, team:teams(*)').order('updated_at', { ascending: false }),
-      supabase.from('user_roles').select('user_id, profile:profiles(id, full_name)').eq('role', 'coordinator').eq('is_active', true),
-      supabase.from('review_marks').select('team_id, stage, is_submitted'),
-    ]);
-    const nameMap: Record<string, string> = {};
-    ((coords || []) as unknown as Array<{ user_id: string; profile?: { full_name?: string } }>).forEach((c) => {
-      if (c.profile?.full_name) nameMap[c.user_id] = c.profile.full_name;
-    });
-    const evalSet = new Set<string>();
-    ((markRows || []) as Array<{ team_id: string; stage: number; is_submitted: boolean }>).forEach((m) => {
-      if (m.is_submitted) evalSet.add(`${m.team_id}:${m.stage}`);
-    });
-    const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
-    setVerifierNames(nameMap);
-    setEvaluatedKeys(evalSet);
-    setSubs(((data || []) as ReviewSubmission[]).filter((s) => allow(s.team_id)));
-    setLoading(false);
-  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
-
-  useRealtimeRefresh(['review_submissions', 'review_marks', 'teams'], load);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const updateStatus = async (s: ReviewSubmission, status: ReviewSubmission['status']) => {
-    if (!user || s.team?.verification_coordinator_id !== user.id) {
-      toast.error('Verification Restricted', 'Only the Verification Coordinator assigned to this team can verify Main Review uploads.');
-      return;
-    }
-    if (status === 'revision_requested' && evaluatedKeys.has(`${s.team_id}:${s.stage}`)) {
-      toast.error(
-        'Cannot Reject After Evaluation',
-        'A Supervisor or Reviewer has already submitted marks for this verified upload.'
-      );
-      return;
-    }
-    const { error } = await supabase
-      .from('review_submissions')
-      .update({
-        status,
-        verified_by: status === 'approved' ? user.id : null,
-        verified_at: status === 'approved' ? new Date().toISOString() : null,
-      })
-      .eq('id', s.id);
-    if (error) toast.error('Status Update Failed', error.message);
-    else {
-      toast.success(status === 'approved' ? 'Submission Verified & Approved' : 'Rejected / Revision Requested');
-      await supabase.from('notifications').insert({
-        title:
-          status === 'approved'
-            ? `Stage ${s.stage} PDF Verified & Approved`
-            : `Stage ${s.stage} PDF Rejected — Re-upload Required`,
-        message:
-          status === 'approved'
-            ? `Your Stage ${s.stage} upload (${s.file_name}) was approved by your Verification Coordinator.`
-            : `Your Stage ${s.stage} upload (${s.file_name}) was rejected. Please upload a revised PDF for verification.`,
-        category: 'submission',
-        target_role: 'student',
-        target_team_id: s.team_id,
-        created_by: user.id,
-      });
-      window.dispatchEvent(new Event('portal:data-updated'));
-      void logActivity({
-        actorId: user.id,
-        actorRole: 'coordinator',
-        action: status === 'approved' ? 'submission_verified' : 'submission_revision_requested',
-        entityType: 'review_submissions',
-        entityId: s.id,
-        details: { team_code: s.team?.team_code, stage: s.stage },
-      });
-      load();
-    }
-  };
-
-  if (loading) return <LoadingState />;
-  const coordScopedSubs = subs.filter((s) => {
-    if (isCoordinatorScoped || coordFilter === 'all') return true;
-    return s.team?.verification_coordinator_id === coordFilter;
-  });
-  const uniqueTeams = Array.from(
-    new Map(
-      coordScopedSubs
-        .filter((s) => Boolean(s.team))
-        .map((s) => [s.team_id, s.team!])
-    ).values()
-  ).sort((a, b) => (a.team_code || '').localeCompare(b.team_code || ''));
-  const teamScopedSubs = teamFilter === 'all' ? coordScopedSubs : coordScopedSubs.filter((s) => s.team_id === teamFilter);
-  const stageFiltered = stageFilter === 'all' ? teamScopedSubs : teamScopedSubs.filter((s) => String(s.stage) === stageFilter);
-  const pendingCount = stageFiltered.filter((s) => s.status === 'submitted' || s.status === 'under_review').length;
-  const approvedCount = stageFiltered.filter((s) => s.status === 'approved').length;
-  const rejectedCount = stageFiltered.filter((s) => s.status === 'revision_requested').length;
-  const sq = subSearch.trim().toLowerCase();
-  const filtered = stageFiltered.filter((s) => {
-    if (statusFilter === 'pending' && s.status !== 'submitted' && s.status !== 'under_review') return false;
-    if (statusFilter === 'approved' && s.status !== 'approved') return false;
-    if (statusFilter === 'revision_requested' && s.status !== 'revision_requested') return false;
-    if (sq) {
-      const tc = (s.team?.team_code || '').toLowerCase();
-      const tn = (s.team?.team_name || '').toLowerCase();
-      const fn = (s.file_name || '').toLowerCase();
-      if (!tc.includes(sq) && !tn.includes(sq) && !fn.includes(sq)) return false;
-    }
-    return true;
-  });
-
-  return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-headline text-headline-md text-[#3B0764]">Main Review Upload Verification</h1>
-          <p className="text-body-md text-[#6B6370]">
-            Only each team&apos;s assigned Verification Coordinator can verify Main Review PDFs. Supervisor &amp; Reviewer evaluation unlocks after verification.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 self-start">
-          {!isCoordinatorScoped && (
-            <select
-              value={coordFilter}
-              onChange={(e) => setCoordFilter(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md font-semibold text-[#3B0764]"
-            >
-              <option value="all">All Coordinators</option>
-              {Object.entries(verifierNames).map(([cid, cname]) => (
-                <option key={cid} value={cid}>
-                  Coordinator: {cname}
-                </option>
-              ))}
-            </select>
-          )}
-          <select value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md font-semibold text-[#3B0764]">
-            <option value="all">All Teams ({uniqueTeams.length})</option>
-            {uniqueTeams.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.team_code} — {t.team_name}
-              </option>
-            ))}
-          </select>
-          <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md">
-            <option value="all">All Stages</option>
-            <option value="0">0th Review</option>
-            <option value="1">1st Review</option>
-            <option value="2">2nd Review</option>
-            <option value="3">3rd Review</option>
-          </select>
-          <button
-            type="button"
-            disabled={filtered.length === 0}
-            onClick={() =>
-              exportToExcel(
-                'submission-verification-report',
-                'Main Review Upload Verification',
-                ['Team Code', 'Team Name', 'Stage', 'File Name', 'Status', 'Verifier', 'Uploaded At'],
-                filtered.map((s) => [
-                  s.team?.team_code || '',
-                  s.team?.team_name || '',
-                  `Stage ${s.stage}`,
-                  s.file_name,
-                  s.status.toUpperCase(),
-                  s.team?.verification_coordinator_id ? verifierNames[s.team.verification_coordinator_id] || 'Assigned' : 'Unassigned',
-                  format(new Date(s.uploaded_at), 'dd MMM yyyy, hh:mm a'),
-                ])
-              )
-            }
-            className="px-3 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1 disabled:opacity-45"
-          >
-            <Download className="w-3.5 h-3.5" /> Excel
-          </button>
-          <button
-            type="button"
-            disabled={filtered.length === 0}
-            onClick={() =>
-              exportPrintPdf(
-                'Main Review Upload Verification',
-                `Team-wise Submission Status (${filtered.length} records)`,
-                ['Team Code', 'Team Name', 'Stage', 'File Name', 'Status', 'Verifier'],
-                filtered.map((s) => [
-                  s.team?.team_code || '',
-                  s.team?.team_name || '',
-                  `Stage ${s.stage}`,
-                  s.file_name,
-                  s.status.toUpperCase(),
-                  s.team?.verification_coordinator_id ? verifierNames[s.team.verification_coordinator_id] || 'Assigned' : 'Unassigned',
-                ])
-              )
-            }
-            className="px-3 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1 disabled:opacity-45"
-          >
-            <Download className="w-3.5 h-3.5" /> PDF
-          </button>
-        </div>
-      </div>
-
-      {/* Search & Status Filter Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {[
-            { key: 'all' as const, label: `All (${stageFiltered.length})`, activeCls: 'bg-[#681B91] text-white' },
-            { key: 'pending' as const, label: `Pending (${pendingCount})`, activeCls: 'bg-[#B45309] text-white' },
-            { key: 'approved' as const, label: `Approved (${approvedCount})`, activeCls: 'bg-[#15803D] text-white' },
-            { key: 'revision_requested' as const, label: `Rejected / Redo (${rejectedCount})`, activeCls: 'bg-[#DC2626] text-white' },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setStatusFilter(tab.key)}
-              className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold border transition-colors ${
-                statusFilter === tab.key
-                  ? `${tab.activeCls} border-transparent`
-                  : 'bg-white border-[#E5E0EB] text-[#6B6370] hover:border-[#681B91]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-[#6B6370] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={subSearch}
-            onChange={(e) => setSubSearch(e.target.value)}
-            placeholder="Search team or file..."
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md text-[#3B0764] focus:outline-none focus:border-[#681B91]"
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-5">
-        {(() => {
-          const groupedByTeam = Array.from(
-            filtered.reduce((map, s) => {
-              const list = map.get(s.team_id) || [];
-              list.push(s);
-              map.set(s.team_id, list);
-              return map;
-            }, new Map<string, ReviewSubmission[]>())
-          ).sort((a, b) => (a[1][0]?.team?.team_code || '').localeCompare(b[1][0]?.team?.team_code || ''));
-
-          return groupedByTeam.map(([tid, teamSubs]) => {
-            const tInfo = teamSubs[0]?.team;
-            const verifierId = tInfo?.verification_coordinator_id;
-            const verifierLabel = verifierId ? verifierNames[verifierId] || 'Assigned Coordinator' : 'Unassigned';
-            return (
-              <div key={tid} className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#F0EBF4]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-3 py-0.5 rounded-full">
-                      {tInfo?.team_code || 'Team'}
-                    </span>
-                    <h2 className="font-headline text-title-sm text-[#3B0764]">{tInfo?.team_name || 'Team'}</h2>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#5B1682] font-semibold">
-                      Verifier: {verifierLabel}
-                    </span>
-                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#FAF5FF] text-[#6B6370] font-semibold">
-                      {teamSubs.length} Upload{teamSubs.length === 1 ? '' : 's'}
-                    </span>
-                  </div>
-                </div>
-                {teamSubs.sort((a, b) => a.stage - b.stage).map((s) => {
-          const canVerify = Boolean(user?.id && verifierId && verifierId === user.id);
-          const isApproved = s.status === 'approved';
-          const isRejected = s.status === 'revision_requested';
-          const isEvaluated = evaluatedKeys.has(`${s.team_id}:${s.stage}`);
-          const cardAccent = isApproved
-            ? 'border-[#86EFAC] border-l-4 border-l-[#15803D] bg-[#F0FDF4]/55'
-            : isRejected
-            ? 'border-[#FECACA] border-l-4 border-l-[#DC2626] bg-[#FEF2F2]/65'
-            : 'border-[#E5E0EB] border-l-4 border-l-[#681B91] bg-white';
-          return (
-            <div key={s.id} className={`border rounded-xl p-4 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${cardAccent}`}>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
-                    {s.team?.team_code}
-                  </span>
-                  <span className="text-label-md font-semibold text-[#3B0764]">Stage {s.stage}</span>
-                  <StatusBadge
-                    status={s.status}
-                    label={isApproved ? 'Verified & Approved' : isRejected ? 'Rejected / Revision' : 'Pending Verification'}
-                  />
-                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#5B1682] font-semibold">
-                    Verifier: {verifierLabel}
-                  </span>
-                </div>
-                <p className="text-label-lg text-[#3B0764] mt-1.5">{s.file_name}</p>
-                <p className="text-body-sm text-[#6B6370] mt-0.5 flex items-center gap-1.5">
-                  {isApproved && s.verified_at ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D]" />
-                      <span className="text-[#15803D] font-semibold">
-                        Approved on {format(new Date(s.verified_at), 'dd MMM yyyy, hh:mm a')}
-                      </span>
-                    </>
-                  ) : isRejected ? (
-                    <>
-                      <XCircle className="w-3.5 h-3.5 text-[#DC2626]" />
-                      <span className="text-[#DC2626] font-semibold">
-                        Rejected — awaiting student re-upload
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Clock className="w-3.5 h-3.5 text-[#B45309]" />
-                      <span className="text-[#B45309] font-medium">
-                        Uploaded {format(new Date(s.uploaded_at), 'dd MMM yyyy, hh:mm a')} — awaiting review
-                      </span>
-                    </>
-                  )}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const url = await getSignedFileUrl('review-submissions', s.file_path);
-                    setPreviewUrl(url);
-                    setPreviewOpen(true);
-                  }}
-                  className="px-3 py-1.5 rounded-full border border-[#D9D2E3] bg-white text-label-md text-[#681B91] font-semibold hover:bg-[#FAF5FF] inline-flex items-center gap-1"
-                >
-                  <Eye className="w-4 h-4" /> Preview
-                </button>
-                {canVerify ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={isApproved}
-                      onClick={() => updateStatus(s, 'approved')}
-                      className={`px-3.5 py-1.5 rounded-full text-label-md font-bold inline-flex items-center gap-1 ${
-                        isApproved
-                          ? 'bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC] cursor-default'
-                          : 'bg-[#15803D] text-white hover:bg-[#166534]'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-4 h-4" /> {isApproved ? 'Approved' : 'Verify & Approve'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isRejected || isEvaluated}
-                      title={isEvaluated ? 'Locked: Supervisor or Reviewer has already submitted marks for this stage' : undefined}
-                      onClick={() => updateStatus(s, 'revision_requested')}
-                      className={`px-3.5 py-1.5 rounded-full text-label-md font-bold inline-flex items-center gap-1 ${
-                        isRejected
-                          ? 'bg-[#FEE2E2] text-[#DC2626] border border-[#FECACA] cursor-default'
-                          : isEvaluated
-                          ? 'bg-[#F3EFF6] text-[#6B6370] border border-[#E5E0EB] cursor-not-allowed opacity-75'
-                          : 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
-                      }`}
-                    >
-                      {isEvaluated ? <Lock className="w-3.5 h-3.5" /> : <XCircle className="w-4 h-4" />}
-                      {isRejected ? 'Rejected' : isEvaluated ? 'Evaluated • Locked' : 'Reject / Redo'}
-                    </button>
-                  </>
-                ) : (
-                  <span className="px-3 py-1.5 rounded-full bg-[#FEF3C7] text-[#B45309] text-label-sm font-bold inline-flex items-center gap-1">
-                    <Lock className="w-3.5 h-3.5" />
-                    {verifierId ? `Locked to ${verifierLabel}` : 'Assign Verifier in Team Mgmt'}
-                  </span>
-                )}
-              </div>
-            </div>
-          );
-                })}
-              </div>
-            );
-          });
-        })()}
-      </div>
-
-      <PdfPreviewModal open={previewOpen} onClose={() => setPreviewOpen(false)} title="Submission PDF" url={previewUrl} />
-    </div>
-  );
+  return <CoordinatorReviewUploadsMatrix />;
 }

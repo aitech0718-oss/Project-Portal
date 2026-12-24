@@ -248,10 +248,22 @@ export interface ReviewCriterion {
   display_order: number;
 }
 
+export interface ReviewUploadRequirement {
+  id: string;
+  stage: 0 | 1 | 2 | 3;
+  title: string;
+  template_id?: string | null;
+  coordinator_id?: string | null;
+  is_required: boolean;
+  created_at: string;
+  template?: TemplateItem | null;
+}
+
 export interface ReviewSubmission {
   id: string;
   team_id: string;
   stage: 0 | 1 | 2 | 3;
+  requirement_id?: string | null;
   file_name: string;
   file_path: string;
   file_size_bytes: number;

@@ -818,37 +818,64 @@ export function SupervisorAttendancePage() {
         })()}
       </div>
 
-      <div className="bg-light-surface border border-light-outline-variant rounded-md p-5 shadow-card">
-        <h2 className="font-headline text-title-md text-light-on-surface flex items-center gap-2 mb-3">
-          <CalendarCheck className="w-5 h-5 text-light-primary" />
-          Recent Attendance History
-        </h2>
-        {history.length === 0 ? (
-          <p className="text-body-md text-light-on-surface-variant">No attendance records yet for this team.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-light-outline-variant text-label-md text-light-on-surface-variant">
-                  <th className="py-2 pr-4">Date</th>
-                  <th className="py-2 pr-4">Student</th>
-                  <th className="py-2 pr-4">Register No</th>
-                  <th className="py-2">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-light-outline-variant/60">
-                {history.map((h) => (
-                  <tr key={h.id}>
-                    <td className="py-2.5 pr-4 text-body-md">{format(new Date(h.attendance_date), 'dd MMM yyyy')}</td>
-                    <td className="py-2.5 pr-4 text-body-md">{h.student?.profile?.full_name}</td>
-                    <td className="py-2.5 pr-4 font-mono text-mono-sm">{h.student?.register_number}</td>
-                    <td className="py-2.5"><StatusBadge status={h.status} /></td>
+      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h2 className="font-headline text-title-md text-[#3B0764] flex items-center gap-2">
+            <CalendarCheck className="w-5 h-5 text-[#681B91]" />
+            Review-wise Team Attendance (Team ID Order)
+          </h2>
+          <span className="text-label-sm text-[#6B6370]">
+            {date ? `Scheduled Date: ${format(new Date(date), 'dd MMM yyyy')}` : 'Select a review schedule above'}
+          </span>
+        </div>
+        {(() => {
+          const sortedTeams = [...teams].sort((a, b) => a.team_code.localeCompare(b.team_code));
+          const roster = sortedTeams.flatMap((t) =>
+            (teamMembersMap[t.id] || []).map((mem) => {
+              const rec = date
+                ? allAttendance.find(
+                    (a) => a.team_id === t.id && a.student_id === mem.student_id && a.attendance_date === date
+                  )
+                : undefined;
+              return {
+                key: `${t.id}-${mem.student_id}`,
+                teamCode: t.team_code,
+                name: mem.student?.profile?.full_name || 'Student',
+                regNo: mem.student?.register_number || '—',
+                status: (rec?.status || 'pending') as AttendanceRecord['status'] | 'pending',
+              };
+            })
+          );
+          if (roster.length === 0) {
+            return <p className="text-body-md text-[#6B6370]">No team members found.</p>;
+          }
+          return (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E5E0EB] text-label-sm text-[#6B6370] uppercase">
+                    <th className="py-2 pr-4">Team ID</th>
+                    <th className="py-2 pr-4">Register No</th>
+                    <th className="py-2 pr-4">Student</th>
+                    <th className="py-2">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                </thead>
+                <tbody className="divide-y divide-[#EFEAF4] text-body-sm">
+                  {roster.map((r) => (
+                    <tr key={r.key}>
+                      <td className="py-2.5 pr-4 font-mono font-bold text-[#681B91]">{r.teamCode}</td>
+                      <td className="py-2.5 pr-4 font-mono text-[#6B6370]">{r.regNo}</td>
+                      <td className="py-2.5 pr-4 font-medium text-[#3B0764]">{r.name}</td>
+                      <td className="py-2.5">
+                        <StatusBadge status={r.status} label={r.status === 'pending' ? 'Not Marked' : undefined} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
       </div>
 
         </>

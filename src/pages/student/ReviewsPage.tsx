@@ -14,7 +14,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { FileUploadField } from '@/components/ui/FileUploadField';
 import { Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { ReviewSchedule, ReviewSubmission, ReviewMarks, ReviewRemark, AcademicSettings, SdgSubmission, Meeting } from '@/types/database';
+import type { ReviewSchedule, ReviewSubmission, ReviewUploadRequirement, ReviewMarks, ReviewRemark, AcademicSettings, SdgSubmission, Meeting } from '@/types/database';
 
 export function ReviewsPage() {
   const { teamId, user } = useAuth();
@@ -29,6 +29,8 @@ export function ReviewsPage() {
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
+  const [uploadReqs, setUploadReqs] = useState<ReviewUploadRequirement[]>([]);
+  const [selectedReqId, setSelectedReqId] = useState<string>('');
   const [sdgSubmissions, setSdgSubmissions] = useState<SdgSubmission[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [remarks, setRemarks] = useState<ReviewRemark[]>([]);
@@ -76,14 +78,16 @@ export function ReviewsPage() {
     }
 
     if (teamId) {
-      const [subRes, mrkRes, remRes, sdgRes, mtgRes] = await Promise.all([
+      const [subRes, reqRes, mrkRes, remRes, sdgRes, mtgRes] = await Promise.all([
         supabase.from('review_submissions').select('*').eq('team_id', teamId),
+        supabase.from('review_upload_requirements').select('*, template:templates(*)').order('created_at'),
         supabase.from('review_marks').select('*').eq('team_id', teamId),
         supabase.from('review_remarks').select('*, author:profiles(full_name)').eq('team_id', teamId),
         supabase.from('sdg_submissions').select('*').eq('team_id', teamId).order('created_at', { ascending: false }),
         supabase.from('meetings').select('*').eq('team_id', teamId).order('meeting_date', { ascending: false }),
       ]);
       setSubmissions((subRes.data || []) as ReviewSubmission[]);
+      setUploadReqs((reqRes.data || []) as ReviewUploadRequirement[]);
       setMarks((mrkRes.data || []) as ReviewMarks[]);
       setRemarks((remRes.data || []) as ReviewRemark[]);
       setMeetings(((mtgRes.data || []) as Meeting[]).filter((m) => m.is_published !== false));
@@ -139,28 +143,33 @@ export function ReviewsPage() {
       return;
     }
 
-    const existing = submissions.find((s) => s.stage === stageToSave);
+    const stageReqs = uploadReqs.filter((r) => r.stage === stageToSave);
+    const reqIdToSave = stageReqs.length > 0 ? (selectedReqId || stageReqs[0].id) : null;
+    const existing = reqIdToSave
+      ? submissions.find((s) => s.stage === stageToSave && s.requirement_id === reqIdToSave)
+      : submissions.find((s) => s.stage === stageToSave && !s.requirement_id);
     setUploading(true);
     try {
       const uploaded = await uploadBucketFile('review-submissions', `${teamId}/${trackToSave}`, file);
       const nextVersion = existing ? existing.version + 1 : 1;
 
-      const { error } = await supabase.from('review_submissions').upsert(
-        {
-          team_id: teamId,
-          stage: stageToSave,
-          review_type: trackToSave,
-          file_name: uploaded.fileName,
-          file_path: uploaded.path,
-          file_size_bytes: uploaded.size,
-          mime_type: uploaded.mimeType,
-          version: nextVersion,
-          status: 'submitted',
-          sdg_submission_id: selectedSdgId || sdgSubmissions[0]?.id || null,
-          uploaded_by: user.id,
-        },
-        { onConflict: 'team_id,stage' }
-      );
+      const payload = {
+        team_id: teamId,
+        stage: stageToSave,
+        requirement_id: reqIdToSave,
+        review_type: trackToSave,
+        file_name: uploaded.fileName,
+        file_path: uploaded.path,
+        file_size_bytes: uploaded.size,
+        mime_type: uploaded.mimeType,
+        version: nextVersion,
+        status: 'submitted' as const,
+        sdg_submission_id: selectedSdgId || sdgSubmissions[0]?.id || null,
+        uploaded_by: user.id,
+      };
+      const { error } = existing
+        ? await supabase.from('review_submissions').update(payload).eq('id', existing.id)
+        : await supabase.from('review_submissions').insert(payload);
       if (error) throw error;
 
       toast.success('Review PDF Uploaded', `Stage ${stageToSave} submission saved (v${nextVersion}).`);
@@ -255,7 +264,14 @@ export function ReviewsPage() {
   const activeSch = activeScheduleId ? schedules.find((s) => s.id === activeScheduleId) || null : null;
   const activeEvaluatorRoles = activeEvaluatorRolesFor();
   const activeStage = activeSch ? activeSch.stage : null;
-  const activeSub = activeStage !== null ? submissions.find((s) => s.stage === activeStage) || null : null;
+  const activeStageReqs = activeStage !== null ? uploadReqs.filter((r) => r.stage === activeStage) : [];
+  const effectiveReqId = activeStageReqs.length > 0 ? (activeStageReqs.some((r) => r.id === selectedReqId) ? selectedReqId : activeStageReqs[0].id) : null;
+  const activeSub =
+    activeStage !== null
+      ? (effectiveReqId
+          ? submissions.find((s) => s.stage === activeStage && s.requirement_id === effectiveReqId)
+          : submissions.find((s) => s.stage === activeStage && !s.requirement_id) || submissions.find((s) => s.stage === activeStage)) || null
+      : null;
   const activeMarks = activeStage !== null ? marks.filter((m) => m.stage === activeStage && m.is_submitted) : [];
   const activeRemarks = activeStage !== null ? remarks.filter((r) => r.stage === activeStage) : [];
   const marksCompletedForUpload =
@@ -607,6 +623,47 @@ export function ReviewsPage() {
                 </div>
               )}
             </div>
+
+            {/* Required Upload Slots & Linked Templates */}
+            {activeStageReqs.length > 0 && (
+              <div className="p-3.5 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB] flex flex-col gap-2">
+                <span className="text-label-sm font-bold text-[#3B0764] uppercase">Required Upload Slots</span>
+                <div className="flex flex-wrap gap-2">
+                  {activeStageReqs.map((req) => {
+                    const slotSub = submissions.find((s) => s.stage === activeStage && s.requirement_id === req.id);
+                    const isSel = effectiveReqId === req.id;
+                    return (
+                      <div key={req.id} className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedReqId(req.id)}
+                          className={`px-3 py-1.5 rounded-full text-label-sm font-bold border transition-colors ${
+                            isSel
+                              ? 'bg-[#681B91] text-white border-[#681B91]'
+                              : 'bg-white text-[#3B0764] border-[#D9D2E3] hover:border-[#681B91]'
+                          }`}
+                        >
+                          {req.title} {slotSub ? `(${slotSub.status === 'approved' ? 'Verified' : 'Uploaded'})` : '• Missing'}
+                        </button>
+                        {req.template?.file_path && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const url = await getSignedFileUrl('templates', req.template!.file_path);
+                              window.open(url, '_blank');
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-[#EFE2FA] text-[#5B1682] text-[11px] font-bold hover:bg-[#D8B4FE]"
+                            title={`Download ${req.template.title}`}
+                          >
+                            Template
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Current PDF + View Only */}
             {activeSub && (

@@ -1,13 +1,14 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Eye, Download, FileText, CheckCircle2 } from 'lucide-react';
+import { Eye, FileText, Download, Search } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useToast } from '@/contexts/ToastContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { getSignedFileUrl } from '@/services/storageService';
+import { exportToExcel } from '@/services/exportService';
 import { PdfPreviewModal } from '@/components/ui/Modal';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
-import type { Project, ReviewSubmission, Team } from '@/types/database';
+import type { ReviewSchedule, ReviewSubmission, ReviewUploadRequirement, Team } from '@/types/database';
 
 interface VerifiedUploadsViewProps {
   teams: Team[];
@@ -17,11 +18,14 @@ interface VerifiedUploadsViewProps {
 
 export function VerifiedUploadsView({ teams, title, subtitle }: VerifiedUploadsViewProps) {
   const toast = useToast();
+  const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
   const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
-  const [projectMap, setProjectMap] = useState<Record<string, Project>>({});
+  const [requirements, setRequirements] = useState<ReviewUploadRequirement[]>([]);
+  const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
   const [supMap, setSupMap] = useState<Record<string, string>>({});
   const [revMap, setRevMap] = useState<Record<string, string>>({});
-  const [stageFilter, setStageFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'verified' | 'missing'>('all');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -34,14 +38,15 @@ export function VerifiedUploadsView({ teams, title, subtitle }: VerifiedUploadsV
       setLoading(false);
       return;
     }
-    const [subRes, allocRes, sRes, rRes] = await Promise.all([
+    const [subRes, reqRes, schRes, sRes, rRes] = await Promise.all([
       supabase
         .from('review_submissions')
         .select('*')
         .in('team_id', tIds)
-        .eq('status', 'approved')
-        .order('stage'),
-      supabase.from('project_allocations').select('team_id, project:projects(*)').in('team_id', tIds),
+        .eq('stage', stage)
+        .eq('status', 'approved'),
+      supabase.from('review_upload_requirements').select('*, template:templates(*)').eq('stage', stage).order('created_at'),
+      supabase.from('review_schedules').select('*').eq('stage', stage).eq('is_published', true),
       supabase.from('supervisor_allocations').select('team_id, faculty:faculty(profile:profiles(full_name))').in('team_id', tIds),
       supabase
         .from('reviewer_allocations')
@@ -50,10 +55,6 @@ export function VerifiedUploadsView({ teams, title, subtitle }: VerifiedUploadsV
         .eq('reviewer_type', 'internal'),
     ]);
 
-    const pMap: Record<string, Project> = {};
-    ((allocRes.data || []) as unknown as Array<{ team_id: string; project?: Project }>).forEach((a) => {
-      if (a.project) pMap[a.team_id] = a.project;
-    });
     const spMap: Record<string, string> = {};
     ((sRes.data || []) as unknown as Array<{ team_id: string; faculty?: { profile?: { full_name?: string } } }>).forEach((r) => {
       if (r.faculty?.profile?.full_name) spMap[r.team_id] = r.faculty.profile.full_name;
@@ -63,29 +64,19 @@ export function VerifiedUploadsView({ teams, title, subtitle }: VerifiedUploadsV
       if (r.reviewer_profile?.full_name) rvMap[r.team_id] = r.reviewer_profile.full_name;
     });
 
-    setProjectMap(pMap);
     setSupMap(spMap);
     setRevMap(rvMap);
     setSubmissions((subRes.data || []) as ReviewSubmission[]);
+    setRequirements((reqRes.data || []) as ReviewUploadRequirement[]);
+    setSchedules((schRes.data || []) as ReviewSchedule[]);
     setLoading(false);
-  }, [teams]);
+  }, [teams, stage]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  useRealtimeRefresh(['review_submissions', 'teams', 'project_allocations'], load);
-
-  const groupedSections = useMemo(() => {
-    const sortedTeams = [...teams].sort((a, b) => a.team_code.localeCompare(b.team_code));
-    const map = new Map<string, Team[]>();
-    sortedTeams.forEach((t) => {
-      const key = `${t.department || 'IT'} ${t.section || 'A'}`;
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(t);
-    });
-    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [teams]);
+  useRealtimeRefresh(['review_submissions', 'review_upload_requirements', 'teams'], load);
 
   const openPreview = async (sub: ReviewSubmission, teamCode: string) => {
     try {
@@ -98,7 +89,60 @@ export function VerifiedUploadsView({ teams, title, subtitle }: VerifiedUploadsV
     }
   };
 
+  const slots = useMemo(() => {
+    if (requirements.length > 0) return requirements;
+    return [
+      {
+        id: '__default__',
+        stage,
+        title: 'Review PDF',
+        is_required: true,
+        created_at: '',
+      } as ReviewUploadRequirement,
+    ];
+  }, [requirements, stage]);
+
+  const findSubForSlot = (teamId: string, reqId: string) => {
+    if (reqId === '__default__') {
+      return submissions.find((s) => s.team_id === teamId && !s.requirement_id) || submissions.find((s) => s.team_id === teamId) || null;
+    }
+    return submissions.find((s) => s.team_id === teamId && s.requirement_id === reqId) || null;
+  };
+
+  const groupedSections = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filteredTeams = [...teams]
+      .filter((t) => {
+        if (q) {
+          const hit =
+            t.team_code.toLowerCase().includes(q) ||
+            t.team_name.toLowerCase().includes(q) ||
+            (supMap[t.id] || '').toLowerCase().includes(q) ||
+            (revMap[t.id] || '').toLowerCase().includes(q);
+          if (!hit) return false;
+        }
+        if (statusFilter !== 'all') {
+          const hasAll = slots.every((sl) => Boolean(findSubForSlot(t.id, sl.id)));
+          if (statusFilter === 'verified' && !hasAll) return false;
+          if (statusFilter === 'missing' && hasAll) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.team_code.localeCompare(b.team_code));
+
+    const map = new Map<string, Team[]>();
+    filteredTeams.forEach((t) => {
+      const key = `${t.department || 'IT'} ${t.section || 'A'}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(t);
+    });
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [teams, search, statusFilter, slots, submissions, supMap, revMap]);
+
   if (loading) return <LoadingState message="Loading Coordinator-verified uploads..." />;
+
+  const stageSch = schedules[0] || null;
+  const stageLabel = stage === 0 ? 'Zeroth Review' : stage === 1 ? 'First Review' : stage === 2 ? 'Second Review' : 'Third Review';
 
   return (
     <div className="flex flex-col gap-5">
@@ -107,105 +151,142 @@ export function VerifiedUploadsView({ teams, title, subtitle }: VerifiedUploadsV
           <h1 className="font-headline text-headline-md text-[#3B0764]">{title}</h1>
           <p className="text-body-md text-[#6B6370]">{subtitle}</p>
         </div>
-        <select
-          value={stageFilter}
-          onChange={(e) => setStageFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-xl border border-[#D9D2E3] bg-white text-body-md text-[#3B0764] self-start"
+        <button
+          type="button"
+          disabled={teams.length === 0}
+          onClick={() => {
+            const headers = ['Section', 'Team', 'Supervisor', 'Reviewer', ...slots.map((s) => s.title)];
+            const rows = groupedSections.flatMap(([sec, secTeams]) =>
+              secTeams.map((t) => [
+                sec,
+                t.team_code,
+                supMap[t.id] || 'Unassigned',
+                revMap[t.id] || 'Unassigned',
+                ...slots.map((sl) => findSubForSlot(t.id, sl.id)?.file_name || 'Missing'),
+              ])
+            );
+            exportToExcel(`verified_uploads_stage_${stage}`, `${stageLabel} Verified Uploads`, headers, rows);
+          }}
+          className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 self-start disabled:opacity-45"
         >
-          <option value="all">All Review Stages</option>
-          <option value="0">0th Review</option>
-          <option value="1">1st Review</option>
-          <option value="2">2nd Review</option>
-          <option value="3">3rd Review</option>
-        </select>
+          <Download className="w-3.5 h-3.5" /> Export Excel
+        </button>
       </div>
 
-      {teams.length === 0 ? (
-        <EmptyState icon={FileText} title="No Assigned Teams" description="No teams are assigned to you yet." />
+      {/* Stat Summary Row */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="bg-white border border-[#E5E0EB] rounded-xl p-3.5 shadow-card">
+          <p className="font-headline text-title-lg font-bold text-[#3B0764]">{teams.length}</p>
+          <p className="text-label-sm text-[#6B6370]">teams shown</p>
+        </div>
+        <div className="bg-white border border-[#E5E0EB] rounded-xl p-3.5 shadow-card">
+          <p className="font-headline text-title-lg font-bold text-[#3B0764]">{schedules.length > 0 ? teams.length : 0}</p>
+          <p className="text-label-sm text-[#6B6370]">{stageLabel.toLowerCase()} scheduled</p>
+        </div>
+        {slots.map((sl) => {
+          const cnt = teams.filter((t) => Boolean(findSubForSlot(t.id, sl.id))).length;
+          return (
+            <div key={sl.id} className="bg-white border border-[#E5E0EB] rounded-xl p-3.5 shadow-card">
+              <p className="font-headline text-title-lg font-bold text-[#681B91]">{cnt}</p>
+              <p className="text-label-sm text-[#6B6370] truncate">{sl.title}</p>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 shadow-card flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <select
+          value={stage}
+          onChange={(e) => setStage(Number(e.target.value) as 0 | 1 | 2 | 3)}
+          className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
+        >
+          <option value={0}>Zeroth Review</option>
+          <option value={1}>First Review</option>
+          <option value={2}>Second Review</option>
+          <option value={3}>Third Review</option>
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as 'all' | 'verified' | 'missing')}
+          className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
+        >
+          <option value="all">All statuses</option>
+          <option value="verified">All Verified</option>
+          <option value="missing">Missing Uploads</option>
+        </select>
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-[#6B6370] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Team / supervisor / reviewer"
+            className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D9D2E3] text-body-sm text-[#3B0764] focus:outline-none focus:border-[#681B91]"
+          />
+        </div>
+      </div>
+
+      {groupedSections.length === 0 ? (
+        <EmptyState icon={FileText} title="No Teams Found" description="No assigned teams match the selected filters." />
       ) : (
         <div className="flex flex-col gap-6">
           {groupedSections.map(([sectionLabel, secTeams]) => (
-            <div key={sectionLabel} className="flex flex-col gap-3">
-              <h2 className="font-headline text-title-sm text-[#3B0764] font-bold tracking-wide px-1">
-                {sectionLabel}
-              </h2>
-              <div className="flex flex-col gap-3">
-                {secTeams.map((t) => {
-                  const proj = projectMap[t.id];
-                  const teamSubs = submissions.filter(
-                    (s) => s.team_id === t.id && (stageFilter === 'all' || String(s.stage) === stageFilter)
-                  );
-                  return (
-                    <div key={t.id} className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
-                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                        <div>
-                          <p className="text-label-lg text-[#3B0764]">
-                            <span className="font-mono font-bold text-[#681B91]">{t.team_code}</span>
-                            {' — '}
-                            {proj ? `${proj.project_code} - ${proj.title}` : t.team_name}
-                          </p>
-                          <p className="text-body-sm text-[#6B6370] mt-0.5">
-                            Supervisor: {supMap[t.id] || 'Unassigned'} &bull; Reviewer: {revMap[t.id] || 'Unassigned'}
-                          </p>
-                        </div>
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-label-sm font-bold shrink-0 self-start ${
-                            teamSubs.length > 0 ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#F3EFF6] text-[#6B6370]'
-                          }`}
-                        >
-                          {teamSubs.length} verified upload{teamSubs.length === 1 ? '' : 's'}
-                        </span>
-                      </div>
-
-                      {teamSubs.length === 0 ? (
-                        <p className="text-body-sm text-[#B45309] font-medium">
-                          Missing / No Coordinator-verified uploads yet
-                        </p>
-                      ) : (
-                        <div className="flex flex-col gap-2">
-                          {teamSubs.map((s) => (
-                            <div
-                              key={s.id}
-                              className="p-3 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                            >
-                              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                                <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">
-                                  Stage {s.stage}
-                                </span>
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[11px] font-bold">
-                                  <CheckCircle2 className="w-3 h-3" /> Verified
-                                </span>
-                                <span className="text-label-md text-[#3B0764] font-semibold truncate">{s.file_name}</span>
-                                <span className="text-[11px] text-[#6B6370]">
-                                  v{s.version} &bull; {format(new Date(s.updated_at), 'dd MMM yyyy')}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => openPreview(s, t.team_code)}
-                                  className="px-3 py-1 rounded-full border border-[#D9D2E3] bg-white text-label-sm text-[#681B91] font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1"
-                                >
-                                  <Eye className="w-3.5 h-3.5" /> Preview
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    const url = await getSignedFileUrl('review-submissions', s.file_path);
-                                    window.open(url, '_blank');
-                                  }}
-                                  className="px-3 py-1 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1"
-                                >
-                                  <Download className="w-3.5 h-3.5" /> Download
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+            <div key={sectionLabel} className="flex flex-col gap-2.5">
+              <h2 className="font-headline text-title-sm text-[#3B0764] font-bold tracking-wide px-1">{sectionLabel}</h2>
+              <div className="bg-white border border-[#E5E0EB] rounded-2xl shadow-card overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-[#FAF8FC] border-b border-[#E5E0EB] text-[11px] font-bold uppercase tracking-wider text-[#6B6370]">
+                      <th rowSpan={2} className="px-4 py-2.5 align-bottom">Team</th>
+                      <th rowSpan={2} className="px-4 py-2.5 align-bottom">Supervisor</th>
+                      <th rowSpan={2} className="px-4 py-2.5 align-bottom">Reviewer</th>
+                      <th rowSpan={2} className="px-4 py-2.5 align-bottom">{stageLabel}</th>
+                      <th colSpan={slots.length} className="px-4 py-2 text-center border-l border-[#E5E0EB] text-[#3B0764]">
+                        Verified Uploads
+                      </th>
+                    </tr>
+                    <tr className="bg-[#FAF8FC] border-b border-[#E5E0EB] text-[11px] font-semibold text-[#6B6370]">
+                      {slots.map((sl) => (
+                        <th key={sl.id} className="px-3.5 py-1.5 border-l border-[#E5E0EB]/60">{sl.title}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFEAF4] text-body-sm">
+                    {secTeams.map((t) => (
+                      <tr key={t.id} className="hover:bg-[#FAF5FF]/40">
+                        <td className="px-4 py-3 font-mono font-bold text-[#681B91] whitespace-nowrap">{t.team_code}</td>
+                        <td className="px-4 py-3 text-[#3B0764] whitespace-nowrap">{supMap[t.id] || 'Unassigned'}</td>
+                        <td className="px-4 py-3 text-[#3B0764] whitespace-nowrap">{revMap[t.id] || 'Unassigned'}</td>
+                        <td className="px-4 py-3 text-[12px] text-[#6B6370] whitespace-nowrap">
+                          <span className="font-semibold text-[#3B0764] block">{stageLabel}</span>
+                          {stageSch?.scheduled_date ? format(new Date(stageSch.scheduled_date), 'dd MMM yyyy') : 'Scheduled'}
+                        </td>
+                        {slots.map((sl) => {
+                          const sub = findSubForSlot(t.id, sl.id);
+                          return (
+                            <td key={sl.id} className="px-3.5 py-3 border-l border-[#F3EFF6] align-top">
+                              {sub ? (
+                                <div className="flex flex-col gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => openPreview(sub, t.team_code)}
+                                    className="inline-flex items-center gap-1 text-label-sm font-bold text-[#681B91] hover:underline self-start"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" /> Preview
+                                  </button>
+                                  <span className="text-[11px] text-[#6B6370] truncate max-w-[160px]">{sub.file_name}</span>
+                                </div>
+                              ) : (
+                                <span className="text-label-sm font-semibold text-[#B45309]">Missing</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           ))}
