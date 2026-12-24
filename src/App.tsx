@@ -174,14 +174,7 @@ const SupervisorReviewsHub = () => (
   />
 );
 
-const SupervisorMarksHub = () => (
-  <TabbedHub
-    tabs={[
-      { id: 'sup-marks', label: 'Supervisor Marks', path: '/supervisor/marks', render: () => <SupervisorMarksPage /> },
-      { id: 'int-marks', label: 'Internal Reviewer Marks', path: '/supervisor/internal-marks', render: () => <SupervisorInternalMarksPage /> },
-    ]}
-  />
-);
+const SupervisorMarksHub = () => <SupervisorMarksPage />;
 
 const SupervisorResearchHub = () => (
   <TabbedHub
@@ -415,7 +408,7 @@ export default function App() {
               <Route path="review-management" element={<SupervisorReviewsHub />} />
               <Route path="submissions" element={<SupervisorSubmissionsPage />} />
               <Route path="marks" element={<SupervisorMarksHub />} />
-              <Route path="internal-marks" element={<SupervisorMarksHub />} />
+              <Route path="internal-marks" element={<Navigate to="/supervisor/marks" replace />} />
               <Route path="marks-overview" element={<SupervisorMarksOverviewPage />} />
               <Route path="sdg-publications" element={<SupervisorResearchHub />} />
               <Route path="reports" element={<SupervisorResearchHub />} />

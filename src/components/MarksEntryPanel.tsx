@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Save, Lock, CheckCircle2, Award, Eye, Edit3, Search, ArrowRight, Users, Copy } from 'lucide-react';
+import { Save, Lock, CheckCircle2, Award, Eye, Edit3, Search, ArrowRight, Copy, Plus, Trash2, FileUp } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
@@ -11,7 +11,7 @@ import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
 import { ConfirmDialog, Modal } from '@/components/ui/Modal';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { EvaluatorRole, ReviewMarks, ReviewSchedule, Team, TeamMemberWithStudent } from '@/types/database';
+import type { EvaluatorRole, ReviewMarks, ReviewSchedule, ReviewUploadRequirement, Team, TeamMemberWithStudent, TemplateItem } from '@/types/database';
 
 interface MarksEntryPanelProps {
   teams: Team[];
@@ -47,6 +47,11 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const [historyMarks, setHistoryMarks] = useState<ReviewMarks[]>([]);
   const [historySearch, setHistorySearch] = useState('');
   const [historyStageFilter, setHistoryStageFilter] = useState<string>('all');
+  const [uploadReqs, setUploadReqs] = useState<ReviewUploadRequirement[]>([]);
+  const [templates, setTemplates] = useState<TemplateItem[]>([]);
+  const [newReqTitle, setNewReqTitle] = useState('');
+  const [newReqTemplateId, setNewReqTemplateId] = useState('');
+  const [addingReq, setAddingReq] = useState(false);
 
   const loadHistory = useCallback(async () => {
     const tIds = teams.map((t) => t.id);
@@ -133,7 +138,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
       return;
     }
     setLoadingExisting(true);
-    const [{ data: memRows }, { data: markRows }, { data: remRow }] = await Promise.all([
+    const [{ data: memRows }, { data: markRows }, { data: remRow }, { data: reqRows }, { data: tmplRows }] = await Promise.all([
       supabase
         .from('team_members')
         .select('*, student:students(*, profile:profiles(*))')
@@ -153,7 +158,15 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle(),
+      supabase
+        .from('review_upload_requirements')
+        .select('*, template:templates(*)')
+        .eq('stage', stage)
+        .order('created_at'),
+      supabase.from('templates').select('*').order('title'),
     ]);
+    setUploadReqs((reqRows || []) as ReviewUploadRequirement[]);
+    setTemplates((tmplRows || []) as TemplateItem[]);
 
     const mems = ((memRows || []) as TeamMemberWithStudent[]).sort((a, b) =>
       (a.student?.register_number || '').localeCompare(b.student?.register_number || '')
@@ -556,6 +569,97 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
                       {label}
                     </button>
                   ))}
+              </div>
+
+              {/* Select Required Files to Upload for this Stage */}
+              <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-lg bg-[#EFE2FA] text-[#681B91] flex items-center justify-center shrink-0">
+                      <FileUp className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <p className="text-label-md font-bold text-[#3B0764]">
+                        Select Files Required to Upload (Stage {stage})
+                      </p>
+                      <p className="text-[11px] text-[#6B6370]">
+                        Choose which documents students must upload after evaluation for Stage {stage}.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {uploadReqs.length === 0 ? (
+                      <span className="text-[11px] text-[#6B6370]">Default: Review PDF</span>
+                    ) : (
+                      uploadReqs.map((r) => (
+                        <span
+                          key={r.id}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FAF5FF] border border-[#D8B4FE] text-label-sm font-semibold text-[#5B1682]"
+                        >
+                          {r.title}
+                          {r.template?.title && <span className="text-[10px] text-[#6B6370]">({r.template.title})</span>}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await supabase.from('review_upload_requirements').delete().eq('id', r.id);
+                              toast.success('Removed File Requirement');
+                              loadExisting();
+                            }}
+                            className="text-[#B91C1C] hover:opacity-75"
+                            title="Remove"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={newReqTitle}
+                    onChange={(e) => setNewReqTitle(e.target.value)}
+                    placeholder={`e.g. Stage ${stage} PPT, Literature Survey, Review Report`}
+                    className="flex-1 px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
+                  />
+                  <select
+                    value={newReqTemplateId}
+                    onChange={(e) => setNewReqTemplateId(e.target.value)}
+                    className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
+                  >
+                    <option value="">Optional Template</option>
+                    {templates.map((tm) => (
+                      <option key={tm.id} value={tm.id}>{tm.title}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={addingReq || !newReqTitle.trim()}
+                    onClick={async () => {
+                      if (!user || !newReqTitle.trim()) return;
+                      setAddingReq(true);
+                      const { error } = await supabase.from('review_upload_requirements').insert({
+                        stage,
+                        title: newReqTitle.trim(),
+                        template_id: newReqTemplateId || null,
+                        coordinator_id: user.id,
+                        is_required: true,
+                      });
+                      setAddingReq(false);
+                      if (error) toast.error('Failed to Add', error.message);
+                      else {
+                        toast.success('Upload File Added', `Added "${newReqTitle.trim()}" for Stage ${stage}.`);
+                        setNewReqTitle('');
+                        setNewReqTemplateId('');
+                        loadExisting();
+                      }
+                    }}
+                    className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 self-start disabled:opacity-45"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add File
+                  </button>
+                </div>
               </div>
 
               {/* Minimized Summary vs Full Multi-Member Scoring Workspace */}
