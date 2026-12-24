@@ -41,7 +41,19 @@ export function CoordinatorReviewUploadsMatrix() {
   const [sortOrder, setSortOrder] = useState<'team' | 'roll'>('team');
   const [search, setSearch] = useState('');
 
-  const [newReqTitle, setNewReqTitle] = useState('');
+  const UPLOAD_DOC_OPTIONS = [
+    'Review PDF',
+    'Review PPT',
+    'Abstract & SDG Document',
+    'Literature Survey',
+    'Review Report',
+    'Implementation & Prototype Report',
+    'Journal / Conference Paper',
+    'Final Project Report',
+    'Plagiarism Report',
+    'Source Code & Documentation',
+  ];
+  const [newReqTitle, setNewReqTitle] = useState(UPLOAD_DOC_OPTIONS[0]);
   const [newReqTemplateId, setNewReqTemplateId] = useState('');
   const [addingReq, setAddingReq] = useState(false);
   const [showSlotConfig, setShowSlotConfig] = useState(true);
@@ -134,7 +146,6 @@ export function CoordinatorReviewUploadsMatrix() {
     if (error) toast.error('Failed to Add Requirement', error.message);
     else {
       toast.success('Upload Requirement Added', `Added "${newReqTitle.trim()}" for Stage ${stage}.`);
-      setNewReqTitle('');
       setNewReqTemplateId('');
       load();
     }
@@ -370,14 +381,15 @@ export function CoordinatorReviewUploadsMatrix() {
           </div>
         </div>
         <div className="flex flex-col sm:flex-row gap-2.5">
-          <input
-            type="text"
-            required
+          <select
             value={newReqTitle}
             onChange={(e) => setNewReqTitle(e.target.value)}
-            placeholder={`Add required upload for ${stageLabel} (e.g. Literature Survey, PPT, Review Report)`}
             className="flex-1 px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
-          />
+          >
+            {UPLOAD_DOC_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>{opt}</option>
+            ))}
+          </select>
           <select
             value={newReqTemplateId}
             onChange={(e) => setNewReqTemplateId(e.target.value)}

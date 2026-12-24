@@ -47,9 +47,21 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const [historyMarks, setHistoryMarks] = useState<ReviewMarks[]>([]);
   const [historySearch, setHistorySearch] = useState('');
   const [historyStageFilter, setHistoryStageFilter] = useState<string>('all');
+  const UPLOAD_DOC_OPTIONS = [
+    'Review PDF',
+    'Review PPT',
+    'Abstract & SDG Document',
+    'Literature Survey',
+    'Review Report',
+    'Implementation & Prototype Report',
+    'Journal / Conference Paper',
+    'Final Project Report',
+    'Plagiarism Report',
+    'Source Code & Documentation',
+  ];
   const [uploadReqs, setUploadReqs] = useState<ReviewUploadRequirement[]>([]);
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
-  const [newReqTitle, setNewReqTitle] = useState('');
+  const [newReqTitle, setNewReqTitle] = useState(UPLOAD_DOC_OPTIONS[0]);
   const [newReqTemplateId, setNewReqTemplateId] = useState('');
   const [addingReq, setAddingReq] = useState(false);
 
@@ -616,13 +628,15 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
                   </div>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
+                  <select
                     value={newReqTitle}
                     onChange={(e) => setNewReqTitle(e.target.value)}
-                    placeholder={`e.g. Stage ${stage} PPT, Literature Survey, Review Report`}
                     className="flex-1 px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
-                  />
+                  >
+                    {UPLOAD_DOC_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
                   <select
                     value={newReqTemplateId}
                     onChange={(e) => setNewReqTemplateId(e.target.value)}
@@ -650,7 +664,6 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
                       if (error) toast.error('Failed to Add', error.message);
                       else {
                         toast.success('Upload File Added', `Added "${newReqTitle.trim()}" for Stage ${stage}.`);
-                        setNewReqTitle('');
                         setNewReqTemplateId('');
                         loadExisting();
                       }
