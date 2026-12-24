@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Award, Download, Search } from 'lucide-react';
+import { Award, Download, Search, LayoutGrid, List } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
@@ -24,10 +24,23 @@ const SHORT_COL_LABELS: Record<string, string> = {
   reference_paper: 'REF',
 };
 
+const CARD_SHORT_LABELS: Record<string, string> = {
+  novelty: 'Nove',
+  abstract: 'Abst',
+  sdg: 'SDG',
+  feasibility: 'Feas',
+  proposed_methodology: 'Meth',
+  background: 'Bg',
+  literature_survey: 'Lit',
+  reference_paper: 'Ref',
+};
+
 export function TeamMarksOverviewView({ teams, title, subtitle }: TeamMarksOverviewViewProps) {
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
   const [sectionFilter, setSectionFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [sortOrder, setSortOrder] = useState<'roll' | 'team'>('roll');
+  const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
   const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
   const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [supMap, setSupMap] = useState<Record<string, string>>({});
@@ -72,6 +85,7 @@ export function TeamMarksOverviewView({ teams, title, subtitle }: TeamMarksOverv
   useRealtimeRefresh(['review_marks', 'team_members', 'supervisor_allocations', 'reviewer_allocations'], load);
 
   const criteria = REVIEW_CRITERIA_MAP[stage] || [];
+  const maxTotal = criteria.reduce((acc, c) => acc + c.max, 0);
 
   const rows = useMemo(() => {
     const teamMap = new Map(teams.map((t) => [t.id, t]));
@@ -103,7 +117,7 @@ export function TeamMarksOverviewView({ teams, title, subtitle }: TeamMarksOverv
         const supTot = supMark?.total_marks ?? 0;
         const revTot = revMark?.total_marks ?? 0;
         const hasAny = Boolean(supMark || revMark);
-        const avg = supMark && revMark ? ((supTot + revTot) / 2).toFixed(2) : hasAny ? (supMark ? supTot : revTot).toFixed(2) : '0.00';
+        const avg = supMark && revMark ? ((supTot + revTot) / 2).toFixed(1) : hasAny ? (supMark ? supTot : revTot).toFixed(1) : '—';
 
         return {
           key: `${team.id}-${mem.student_id}`,
@@ -121,8 +135,12 @@ export function TeamMarksOverviewView({ teams, title, subtitle }: TeamMarksOverv
         };
       })
       .filter((r): r is NonNullable<typeof r> => Boolean(r))
-      .sort((a, b) => a.teamCode.localeCompare(b.teamCode) || a.regNo.localeCompare(b.regNo));
-  }, [teams, members, marks, supMap, revMap, sectionFilter, search]);
+      .sort((a, b) =>
+        sortOrder === 'roll'
+          ? a.regNo.localeCompare(b.regNo) || a.teamCode.localeCompare(b.teamCode)
+          : a.teamCode.localeCompare(b.teamCode) || a.regNo.localeCompare(b.regNo)
+      );
+  }, [teams, members, marks, supMap, revMap, sectionFilter, search, sortOrder]);
 
   if (loading) return <LoadingState message="Loading team-wise member marks..." />;
 
@@ -171,7 +189,14 @@ export function TeamMarksOverviewView({ teams, title, subtitle }: TeamMarksOverv
           <button
             type="button"
             disabled={rows.length === 0}
-            onClick={() => exportPrintPdf(`Stage ${stage} Team Marks Overview`, `Team ID Order (${rows.length} Students)`, headers, exportRows)}
+            onClick={() =>
+              exportPrintPdf(
+                `Stage ${stage} Marks Overview`,
+                `${sortOrder === 'roll' ? 'Roll Number' : 'Team ID'} Order (${rows.length} Students)`,
+                headers,
+                exportRows
+              )
+            }
             className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 disabled:opacity-45"
           >
             <Download className="w-3.5 h-3.5" /> PDF
@@ -179,30 +204,75 @@ export function TeamMarksOverviewView({ teams, title, subtitle }: TeamMarksOverv
         </div>
       </div>
 
-      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {([0, 1, 2, 3] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStage(st)}
-              className={`px-3.5 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
-                stage === st ? 'bg-[#681B91] text-white' : 'bg-[#F3ECF8] text-[#5B1682] hover:bg-[#EFE2FA]'
-              }`}
-            >
-              {st === 0 ? '0th Review' : `${st}${st === 1 ? 'st' : st === 2 ? 'nd' : 'rd'} Review`}
-            </button>
-          ))}
+      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 shadow-card flex flex-col gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {([0, 1, 2, 3] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStage(st)}
+                className={`px-3.5 py-1.5 rounded-full text-label-md font-semibold transition-colors ${
+                  stage === st ? 'bg-[#681B91] text-white' : 'bg-[#F3ECF8] text-[#5B1682] hover:bg-[#EFE2FA]'
+                }`}
+              >
+                {st === 0 ? '0th Review' : `${st}${st === 1 ? 'st' : st === 2 ? 'nd' : 'rd'} Review`}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full">
+              <button
+                type="button"
+                onClick={() => setSortOrder('roll')}
+                className={`px-3 py-1 rounded-full text-label-sm font-bold transition-colors ${
+                  sortOrder === 'roll' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+                }`}
+              >
+                Roll No Order
+              </button>
+              <button
+                type="button"
+                onClick={() => setSortOrder('team')}
+                className={`px-3 py-1 rounded-full text-label-sm font-bold transition-colors ${
+                  sortOrder === 'team' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+                }`}
+              >
+                Team ID Order
+              </button>
+            </div>
+            <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`px-3 py-1 rounded-full text-label-sm font-bold inline-flex items-center gap-1 transition-colors ${
+                  viewMode === 'table' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" /> Table
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`px-3 py-1 rounded-full text-label-sm font-bold inline-flex items-center gap-1 transition-colors ${
+                  viewMode === 'cards' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" /> Cards
+              </button>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="relative flex-1">
             <Search className="w-4 h-4 text-[#6B6370] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search team, student, reg no..."
-              className="pl-9 pr-3 py-1.5 rounded-lg border border-[#D9D2E3] text-body-sm text-[#3B0764] focus:outline-none focus:border-[#681B91]"
+              className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-[#D9D2E3] text-body-sm text-[#3B0764] focus:outline-none focus:border-[#681B91]"
             />
           </div>
           <select
@@ -220,6 +290,47 @@ export function TeamMarksOverviewView({ teams, title, subtitle }: TeamMarksOverv
 
       {rows.length === 0 ? (
         <EmptyState icon={Award} title="No Team Member Marks" description="No assigned team members match your filters." />
+      ) : viewMode === 'cards' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {rows.map((r) => (
+            <div key={r.key} className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-3 py-1 rounded-full bg-[#EFE2FA] text-[#681B91] font-mono text-mono-sm font-bold">
+                  {r.regNo}
+                </span>
+                <span className="font-mono text-label-md font-bold text-[#6B6370]">{r.teamCode}</span>
+              </div>
+              <p className="font-headline text-title-md text-[#3B0764] font-bold">{r.studentName}</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  { label: 'Supervisor', mark: r.supMark, tot: r.supTot },
+                  { label: 'Reviewer', mark: r.revMark, tot: r.revTot },
+                ].map((box) => (
+                  <div key={box.label} className="p-3.5 rounded-xl bg-[#FAF8FC] border border-[#EFEAF4] flex flex-col gap-2">
+                    <span className="text-label-sm text-[#6B6370]">{box.label}</span>
+                    <span className="font-headline text-title-lg font-bold text-[#3B0764]">
+                      {box.mark ? `${box.tot}/${box.mark.max_marks}` : `0/${maxTotal}`}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {criteria.map((c) => (
+                        <span
+                          key={c.key}
+                          className="px-2 py-0.5 rounded-full bg-white border border-[#D8B4FE] text-[11px] font-semibold text-[#5B1682]"
+                        >
+                          {CARD_SHORT_LABELS[c.key] || c.key}:{Number(box.mark?.criteria_scores?.[c.key] ?? 0)}/{c.max}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="pt-3 border-t border-[#EFEAF4] flex items-center justify-between">
+                <span className="text-body-sm text-[#6B6370]">Average</span>
+                <span className="font-mono text-title-md font-bold text-[#681B91]">{r.avg}</span>
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="bg-white border border-[#E5E0EB] rounded-2xl shadow-card overflow-x-auto">
           <table className="w-full text-left border-collapse">

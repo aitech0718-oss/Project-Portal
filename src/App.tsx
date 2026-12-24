@@ -115,6 +115,7 @@ import {
   CoordinatorBulkImportPage,
   CoordinatorBulkExportPage,
 } from '@/pages/coordinator/CoordinatorImportExportReportsPages';
+import { StudentTeamStatusPage } from '@/pages/coordinator/StudentTeamStatusPage';
 
 const StudentProjectsHub = () => (
   <TabbedHub
@@ -473,6 +474,7 @@ export default function App() {
               <Route path="coordinators" element={<Navigate to="/admin/faculty" replace />} />
               <Route path="faculty" element={<CoordinatorFacultyManagementPage />} />
               <Route path="students" element={<CoordinatorStudentManagementPage />} />
+              <Route path="student-team-status" element={<StudentTeamStatusPage />} />
               <Route path="teams" element={<AdminTeamsHub />} />
               <Route path="teams-without-projects" element={<AdminTeamsHub />} />
               <Route path="projects" element={<CoordinatorProjectManagementPage />} />
@@ -512,6 +514,7 @@ export default function App() {
               <Route path="calendar" element={<CoordinatorSettingsHub />} />
               <Route path="faculty" element={<CoordinatorTeamsHub />} />
               <Route path="students" element={<CoordinatorTeamsHub />} />
+              <Route path="student-team-status" element={<StudentTeamStatusPage />} />
               <Route path="teams" element={<CoordinatorTeamsHub />} />
               <Route path="teams-without-projects" element={<CoordinatorTeamsHub />} />
               <Route path="projects" element={<CoordinatorProjectManagementPage />} />

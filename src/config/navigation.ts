@@ -135,6 +135,7 @@ export const ADMIN_NAV: NavItem[] = [
   },
   { label: 'Faculty', to: '/admin/faculty', icon: Users },
   { label: 'Students', to: '/admin/students', icon: GraduationCap },
+  { label: 'Student Team Status', to: '/admin/student-team-status', icon: Users },
   {
     label: 'Teams',
     to: '/admin/teams',
@@ -194,6 +195,7 @@ export const COORDINATOR_NAV: NavItem[] = [
     icon: Users,
     matchPaths: ['/coordinator/teams', '/coordinator/teams-without-projects', '/coordinator/students'],
   },
+  { label: 'Student Team Status', to: '/coordinator/student-team-status', icon: GraduationCap },
   { label: 'Projects', to: '/coordinator/projects', icon: FolderKanban },
   { label: 'Attendance', to: '/coordinator/attendance', icon: CalendarCheck },
   {
