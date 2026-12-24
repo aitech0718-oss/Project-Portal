@@ -92,6 +92,27 @@ export interface TeamLeaveRequest {
   student?: StudentRecord & { profile?: Profile };
 }
 
+export interface TeamProjectPriority {
+  id: string;
+  team_id: string;
+  project_id: string;
+  rank: number;
+  created_by?: string | null;
+  created_at: string;
+}
+
+export interface TeamInvitation {
+  id: string;
+  team_id: string;
+  invited_student_id: string;
+  invited_by_student_id?: string | null;
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled';
+  created_at: string;
+  responded_at?: string | null;
+  team?: Team;
+  invited_student?: StudentRecord & { profile?: Profile };
+}
+
 export interface TeamMemberWithStudent {
   id: string;
   team_id: string;
@@ -114,6 +135,9 @@ export interface Project {
   max_teams: number;
   status: 'open' | 'locked' | 'available' | 'claimed' | 'archived';
   academic_year_id?: string | null;
+  supervisor_faculty_id?: string | null;
+  internal_reviewer_id?: string | null;
+  external_reviewer_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -176,6 +200,7 @@ export interface AcademicSettings {
   id: string;
   academic_year_id?: string | null;
   portal_open: boolean;
+  project_priority_open?: boolean;
   project_selection_open: boolean;
   project_selection_start?: string | null;
   project_selection_end?: string | null;

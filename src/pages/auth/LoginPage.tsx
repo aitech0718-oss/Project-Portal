@@ -21,7 +21,18 @@ export function LoginPage() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(() => {
+    try {
+      const reason = localStorage.getItem('pap_forced_logout_reason');
+      if (reason) {
+        localStorage.removeItem('pap_forced_logout_reason');
+        return reason;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {

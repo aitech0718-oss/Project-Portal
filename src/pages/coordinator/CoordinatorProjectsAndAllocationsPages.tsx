@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
 import { projectSchema } from '@/lib/validation';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { DataTable } from '@/components/ui/DataTable';
@@ -29,13 +30,36 @@ export function CoordinatorProjectManagementPage() {
   const [abstract, setAbstract] = useState('');
   const [isExclusive, setIsExclusive] = useState(true);
   const [maxTeams, setMaxTeams] = useState(1);
+  const [supervisorFacultyId, setSupervisorFacultyId] = useState('');
+  const [internalReviewerId, setInternalReviewerId] = useState('');
+  const [externalReviewerId, setExternalReviewerId] = useState('');
+  const [facultyOptions, setFacultyOptions] = useState<Array<{ facultyId: string; userId: string; name: string }>>([]);
+  const [reviewerOptions, setReviewerOptions] = useState<Array<{ userId: string; name: string }>>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [{ data }, { data: allocs }] = await Promise.all([
+    const [{ data }, { data: allocs }, { data: facData }, { data: supRoles }, { data: revRoles }, { data: profData }] = await Promise.all([
       supabase.from('projects').select('*').order('project_code'),
       supabase.from('project_allocations').select('project_id, team:teams(team_code)').in('status', ['allocated', 'locked']),
+      supabase.from('faculty').select('id, user_id, profile:profiles(full_name)'),
+      supabase.from('user_roles').select('user_id').eq('role', 'supervisor').eq('is_active', true),
+      supabase.from('user_roles').select('user_id').eq('role', 'reviewer').eq('is_active', true),
+      supabase.from('profiles').select('id, full_name'),
     ]);
+    const supUserSet = new Set(((supRoles || []) as Array<{ user_id: string }>).map((r) => r.user_id));
+    const revUserSet = new Set(((revRoles || []) as Array<{ user_id: string }>).map((r) => r.user_id));
+    const profMap = new Map(((profData || []) as Array<{ id: string; full_name: string }>).map((p) => [p.id, p.full_name]));
+    setFacultyOptions(
+      ((facData || []) as unknown as Array<{ id: string; user_id: string; profile?: { full_name?: string } }>)
+        .filter((f) => supUserSet.has(f.user_id))
+        .map((f) => ({ facultyId: f.id, userId: f.user_id, name: f.profile?.full_name || 'Faculty' }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    );
+    setReviewerOptions(
+      Array.from(revUserSet)
+        .map((uid) => ({ userId: uid, name: profMap.get(uid) || 'Reviewer' }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    );
     const cMap: Record<string, string[]> = {};
     ((allocs || []) as unknown as Array<{ project_id: string; team?: { team_code?: string } }>).forEach((a) => {
       if (a.team?.team_code) {
@@ -62,6 +86,9 @@ export function CoordinatorProjectManagementPage() {
     setAbstract('');
     setIsExclusive(true);
     setMaxTeams(1);
+    setSupervisorFacultyId('');
+    setInternalReviewerId('');
+    setExternalReviewerId('');
     setModalOpen(true);
   };
 
@@ -75,6 +102,9 @@ export function CoordinatorProjectManagementPage() {
     setAbstract(p.abstract || '');
     setIsExclusive(p.is_exclusive);
     setMaxTeams(p.max_teams);
+    setSupervisorFacultyId(p.supervisor_faculty_id || '');
+    setInternalReviewerId(p.internal_reviewer_id || '');
+    setExternalReviewerId(p.external_reviewer_id || '');
     setModalOpen(true);
   };
 
@@ -95,8 +125,13 @@ export function CoordinatorProjectManagementPage() {
       return;
     }
 
+    const panelPayload = {
+      supervisor_faculty_id: supervisorFacultyId || null,
+      internal_reviewer_id: internalReviewerId || null,
+      external_reviewer_id: externalReviewerId || null,
+    };
     if (editing) {
-      const { error } = await supabase.from('projects').update(parsed.data).eq('id', editing.id);
+      const { error } = await supabase.from('projects').update({ ...parsed.data, ...panelPayload }).eq('id', editing.id);
       if (error) toast.error('Update Failed', error.message);
       else {
         toast.success('Project Updated');
@@ -104,7 +139,7 @@ export function CoordinatorProjectManagementPage() {
         load();
       }
     } else {
-      const { error } = await supabase.from('projects').insert({ ...parsed.data, proposed_by: user?.id, status: 'open' });
+      const { error } = await supabase.from('projects').insert({ ...parsed.data, ...panelPayload, proposed_by: user?.id, status: 'open' });
       if (error) toast.error('Creation Failed', error.message);
       else {
         toast.success('Project Created');
@@ -194,6 +229,35 @@ export function CoordinatorProjectManagementPage() {
             <label className="text-label-sm text-[#3B0764]">Abstract</label>
             <textarea rows={3} placeholder="Abstract" value={abstract} onChange={(e) => setAbstract(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#FAF5FF] border border-[#E9D5FF]">
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm font-bold text-[#5B1682]">Project Supervisor</label>
+              <select value={supervisorFacultyId} onChange={(e) => setSupervisorFacultyId(e.target.value)} className="px-2.5 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm">
+                <option value="">Unassigned</option>
+                {facultyOptions.map((f) => (
+                  <option key={f.facultyId} value={f.facultyId}>{f.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm font-bold text-[#5B1682]">Internal Reviewer</label>
+              <select value={internalReviewerId} onChange={(e) => setInternalReviewerId(e.target.value)} className="px-2.5 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm">
+                <option value="">Unassigned</option>
+                {reviewerOptions.map((r) => (
+                  <option key={r.userId} value={r.userId}>{r.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-label-sm font-bold text-[#5B1682]">External Reviewer</label>
+              <select value={externalReviewerId} onChange={(e) => setExternalReviewerId(e.target.value)} className="px-2.5 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm">
+                <option value="">Unassigned</option>
+                {reviewerOptions.map((r) => (
+                  <option key={r.userId} value={r.userId}>{r.name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
           <div className="flex items-center justify-between gap-3">
             <label className="inline-flex items-center gap-2 text-body-md cursor-pointer">
               <input type="checkbox" checked={isExclusive} onChange={(e) => setIsExclusive(e.target.checked)} className="rounded text-light-primary" />
@@ -220,6 +284,7 @@ interface TeamSupervisorRow extends Team {
 
 export function CoordinatorSupervisorAllocationPage() {
   const { user } = useAuth();
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
   const [teams, setTeams] = useState<TeamSupervisorRow[]>([]);
   const [supervisors, setSupervisors] = useState<FacultyRecord[]>([]);
@@ -228,6 +293,7 @@ export function CoordinatorSupervisorAllocationPage() {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
+    if (scopeLoading) return;
     setLoading(true);
     const [tRes, fRes, roleRes, aRes, rRes] = await Promise.all([
       supabase.from('teams').select('*').order('team_code'),
@@ -252,16 +318,19 @@ export function CoordinatorSupervisorAllocationPage() {
       revMap[r.team_id].push(r.reviewer_id);
     });
 
+    const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
     setTeams(
-      ((tRes.data || []) as Team[]).map((t) => ({
-        ...t,
-        supervisorName: allocMap[t.id]?.faculty?.profile?.full_name,
-        supervisorFacultyId: allocMap[t.id]?.faculty_id,
-        reviewerUserIds: revMap[t.id] || [],
-      }))
+      ((tRes.data || []) as Team[])
+        .filter((t) => allow(t.id))
+        .map((t) => ({
+          ...t,
+          supervisorName: allocMap[t.id]?.faculty?.profile?.full_name,
+          supervisorFacultyId: allocMap[t.id]?.faculty_id,
+          reviewerUserIds: revMap[t.id] || [],
+        }))
     );
     setLoading(false);
-  }, []);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   useEffect(() => {
     load();
@@ -429,6 +498,7 @@ interface TeamReviewerRow extends Team {
 
 export function CoordinatorReviewerAllocationPage() {
   const { user } = useAuth();
+  const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
   const [teams, setTeams] = useState<TeamReviewerRow[]>([]);
   const [reviewers, setReviewers] = useState<ReviewerAccount[]>([]);
@@ -440,6 +510,7 @@ export function CoordinatorReviewerAllocationPage() {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
+    if (scopeLoading) return;
     setLoading(true);
     const [tRes, roleRes, coordRes, aRes, sRes, revAccRes, secCoordRes] = await Promise.all([
       supabase.from('teams').select('*').order('team_code'),
@@ -468,17 +539,20 @@ export function CoordinatorReviewerAllocationPage() {
       supMap[s.team_id] = { user_id: s.faculty?.user_id, name: s.faculty?.profile?.full_name };
     });
 
+    const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
     const allocs = (aRes.data || []) as ReviewerAllocation[];
     setTeams(
-      ((tRes.data || []) as Team[]).map((t) => ({
-        ...t,
-        assignedReviewers: allocs.filter((a) => a.team_id === t.id),
-        supervisorUserId: supMap[t.id]?.user_id,
-        supervisorName: supMap[t.id]?.name,
-      }))
+      ((tRes.data || []) as Team[])
+        .filter((t) => allow(t.id))
+        .map((t) => ({
+          ...t,
+          assignedReviewers: allocs.filter((a) => a.team_id === t.id),
+          supervisorUserId: supMap[t.id]?.user_id,
+          supervisorName: supMap[t.id]?.name,
+        }))
     );
     setLoading(false);
-  }, []);
+  }, [scopeLoading, isCoordinatorScoped, assignedTeamIds]);
 
   useEffect(() => {
     load();
@@ -685,22 +759,44 @@ export function CoordinatorReviewerAllocationPage() {
         </p>
       </div>
 
-      {/* Section -> Coordinator Assignment */}
-      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-3">
-        <div>
-          <h2 className="font-headline text-title-md text-[#3B0764]">Section-Wise Coordinator Assignment</h2>
-          <p className="text-body-sm text-[#6B6370]">Each section (A–E) has a dedicated Coordinator who manages all teams in that section.</p>
+      {/* Section -> Coordinator Assignment (Admin Only) */}
+      {!isCoordinatorScoped && (
+      <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Section Administration</span>
+            <h2 className="font-headline text-title-md text-[#3B0764] mt-1">Section-Wise Coordinator Allocation (A–E)</h2>
+            <p className="text-body-sm text-[#6B6370]">Each section has a dedicated Coordinator who manages all teams, reviews, and verifications in that section.</p>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-[#F3EFF6] text-[#3B0764] text-label-sm font-bold self-start">
+            {Object.keys(sectionCoordMap).length} / 5 Sections Assigned
+          </span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {['A', 'B', 'C', 'D', 'E'].map((sec) => (
-            <div key={sec} className="p-3.5 rounded-xl border border-[#E5E0EB] bg-[#FCFAFD] flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
-                  Section {sec}
-                </span>
-                <span className="text-[11px] text-[#6B6370]">
-                  {teams.filter((t) => (t.section || 'A') === sec).length} teams
-                </span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          {['A', 'B', 'C', 'D', 'E'].map((sec) => {
+            const secTeams = teams.filter((t) => (t.section || 'A') === sec);
+            const finalizedCnt = secTeams.filter((t) => t.is_finalized).length;
+            const assignedCoord = coordinators.find((c) => c.id === sectionCoordMap[sec]);
+            return (
+            <div key={sec} className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${assignedCoord ? 'border-[#D8B4FE] bg-[#FAF5FF]/60' : 'border-[#E5E0EB] bg-[#FCFAFD]'}`}>
+              <div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#681B91] text-white font-mono text-label-sm font-bold">
+                    Section {sec}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${assignedCoord ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#B45309]'}`}>
+                    {assignedCoord ? 'Assigned' : 'Pending'}
+                  </span>
+                </div>
+                <p className="text-body-sm font-semibold text-[#3B0764] mt-2 truncate">
+                  {assignedCoord ? assignedCoord.full_name : 'No Coordinator'}
+                </p>
+                {assignedCoord?.email && (
+                  <p className="text-[11px] text-[#6B6370] truncate">{assignedCoord.email}</p>
+                )}
+                <p className="text-[11px] text-[#6B6370] mt-1">
+                  {secTeams.length} team{secTeams.length === 1 ? '' : 's'} ({finalizedCnt} finalized)
+                </p>
               </div>
               <select
                 value={sectionCoordMap[sec] || ''}
@@ -715,9 +811,11 @@ export function CoordinatorReviewerAllocationPage() {
                 ))}
               </select>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
+      )}
 
       <DataTable
         data={teams}

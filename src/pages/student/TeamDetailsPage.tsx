@@ -11,6 +11,9 @@ import {
   LogOut,
   Lock,
   AlertCircle,
+  UserPlus,
+  Search,
+  XCircle,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
@@ -29,6 +32,8 @@ import type {
   AcademicSettings,
   TeamLeaveRequest,
   Profile,
+  TeamInvitation,
+  StudentRecord,
 } from '@/types/database';
 
 export function TeamDetailsPage() {
@@ -43,6 +48,10 @@ export function TeamDetailsPage() {
   const [reviewers, setReviewers] = useState<ReviewerAllocation[]>([]);
   const [assignedCoordinator, setAssignedCoordinator] = useState<Profile | null>(null);
   const [leaveRequests, setLeaveRequests] = useState<TeamLeaveRequest[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<TeamInvitation[]>([]);
+  const [sentInvites, setSentInvites] = useState<TeamInvitation[]>([]);
+  const [availableStudents, setAvailableStudents] = useState<Array<StudentRecord & { profile?: Profile }>>([]);
+  const [inviteSearch, setInviteSearch] = useState('');
 
   const [newTeamName, setNewTeamName] = useState('');
   const [joinCodeInput, setJoinCodeInput] = useState('');
@@ -67,25 +76,56 @@ export function TeamDetailsPage() {
       setSupervisor(null);
       setReviewers([]);
       setLeaveRequests([]);
+      setSentInvites([]);
+      setAvailableStudents([]);
+      if (student?.id) {
+        const { data: invData } = await supabase
+          .from('team_invitations')
+          .select('*, team:teams(*)')
+          .eq('invited_student_id', student.id)
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false });
+        setPendingInvites((invData || []) as TeamInvitation[]);
+      } else {
+        setPendingInvites([]);
+      }
       setLoading(false);
       return;
     }
 
-    const [tRes, mRes, sRes, rRes, lRes, cRes] = await Promise.all([
+    const [tRes, mRes, sRes, rRes, lRes, cRes, sentInvRes] = await Promise.all([
       supabase.from('teams').select('*').eq('id', teamId).maybeSingle(),
       supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', teamId),
       supabase.from('supervisor_allocations').select('*, faculty:faculty(*, profile:profiles(*))').eq('team_id', teamId).maybeSingle(),
       supabase.from('reviewer_allocations').select('*, reviewer_profile:profiles!reviewer_allocations_reviewer_id_fkey(*)').eq('team_id', teamId),
       supabase.from('team_leave_requests').select('*, student:students(*, profile:profiles(*))').eq('team_id', teamId).order('created_at', { ascending: false }),
       supabase.from('coordinator_allocations').select('coordinator:profiles(*)').eq('team_id', teamId).eq('status', 'active').maybeSingle(),
+      supabase.from('team_invitations').select('*, invited_student:students(*, profile:profiles(*))').eq('team_id', teamId).eq('status', 'pending'),
     ]);
 
     const tData = (tRes.data as Team) || null;
     setTeam(tData);
-    setMembers((mRes.data || []) as TeamMemberWithStudent[]);
+    const memList = (mRes.data || []) as TeamMemberWithStudent[];
+    setMembers(memList);
     setSupervisor((sRes.data as SupervisorAllocation) || null);
     setReviewers((rRes.data || []) as ReviewerAllocation[]);
     setLeaveRequests((lRes.data || []) as TeamLeaveRequest[]);
+    setSentInvites((sentInvRes.data || []) as TeamInvitation[]);
+    setPendingInvites([]);
+
+    if (tData && !tData.is_finalized) {
+      const sec = tData.section || student?.section || 'A';
+      const [secStuRes, allMemRes] = await Promise.all([
+        supabase.from('students').select('*, profile:profiles(*)').eq('section', sec).order('register_number'),
+        supabase.from('team_members').select('student_id'),
+      ]);
+      const takenIds = new Set(((allMemRes.data || []) as Array<{ student_id: string }>).map((x) => x.student_id));
+      setAvailableStudents(
+        ((secStuRes.data || []) as Array<StudentRecord & { profile?: Profile }>).filter((s) => !takenIds.has(s.id))
+      );
+    } else {
+      setAvailableStudents([]);
+    }
     let coordProf = ((cRes.data as unknown as { coordinator?: Profile | null } | null)?.coordinator) || null;
     if (!coordProf && tData?.verification_coordinator_id) {
       const { data: cp } = await supabase.from('profiles').select('*').eq('id', tData.verification_coordinator_id).maybeSingle();
@@ -93,7 +133,7 @@ export function TeamDetailsPage() {
     }
     setAssignedCoordinator(coordProf);
     setLoading(false);
-  }, [teamId]);
+  }, [teamId, student?.id, student?.section]);
 
   useEffect(() => {
     load();
@@ -327,8 +367,88 @@ export function TeamDetailsPage() {
     }
   };
 
+  const handleInviteStudent = async (targetStu: StudentRecord & { profile?: Profile }) => {
+    if (!team || !student) return;
+    setBusy(true);
+    const { error } = await supabase.from('team_invitations').upsert(
+      {
+        team_id: team.id,
+        invited_student_id: targetStu.id,
+        invited_by_student_id: student.id,
+        status: 'pending',
+        responded_at: null,
+      },
+      { onConflict: 'team_id,invited_student_id' }
+    );
+    if (!error) {
+      await supabase.from('notifications').insert({
+        title: `Team Invitation: ${team.team_name}`,
+        message: `${profile?.full_name || student.register_number} invited you to join ${team.team_name} (Section ${team.section || 'A'}).`,
+        category: 'allocation',
+        target_role: 'student',
+        target_user_id: targetStu.user_id,
+        created_by: student.user_id,
+      });
+      toast.success('Invitation Sent', `Invited ${targetStu.profile?.full_name || targetStu.register_number}.`);
+      load();
+    } else {
+      toast.error('Invite Failed', error.message);
+    }
+    setBusy(false);
+  };
+
+  const handleRespondInvitation = async (inv: TeamInvitation, decision: 'accepted' | 'declined') => {
+    if (!student) return;
+    setBusy(true);
+    try {
+      if (decision === 'accepted') {
+        const targetTeam = inv.team;
+        if (!targetTeam) throw new Error('Team details unavailable.');
+        if (targetTeam.is_finalized) throw new Error('This team has already been finalized.');
+        if (targetTeam.section && student.section && targetTeam.section !== student.section) {
+          throw new Error(`Same-section rule: this team is in Section ${targetTeam.section}.`);
+        }
+        const { count } = await supabase
+          .from('team_members')
+          .select('id', { count: 'exact', head: true })
+          .eq('team_id', targetTeam.id);
+        const limit = targetTeam.max_members_override ?? maxSize;
+        if ((count || 0) >= limit) {
+          throw new Error(`This team has reached its limit of ${limit} members.`);
+        }
+        const { error: mErr } = await supabase.from('team_members').insert({
+          team_id: targetTeam.id,
+          student_id: student.id,
+          reg_no: student.register_number,
+          name: profile?.full_name || student.register_number,
+          user_id: student.user_id,
+          is_leader: false,
+        });
+        if (mErr) throw mErr;
+        await supabase
+          .from('team_invitations')
+          .update({ status: 'declined', responded_at: new Date().toISOString() })
+          .eq('invited_student_id', student.id)
+          .neq('id', inv.id)
+          .eq('status', 'pending');
+      }
+      await supabase
+        .from('team_invitations')
+        .update({ status: decision, responded_at: new Date().toISOString() })
+        .eq('id', inv.id);
+
+      toast.success(decision === 'accepted' ? 'Joined Team!' : 'Invitation Declined');
+      await refreshProfile();
+      load();
+    } catch (err) {
+      toast.error('Action Failed', err instanceof Error ? err.message : 'Unable to process invitation.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useRealtimeRefresh(
-    ['teams', 'team_members', 'leave_requests', 'academic_settings', 'supervisor_allocations', 'reviewer_allocations', 'coordinator_allocations'],
+    ['teams', 'team_members', 'team_invitations', 'leave_requests', 'academic_settings', 'supervisor_allocations', 'reviewer_allocations', 'coordinator_allocations'],
     load
   );
 
@@ -406,6 +526,54 @@ export function TeamDetailsPage() {
             <span className="self-start sm:self-center px-3 py-1 rounded-full bg-[#FEF3C7] text-[#B45309] text-label-sm font-bold shrink-0">
               No Team Joined
             </span>
+          </div>
+        )}
+
+        {/* Pending Team Invitations for Unallocated Student */}
+        {formationOpen && pendingInvites.length > 0 && (
+          <div className="bg-white border border-[#D8B4FE] rounded-2xl p-5 shadow-card flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-headline text-title-md text-[#3B0764]">Pending Team Invitations ({pendingInvites.length})</h2>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">
+                Accept to Join
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {pendingInvites.map((inv) => (
+                <div key={inv.id} className="p-4 rounded-xl border border-[#E5E0EB] bg-[#FAF5FF]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-mono-sm font-bold text-[#5B1682]">{inv.team?.team_code}</span>
+                      {inv.team?.section && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#E0E7FF] text-[#3730A3] text-[10px] font-bold">
+                          Section {inv.team.section}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-label-lg font-semibold text-[#3B0764] mt-1">{inv.team?.team_name}</p>
+                    <p className="text-body-sm text-[#6B6370]">Department of {inv.team?.department}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleRespondInvitation(inv, 'accepted')}
+                      className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] disabled:opacity-50"
+                    >
+                      Accept &amp; Join
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleRespondInvitation(inv, 'declined')}
+                      className="px-3 py-2 rounded-full border border-[#D9D2E3] text-[#6B6370] text-label-sm font-semibold hover:bg-white disabled:opacity-50"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -644,6 +812,73 @@ export function TeamDetailsPage() {
               })}
             </div>
           </div>
+
+          {/* Invite Available Same-Section Students (Team Leader Only, Draft Team with Slots) */}
+          {!team.is_finalized && isLeader && formationOpen && members.length < effectiveMaxSize && (
+            <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-headline text-title-md text-[#3B0764] flex items-center gap-2">
+                    <UserPlus className="w-4 h-4 text-[#681B91]" />
+                    Invite Available Students (Section {team.section || student?.section || 'A'})
+                  </h2>
+                  <p className="text-body-sm text-[#6B6370]">
+                    Only unallocated students in your section can be invited ({effectiveMaxSize - members.length} slot remaining).
+                  </p>
+                </div>
+                <div className="relative w-full sm:w-60">
+                  <Search className="w-4 h-4 text-[#6B6370] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={inviteSearch}
+                    onChange={(e) => setInviteSearch(e.target.value)}
+                    placeholder="Search name or reg no..."
+                    className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-[#D9D2E3] text-body-sm text-[#3B0764] focus:outline-none focus:border-[#681B91]"
+                  />
+                </div>
+              </div>
+              {(() => {
+                const iq = inviteSearch.trim().toLowerCase();
+                const list = availableStudents.filter(
+                  (s) =>
+                    !iq ||
+                    (s.register_number || '').toLowerCase().includes(iq) ||
+                    (s.profile?.full_name || '').toLowerCase().includes(iq)
+                );
+                if (list.length === 0) {
+                  return <p className="text-body-sm text-[#6B6370] py-2">No available students in Section {team.section || 'A'} match your search.</p>;
+                }
+                const invitedSet = new Set(sentInvites.map((i) => i.invited_student_id));
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
+                    {list.slice(0, 30).map((stu) => {
+                      const alreadyInvited = invitedSet.has(stu.id);
+                      return (
+                        <div key={stu.id} className="p-3 rounded-xl border border-[#E5E0EB] bg-[#FCFAFD] flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-label-md font-semibold text-[#3B0764] truncate">{stu.profile?.full_name || 'Student'}</p>
+                            <p className="font-mono text-mono-sm text-[#5B1682]">{stu.register_number}</p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy || alreadyInvited}
+                            onClick={() => handleInviteStudent(stu)}
+                            className={`px-3 py-1.5 rounded-full text-label-sm font-bold shrink-0 ${
+                              alreadyInvited
+                                ? 'bg-[#EFE2FA] text-[#5B1682] cursor-default'
+                                : 'bg-[#681B91] text-white hover:bg-[#521373]'
+                            }`}
+                          >
+                            {alreadyInvited ? 'Invited' : 'Invite'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
 
           {/* Leader Leave Approvals OR Member Leave Request (Only before finalization) */}
           {!team.is_finalized && isLeader && leaveRequests.filter((r) => r.status === 'pending').length > 0 && (

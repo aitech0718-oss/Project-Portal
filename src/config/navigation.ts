@@ -190,6 +190,12 @@ export const COORDINATOR_NAV: NavItem[] = [
     icon: Users,
     matchPaths: ['/coordinator/teams', '/coordinator/teams-without-projects', '/coordinator/students'],
   },
+  {
+    label: 'Panel Allocation',
+    to: '/coordinator/supervisor-allocation',
+    icon: UserPlus,
+    matchPaths: ['/coordinator/supervisor-allocation', '/coordinator/reviewer-allocation'],
+  },
   { label: 'Projects', to: '/coordinator/projects', icon: FolderKanban },
   { label: 'Attendance', to: '/coordinator/attendance', icon: CalendarCheck },
   {

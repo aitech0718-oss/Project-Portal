@@ -35,6 +35,7 @@ export function CoordinatorPortalSettingsPage() {
         id: '',
         academic_year_id: yrList[0]?.id || null,
         portal_open: true,
+        project_priority_open: false,
         project_selection_open: true,
         submission_open: true,
         team_formation_open: false,
@@ -61,6 +62,7 @@ export function CoordinatorPortalSettingsPage() {
     setSaving(true);
     const payload = {
       portal_open: settings.portal_open,
+      project_priority_open: Boolean(settings.project_priority_open),
       project_selection_open: settings.project_selection_open,
       project_selection_start: settings.project_selection_start || null,
       project_selection_end: settings.project_selection_end || null,
@@ -243,6 +245,25 @@ export function CoordinatorPortalSettingsPage() {
             )}
           </div>
 
+          {/* 3A. Project View & Top-5 Priority Window */}
+          <div className="bg-light-surface border border-light-outline-variant rounded-2xl p-5 shadow-card flex flex-col gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">Priority</span>
+                  <StatusBadge status={settings.project_priority_open ? 'open' : 'closed'} label={settings.project_priority_open ? 'OPEN' : 'CLOSED'} />
+                </div>
+                <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Project View &amp; Top-5 Priority Selection</h2>
+                <p className="text-body-md text-[#6B6370]">Allow Team Leaders to preview projects and mark their top 5 preferred projects before selection opens.</p>
+              </div>
+              <ToggleSwitch
+                checked={Boolean(settings.project_priority_open)}
+                onChange={(v) => setSettings({ ...settings, project_priority_open: v })}
+                label={settings.project_priority_open ? 'Open' : 'Closed'}
+              />
+            </div>
+          </div>
+
           {/* 3. Project Selection Portal Control */}
           <div className="bg-light-surface border border-light-outline-variant rounded-2xl p-5 shadow-card flex flex-col gap-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -252,7 +273,9 @@ export function CoordinatorPortalSettingsPage() {
                   <StatusBadge status={settings.project_selection_open ? 'open' : 'closed'} label={settings.project_selection_open ? 'OPEN' : 'CLOSED'} />
                 </div>
                 <h2 className="font-headline text-title-md text-[#3B0764] mt-1.5">Project Selection Window</h2>
-                <p className="text-body-md text-[#6B6370]">Allow finalized teams to claim available capstone projects.</p>
+                <p className="text-body-md text-[#6B6370]">
+                  Exclusive Team Leader selection window. When open, all non-Team-Leader users are logged out; only Team Leaders and Admin can access the portal.
+                </p>
               </div>
               <ToggleSwitch
                 checked={settings.project_selection_open}

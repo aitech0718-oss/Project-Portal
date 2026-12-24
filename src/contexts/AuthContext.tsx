@@ -22,6 +22,7 @@ interface AuthState {
   reviewer: ReviewerAccount | null;
   coordinator: CoordinatorRecord | null;
   teamId: string | null;
+  isTeamLeader: boolean;
   loading: boolean;
   sessionExpired: boolean;
 }
@@ -68,6 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     reviewer: null,
     coordinator: null,
     teamId: null,
+    isTeamLeader: false,
     loading: true,
     sessionExpired: false,
   });
@@ -85,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         reviewer: null,
         coordinator: null,
         teamId: null,
+        isTeamLeader: false,
         loading: false,
         sessionExpired: false,
       });
@@ -92,27 +95,57 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const userId = session.user.id;
-    const [profileRes, rolesRes, studentRes, facultyRes, reviewerRes, coordRes] = await Promise.all([
+    const [profileRes, rolesRes, studentRes, facultyRes, reviewerRes, coordRes, setRes] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
       supabase.from('user_roles').select('role').eq('user_id', userId).eq('is_active', true),
       supabase.from('students').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('faculty').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('reviewer_accounts').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('coordinators').select('*').eq('user_id', userId).maybeSingle(),
+      supabase.from('academic_settings').select('project_selection_open').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
 
     const roles = ((rolesRes.data || []) as Array<{ role: PortalRole }>).map((r) => r.role);
     let teamId: string | null = null;
+    let isTeamLeader = false;
     if (studentRes.data?.id) {
       const { data: tm } = await supabase
         .from('team_members')
-        .select('team_id')
+        .select('team_id, is_leader')
         .eq('student_id', studentRes.data.id)
         .maybeSingle();
       teamId = tm?.team_id || null;
+      isTeamLeader = Boolean(tm?.is_leader);
     }
 
-    const storedRole = sessionStorage.getItem('pap_active_role') as PortalRole | null;
+    const selectionOpen = Boolean((setRes.data as { project_selection_open?: boolean } | null)?.project_selection_open);
+    const allowedDuringSelection = roles.includes('admin') || (roles.includes('student') && isTeamLeader);
+    if (selectionOpen && !allowedDuringSelection) {
+      localStorage.removeItem('pap_active_role');
+      localStorage.setItem(
+        'pap_forced_logout_reason',
+        'Project Selection Window is active — only Team Leaders and Admin can access the portal.'
+      );
+      await supabase.auth.signOut();
+      setState({
+        session: null,
+        user: null,
+        profile: null,
+        roles: [],
+        activeRole: null,
+        student: null,
+        faculty: null,
+        reviewer: null,
+        coordinator: null,
+        teamId: null,
+        isTeamLeader: false,
+        loading: false,
+        sessionExpired: false,
+      });
+      return;
+    }
+
+    const storedRole = localStorage.getItem('pap_active_role') as PortalRole | null;
     const priorityOrder: PortalRole[] = ['admin', 'coordinator', 'supervisor', 'reviewer', 'student'];
     let activeRole: PortalRole | null = null;
     if (preferredRole && roles.includes(preferredRole)) {
@@ -124,7 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (activeRole) {
-      sessionStorage.setItem('pap_active_role', activeRole);
+      localStorage.setItem('pap_active_role', activeRole);
     }
 
     setState({
@@ -138,6 +171,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       reviewer: (reviewerRes.data as ReviewerAccount) || null,
       coordinator: (coordRes.data as CoordinatorRecord) || null,
       teamId,
+      isTeamLeader,
       loading: false,
       sessionExpired: false,
     });
@@ -155,7 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } = supabase.auth.onAuthStateChange((event: string, session: Session | null) => {
       if (event === 'SIGNED_OUT' && hadSession) {
         hadSession = false;
-        sessionStorage.removeItem('pap_active_role');
+        localStorage.removeItem('pap_active_role');
         loadUserContext(null);
       } else if (event === 'TOKEN_REFRESHED' && !session && hadSession) {
         setState((prev) => ({ ...prev, sessionExpired: true, session: null, user: null }));
@@ -165,7 +199,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    return () => subscription.unsubscribe();
+    const onSettingsSync = async (e: Event) => {
+      const detail = (e as CustomEvent<{ table?: string }>).detail;
+      if (detail?.table && detail.table !== 'academic_settings') return;
+      const { data: sRow } = await supabase
+        .from('academic_settings')
+        .select('project_selection_open')
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if ((sRow as { project_selection_open?: boolean } | null)?.project_selection_open) {
+        const { data: cur } = await supabase.auth.getSession();
+        if (cur?.session) {
+          void loadUserContext(cur.session);
+        }
+      }
+    };
+    window.addEventListener('portal:realtime-table', onSettingsSync);
+
+    return () => {
+      subscription.unsubscribe();
+      window.removeEventListener('portal:realtime-table', onSettingsSync);
+    };
   }, [loadUserContext]);
 
   const signInUniversal = async (identifier: string, password: string) => {
@@ -190,6 +245,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (authorizedRoles.length === 0) {
       await supabase.auth.signOut();
       return { error: 'No active portal role is assigned to this account. Contact the Coordinator.' };
+    }
+
+    const { data: setRow } = await supabase
+      .from('academic_settings')
+      .select('project_selection_open')
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if ((setRow as { project_selection_open?: boolean } | null)?.project_selection_open && !authorizedRoles.includes('admin')) {
+      let isLeader = false;
+      if (authorizedRoles.includes('student')) {
+        const { data: stRow } = await supabase.from('students').select('id').eq('user_id', data.user.id).maybeSingle();
+        if (stRow?.id) {
+          const { data: tmRow } = await supabase
+            .from('team_members')
+            .select('is_leader')
+            .eq('student_id', stRow.id)
+            .maybeSingle();
+          isLeader = Boolean(tmRow?.is_leader);
+        }
+      }
+      if (!isLeader) {
+        await supabase.auth.signOut();
+        return { error: 'Project Selection Window is active — only Team Leaders and Admin can access the portal right now.' };
+      }
     }
 
     const priorityOrder: PortalRole[] = ['admin', 'coordinator', 'supervisor', 'reviewer', 'student'];
@@ -271,14 +351,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
-    sessionStorage.removeItem('pap_active_role');
+    localStorage.removeItem('pap_active_role');
+    localStorage.removeItem('pap_forced_logout_reason');
     await supabase.auth.signOut();
     await loadUserContext(null);
   };
 
   const switchRole = (role: PortalRole) => {
     if (state.roles.includes(role)) {
-      sessionStorage.setItem('pap_active_role', role);
+      localStorage.setItem('pap_active_role', role);
       setState((prev) => ({ ...prev, activeRole: role }));
     }
   };

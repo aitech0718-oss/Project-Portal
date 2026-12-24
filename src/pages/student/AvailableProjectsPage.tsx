@@ -1,21 +1,23 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Lock, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Search, Lock, CheckCircle2, AlertCircle, Star } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmDialog, Modal } from '@/components/ui/Modal';
 import { LoadingState, EmptyState } from '@/components/ui/EmptyState';
-import type { Project, AcademicSettings } from '@/types/database';
+import type { Project, AcademicSettings, TeamProjectPriority } from '@/types/database';
 
 export function AvailableProjectsPage() {
-  const { teamId } = useAuth();
+  const { teamId, isTeamLeader, user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [allocMap, setAllocMap] = useState<Record<string, string>>({});
+  const [priorities, setPriorities] = useState<TeamProjectPriority[]>([]);
+  const [savingPriorityId, setSavingPriorityId] = useState<string | null>(null);
   const [settings, setSettings] = useState<AcademicSettings | null>(null);
   const [alreadyClaimed, setAlreadyClaimed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -28,13 +30,17 @@ export function AvailableProjectsPage() {
   const [claiming, setClaiming] = useState(false);
 
   const load = useCallback(async () => {
-    const [projRes, setRes, allAllocRes] = await Promise.all([
+    const [projRes, setRes, allAllocRes, prioRes] = await Promise.all([
       supabase.from('projects').select('*').neq('status', 'archived').order('project_code'),
       supabase.from('academic_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('project_allocations').select('project_id, team_id, status').in('status', ['allocated', 'locked']),
+      teamId
+        ? supabase.from('team_project_priorities').select('*').eq('team_id', teamId).order('rank')
+        : Promise.resolve({ data: [] }),
     ]);
     setProjects((projRes.data || []) as Project[]);
     setSettings((setRes.data as AcademicSettings) || null);
+    setPriorities((prioRes.data || []) as TeamProjectPriority[]);
     const map: Record<string, string> = {};
     let mine = false;
     ((allAllocRes.data || []) as Array<{ project_id: string; team_id: string }>).forEach((a) => {
@@ -74,9 +80,46 @@ export function AvailableProjectsPage() {
     };
   }, [load, teamId]);
 
+  const priorityOpen = Boolean(settings?.portal_open && settings?.project_priority_open);
   const selectionOpen = Boolean(settings?.portal_open && settings?.project_selection_open);
 
   const isProjectOpen = (p: Project) => (p.status === 'open' || p.status === 'available') && !allocMap[p.id];
+
+  const priorityRankMap = new Map(priorities.map((pr) => [pr.project_id, pr.rank]));
+
+  const togglePriority = async (proj: Project) => {
+    if (!teamId || !isTeamLeader || !priorityOpen) return;
+    setSavingPriorityId(proj.id);
+    const existing = priorities.find((p) => p.project_id === proj.id);
+    if (existing) {
+      await supabase.from('team_project_priorities').delete().eq('id', existing.id);
+      const remaining = priorities.filter((p) => p.id !== existing.id).sort((a, b) => a.rank - b.rank);
+      for (let i = 0; i < remaining.length; i++) {
+        if (remaining[i].rank !== i + 1) {
+          await supabase.from('team_project_priorities').update({ rank: i + 1 }).eq('id', remaining[i].id);
+        }
+      }
+      toast.success('Removed from Top 5 Priority', `${proj.project_code} removed.`);
+    } else {
+      if (priorities.length >= 5) {
+        setSavingPriorityId(null);
+        toast.error('Top 5 Limit Reached', 'Remove one of your 5 priority projects before adding another.');
+        return;
+      }
+      const usedRanks = new Set(priorities.map((p) => p.rank));
+      const nextRank = [1, 2, 3, 4, 5].find((r) => !usedRanks.has(r)) || priorities.length + 1;
+      const { error } = await supabase.from('team_project_priorities').insert({
+        team_id: teamId,
+        project_id: proj.id,
+        rank: nextRank,
+        created_by: user?.id,
+      });
+      if (error) toast.error('Priority Update Failed', error.message);
+      else toast.success(`Added as Priority #${nextRank}`, proj.project_code);
+    }
+    setSavingPriorityId(null);
+    load();
+  };
 
   const handleClaim = async () => {
     if (!confirmProject || !teamId) return;
@@ -112,22 +155,31 @@ export function AvailableProjectsPage() {
   };
 
   const domains = Array.from(new Set(projects.map((p) => p.domain)));
-  const filtered = projects.filter((p) => {
-    const matchesSearch =
-      !search.trim() ||
-      p.title.toLowerCase().includes(search.toLowerCase()) ||
-      p.project_code.toLowerCase().includes(search.toLowerCase()) ||
-      p.domain.toLowerCase().includes(search.toLowerCase());
-    const matchesDomain = domainFilter === 'all' || p.domain === domainFilter;
-    const openNow = isProjectOpen(p);
-    const claimedNow = Boolean(allocMap[p.id]);
-    const matchesStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'available' && openNow) ||
-      (statusFilter === 'claimed' && claimedNow) ||
-      (statusFilter === 'locked' && !openNow && !claimedNow);
-    return matchesSearch && matchesDomain && matchesStatus;
-  });
+  const filtered = projects
+    .filter((p) => {
+      const matchesSearch =
+        !search.trim() ||
+        p.title.toLowerCase().includes(search.toLowerCase()) ||
+        p.project_code.toLowerCase().includes(search.toLowerCase()) ||
+        p.domain.toLowerCase().includes(search.toLowerCase());
+      const matchesDomain = domainFilter === 'all' || p.domain === domainFilter;
+      const openNow = isProjectOpen(p);
+      const claimedNow = Boolean(allocMap[p.id]);
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'available' && openNow) ||
+        (statusFilter === 'claimed' && claimedNow) ||
+        (statusFilter === 'locked' && !openNow && !claimedNow);
+      return matchesSearch && matchesDomain && matchesStatus;
+    })
+    .sort((a, b) => {
+      const rA = priorityRankMap.get(a.id);
+      const rB = priorityRankMap.get(b.id);
+      if (rA !== undefined && rB !== undefined) return rA - rB;
+      if (rA !== undefined) return -1;
+      if (rB !== undefined) return 1;
+      return (a.project_code || '').localeCompare(b.project_code || '');
+    });
 
   if (loading) return <LoadingState message="Loading project bank..." />;
 
@@ -209,13 +261,16 @@ export function AvailableProjectsPage() {
             const isMine = Boolean(teamId && claimedByTeamId === teamId);
             const isClaimedByOther = Boolean(claimedByTeamId && !isMine);
             const isLockedOnly = !openNow && !claimedByTeamId;
-            const canClaim = openNow && selectionOpen && !alreadyClaimed && Boolean(teamId);
+            const canClaim = openNow && selectionOpen && !alreadyClaimed && Boolean(teamId) && isTeamLeader;
+            const prioRank = priorityRankMap.get(proj.id);
             const badgeStatus = isMine ? 'allocated' : isClaimedByOther ? 'claimed' : isLockedOnly ? 'locked' : 'open';
             const badgeLabel = isMine ? 'Your Team' : isClaimedByOther ? 'Claimed' : isLockedOnly ? 'Locked' : 'Open';
             return (
               <div
                 key={proj.id}
-                className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col justify-between gap-4"
+                className={`bg-light-surface border rounded-xl p-5 shadow-card flex flex-col justify-between gap-4 ${
+                  prioRank ? 'border-[#681B91] ring-1 ring-[#681B91]/20' : 'border-light-outline-variant'
+                }`}
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -223,6 +278,11 @@ export function AvailableProjectsPage() {
                       <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
                         {proj.project_code}
                       </span>
+                      {prioRank && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold inline-flex items-center gap-1">
+                          <Star className="w-3 h-3 fill-current" /> Top #{prioRank}
+                        </span>
+                      )}
                       <span className="px-3 py-0.5 rounded-full bg-[#FDE68A] text-[#78350F] text-label-sm font-bold">
                         {proj.domain}
                       </span>
@@ -242,14 +302,31 @@ export function AvailableProjectsPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-light-outline-variant/60">
-                  <button
-                    type="button"
-                    onClick={() => setDetailProject(proj)}
-                    className="px-3.5 py-2 rounded-full border border-light-outline-variant text-label-md text-[#3B0764] hover:bg-[#F9F6FB]"
-                  >
-                    View Details
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-light-outline-variant/60">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDetailProject(proj)}
+                      className="px-3.5 py-2 rounded-full border border-light-outline-variant text-label-md text-[#3B0764] hover:bg-[#F9F6FB]"
+                    >
+                      View Details
+                    </button>
+                    {priorityOpen && isTeamLeader && teamId && (
+                      <button
+                        type="button"
+                        disabled={savingPriorityId === proj.id}
+                        onClick={() => togglePriority(proj)}
+                        className={`px-3 py-2 rounded-full text-label-sm font-bold inline-flex items-center gap-1 border transition-colors ${
+                          prioRank
+                            ? 'bg-[#EFE2FA] border-[#681B91] text-[#5B1682]'
+                            : 'bg-white border-[#D9D2E3] text-[#6B6370] hover:border-[#681B91]'
+                        }`}
+                      >
+                        <Star className={`w-3.5 h-3.5 ${prioRank ? 'fill-[#681B91] text-[#681B91]' : ''}`} />
+                        {prioRank ? `Priority #${prioRank}` : 'Top 5'}
+                      </button>
+                    )}
+                  </div>
                   {openNow ? (
                     <button
                       type="button"
