@@ -306,43 +306,73 @@ export function PortalAttendanceOverviewPage() {
               {attTab === 'review' ? 'Main Review Attendance Logs' : 'Date-wise & Session-wise Monitoring Attendance'}
             </h2>
             {attTab === 'review' ? (
-              visibleReviewAtt.length === 0 ? (
-                <p className="text-body-md text-[#6B6370]">No review attendance records yet.</p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[#E5E0EB] text-label-sm text-[#6B6370] uppercase">
-                        <th className="py-2 pr-4">Date</th>
-                        <th className="py-2 pr-4">Review Stage</th>
-                        <th className="py-2 pr-4">Team</th>
-                        <th className="py-2 pr-4">Student</th>
-                        <th className="py-2 pr-4">Register No</th>
-                        <th className="py-2">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E5E0EB]/60">
-                      {visibleReviewAtt.map((a) => {
-                        const sch = getMatchedStage(a.attendance_date, a.team_id);
-                        return (
-                          <tr key={a.id}>
-                            <td className="py-2.5 pr-4 text-body-md whitespace-nowrap">{format(new Date(a.attendance_date), 'dd MMM yyyy')}</td>
-                            <td className="py-2.5 pr-4 text-label-sm font-bold text-[#5B1682]">
-                              {sch ? `Stage ${sch.stage}` : 'Review'}
-                            </td>
-                            <td className="py-2.5 pr-4 font-mono text-mono-sm text-[#5B1682] font-bold">
-                              {visibleTeams.find((t) => t.id === a.team_id)?.team_code || '—'}
-                            </td>
-                            <td className="py-2.5 pr-4 text-body-md">{a.student?.profile?.full_name}</td>
-                            <td className="py-2.5 pr-4 font-mono text-mono-sm">{a.student?.register_number}</td>
-                            <td className="py-2.5"><StatusBadge status={a.status} /></td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )
+              <div className="flex flex-col gap-5">
+                {(() => {
+                  const targetStage = stageFilter === 'all' ? null : Number(stageFilter);
+                  const rosterRows = visibleTeams.flatMap((t) =>
+                    (membersMap[t.id] || []).map((mem) => {
+                      const stuRecs = visibleReviewAtt.filter((a) => a.team_id === t.id && a.student_id === mem.student_id);
+                      const latest = stuRecs[0] || null;
+                      const matchedSch = latest ? getMatchedStage(latest.attendance_date, t.id) : null;
+                      return {
+                        key: `${t.id}-${mem.student_id}`,
+                        teamCode: t.team_code,
+                        section: mem.student?.section || t.section || 'A',
+                        regNo: mem.student?.register_number || '—',
+                        name: mem.student?.profile?.full_name || 'Student',
+                        stageLabel: targetStage !== null ? `Stage ${targetStage}` : matchedSch ? `Stage ${matchedSch.stage}` : '—',
+                        dateLabel: latest ? format(new Date(latest.attendance_date), 'dd MMM yyyy') : '—',
+                        status: (latest?.status || 'pending') as AttendanceRecord['status'] | 'pending',
+                      };
+                    })
+                  );
+                  const presentCnt = rosterRows.filter((r) => r.status === 'present' || r.status === 'late').length;
+                  const absentCnt = rosterRows.filter((r) => r.status === 'absent').length;
+                  const pendingCnt = rosterRows.filter((r) => r.status === 'pending').length;
+                  return (
+                    <div className="flex flex-col gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-label-md font-bold text-[#3B0764]">
+                          Full Section Review-wise Roster ({rosterRows.length} Students)
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 text-label-sm font-bold">
+                          <span className="px-2.5 py-1 rounded-full bg-[#DCFCE7] text-[#15803D]">Present: {presentCnt}</span>
+                          <span className="px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#B91C1C]">Absent: {absentCnt}</span>
+                          <span className="px-2.5 py-1 rounded-full bg-[#F3EFF6] text-[#6B6370]">Not Marked: {pendingCnt}</span>
+                        </div>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-[#E5E0EB] text-label-sm text-[#6B6370] uppercase">
+                              <th className="py-2 pr-3">Sec</th>
+                              <th className="py-2 pr-3">Team</th>
+                              <th className="py-2 pr-3">Register No</th>
+                              <th className="py-2 pr-3">Student Name</th>
+                              <th className="py-2 pr-3">Review</th>
+                              <th className="py-2 pr-3">Date</th>
+                              <th className="py-2">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E5E0EB]/60">
+                            {rosterRows.map((r) => (
+                              <tr key={r.key}>
+                                <td className="py-2 pr-3 text-label-sm font-bold text-[#5B1682]">{r.section}</td>
+                                <td className="py-2 pr-3 font-mono text-mono-sm text-[#5B1682] font-bold">{r.teamCode}</td>
+                                <td className="py-2 pr-3 font-mono text-mono-sm">{r.regNo}</td>
+                                <td className="py-2 pr-3 text-body-md">{r.name}</td>
+                                <td className="py-2 pr-3 text-label-sm font-semibold text-[#681B91]">{r.stageLabel}</td>
+                                <td className="py-2 pr-3 text-body-sm text-[#6B6370] whitespace-nowrap">{r.dateLabel}</td>
+                                <td className="py-2"><StatusBadge status={r.status} label={r.status === 'pending' ? 'Not Marked' : undefined} /></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
             ) : visibleMeetings.length === 0 ? (
               <p className="text-body-md text-[#6B6370]">No monitoring attendance recorded yet.</p>
             ) : (

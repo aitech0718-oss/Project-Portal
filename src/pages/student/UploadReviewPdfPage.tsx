@@ -10,7 +10,7 @@ import { FileUploadField } from '@/components/ui/FileUploadField';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PdfPreviewModal } from '@/components/ui/Modal';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { ReviewSubmission, AcademicSettings } from '@/types/database';
+import type { ReviewSubmission, ReviewMarks, AcademicSettings } from '@/types/database';
 
 export function UploadReviewPdfPage() {
   const { teamId, user } = useAuth();
@@ -20,6 +20,7 @@ export function UploadReviewPdfPage() {
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
+  const [marks, setMarks] = useState<ReviewMarks[]>([]);
   const [settings, setSettings] = useState<AcademicSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -30,12 +31,14 @@ export function UploadReviewPdfPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [setRes, subRes] = await Promise.all([
+    const [setRes, subRes, mRes] = await Promise.all([
       supabase.from('academic_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
       teamId ? supabase.from('review_submissions').select('*').eq('team_id', teamId).order('stage') : Promise.resolve({ data: [] }),
+      teamId ? supabase.from('review_marks').select('*').eq('team_id', teamId).eq('is_submitted', true) : Promise.resolve({ data: [] }),
     ]);
     setSettings((setRes.data as AcademicSettings) || null);
     setSubmissions((subRes.data || []) as ReviewSubmission[]);
+    setMarks((mRes.data || []) as ReviewMarks[]);
     setLoading(false);
   }, [teamId]);
 
@@ -45,7 +48,11 @@ export function UploadReviewPdfPage() {
 
   const submissionOpen = isSubmissionActiveNow(settings);
   const existingForStage = submissions.find((s) => s.stage === stage);
-  const canReplace = !existingForStage || ['submitted', 'revision_requested'].includes(existingForStage.status);
+  const marksCompletedForUpload = (['supervisor', 'internal_reviewer'] as const).every((roleKey) =>
+    marks.some((m) => m.stage === stage && m.evaluator_role === roleKey)
+  );
+  const canReplace =
+    marksCompletedForUpload && (!existingForStage || ['submitted', 'revision_requested'].includes(existingForStage.status));
 
   const handleFileChange = (f: File | null) => {
     setFileError(null);
@@ -68,6 +75,10 @@ export function UploadReviewPdfPage() {
     }
     if (!submissionOpen) {
       toast.error('Submissions Closed', 'The Coordinator has currently closed review submissions.');
+      return;
+    }
+    if (!marksCompletedForUpload) {
+      toast.error('Evaluation Pending', `Upload is locked until both Supervisor and Reviewer complete Stage ${stage} evaluation.`);
       return;
     }
     if (!file) {
@@ -183,7 +194,12 @@ export function UploadReviewPdfPage() {
             </div>
           )}
 
-          {!canReplace && (
+          {!marksCompletedForUpload ? (
+            <div className="rounded-xl bg-[#FEF9C3] border border-[#FDE047] px-3.5 py-2.5 text-[#854D0E] text-label-md flex items-center gap-2">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>Upload locked until both Supervisor and Reviewer complete Stage {stage} evaluation.</span>
+            </div>
+          ) : !canReplace && (
             <div className="rounded-xl bg-[#FEF9C3] px-3.5 py-2.5 text-[#854D0E] text-label-md flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>This stage submission is {existingForStage?.status.replace('_', ' ')} and cannot be replaced.</span>

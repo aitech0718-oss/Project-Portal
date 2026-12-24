@@ -152,7 +152,13 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
               });
             }
           }
-          if (settings?.submission_open && settings.submission_deadline && pubSchedules.some((s) => !subs.some((x) => x.stage === s.stage))) {
+          const hasUnlockedPendingUpload = pubSchedules.some((sch) => {
+            const stMarks = stuMarks.filter((m) => m.stage === sch.stage);
+            const hasSup = stMarks.some((m) => m.evaluator_role === 'supervisor');
+            const hasInt = stMarks.some((m) => m.evaluator_role === 'internal_reviewer');
+            return hasSup && hasInt && !subs.some((x) => x.stage === sch.stage);
+          });
+          if (settings?.submission_open && settings.submission_deadline && hasUnlockedPendingUpload) {
             const hrs = differenceInHours(new Date(settings.submission_deadline), now);
             if (hrs >= 0 && hrs <= 72) {
               list.push({

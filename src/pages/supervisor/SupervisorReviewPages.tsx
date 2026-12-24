@@ -862,61 +862,85 @@ export function SupervisorSubmissionsPage() {
         </select>
       </div>
 
-      {groupedByTeam.length === 0 ? (
+      {filtered.length === 0 ? (
         <EmptyState title="No Submissions Found" description="No PDF submissions match the selected filters." />
       ) : (
-        <div className="flex flex-col gap-4">
-          {groupedByTeam.map(([tid, teamSubs]) => {
-            const tInfo = teamSubs[0]?.team;
-            return (
-              <div key={tid} className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#F0EBF4]">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-3 py-0.5 rounded-full">
-                      {tInfo?.team_code || 'Team'}
+        <div className="flex flex-col gap-6">
+          {/* Separate Coordinator-Verified Uploads Section */}
+          {(() => {
+            const verifiedList = filtered.filter((s) => s.status === 'approved');
+            const pendingList = filtered.filter((s) => s.status !== 'approved');
+            const renderSubCard = (s: ReviewSubmission) => (
+              <div key={s.id} className="bg-[#FCFAFD] border border-[#E5E0EB] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
+                      {s.team?.team_code || 'Team'}
                     </span>
-                    <h2 className="font-headline text-title-sm text-[#3B0764]">{tInfo?.team_name || 'Team'}</h2>
+                    <span className="text-label-md font-semibold text-[#3B0764]">Stage {s.stage}</span>
+                    <StatusBadge status={s.status} />
                   </div>
-                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#FAF5FF] text-[#6B6370] font-semibold">
-                    {teamSubs.length} Upload{teamSubs.length === 1 ? '' : 's'}
-                  </span>
+                  <p className="text-label-lg text-[#3B0764] mt-1">{s.file_name}</p>
+                  <p className="text-label-sm text-[#6B6370]">
+                    {s.team?.team_name || 'Team'} &bull; v{s.version} &bull; {format(new Date(s.updated_at), 'dd MMM yyyy, hh:mm a')}
+                  </p>
                 </div>
-                {teamSubs.sort((a, b) => a.stage - b.stage).map((s) => (
-                  <div key={s.id} className="bg-[#FCFAFD] border border-[#E5E0EB] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-label-md font-semibold text-[#3B0764]">Stage {s.stage}</span>
-                        <StatusBadge status={s.status} />
-                      </div>
-                      <p className="text-label-lg text-[#3B0764] mt-1">{s.file_name}</p>
-                      <p className="text-label-sm text-[#6B6370]">
-                        v{s.version} &bull; {format(new Date(s.updated_at), 'dd MMM yyyy, hh:mm a')}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openPreview(s)}
-                        className="px-3 py-1.5 rounded-full border border-[#D9D2E3] bg-white text-label-md text-[#681B91] font-semibold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5"
-                      >
-                        <Eye className="w-4 h-4" /> Preview
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const url = await getSignedFileUrl('review-submissions', s.file_path);
-                          window.open(url, '_blank');
-                        }}
-                        className="px-3 py-1.5 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373] inline-flex items-center gap-1.5"
-                      >
-                        <Download className="w-4 h-4" /> Download
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openPreview(s)}
+                    className="px-3 py-1.5 rounded-full border border-[#D9D2E3] bg-white text-label-md text-[#681B91] font-semibold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5"
+                  >
+                    <Eye className="w-4 h-4" /> Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const url = await getSignedFileUrl('review-submissions', s.file_path);
+                      window.open(url, '_blank');
+                    }}
+                    className="px-3 py-1.5 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373] inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-4 h-4" /> Download
+                  </button>
+                </div>
               </div>
             );
-          })}
+            return (
+              <>
+                <div className="bg-white border border-[#86EFAC] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#DCFCE7]">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-label-sm font-bold">
+                        Verified by Coordinator
+                      </span>
+                      <h2 className="font-headline text-title-sm text-[#3B0764]">Coordinator-Verified Submissions</h2>
+                    </div>
+                    <span className="text-label-sm font-bold text-[#15803D]">{verifiedList.length}</span>
+                  </div>
+                  {verifiedList.length === 0 ? (
+                    <p className="text-body-sm text-[#6B6370]">No Coordinator-verified uploads yet.</p>
+                  ) : (
+                    <div className="flex flex-col gap-2.5">
+                      {verifiedList.sort((a, b) => a.stage - b.stage).map(renderSubCard)}
+                    </div>
+                  )}
+                </div>
+
+                {pendingList.length > 0 && (
+                  <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#F0EBF4]">
+                      <h2 className="font-headline text-title-sm text-[#3B0764]">Awaiting Coordinator Verification / Revisions</h2>
+                      <span className="text-label-sm font-bold text-[#6B6370]">{pendingList.length}</span>
+                    </div>
+                    <div className="flex flex-col gap-2.5">
+                      {pendingList.sort((a, b) => a.stage - b.stage).map(renderSubCard)}
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       )}
 

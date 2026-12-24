@@ -13,6 +13,8 @@ import type { StudentRecord, Team, FacultyRecord, ProjectAllocation, PortalRole,
 import type { ColumnDef } from '@tanstack/react-table';
 
 export function CoordinatorStudentManagementPage() {
+  const { activeRole } = useAuth();
+  const canEditStudents = activeRole === 'admin';
   const toast = useToast();
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const [students, setStudents] = useState<StudentRecord[]>([]);
@@ -128,19 +130,23 @@ export function CoordinatorStudentManagementPage() {
     { accessorKey: 'department', header: 'Department' },
     { id: 'ys', header: 'Year / Sem', cell: ({ row }) => `Y${row.original.year} / S${row.original.semester}` },
     { accessorKey: 'section', header: 'Sec' },
-    {
-      id: 'edit',
-      header: 'Edit',
-      cell: ({ row }) => (
-        <button
-          type="button"
-          onClick={() => openEditStudent(row.original)}
-          className="px-3 py-1 rounded-full border border-light-outline-variant text-label-sm text-[#3B0764] hover:border-light-primary hover:text-light-primary inline-flex items-center gap-1"
-        >
-          <Edit3 className="w-3.5 h-3.5" /> Edit
-        </button>
-      ),
-    },
+    ...(canEditStudents
+      ? [
+          {
+            id: 'edit',
+            header: 'Edit',
+            cell: ({ row }: { row: { original: StudentRecord } }) => (
+              <button
+                type="button"
+                onClick={() => openEditStudent(row.original)}
+                className="px-3 py-1 rounded-full border border-light-outline-variant text-label-sm text-[#3B0764] hover:border-light-primary hover:text-light-primary inline-flex items-center gap-1"
+              >
+                <Edit3 className="w-3.5 h-3.5" /> Edit
+              </button>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -250,13 +256,15 @@ export function CoordinatorStudentManagementPage() {
             <p className="text-body-md text-light-on-surface-variant truncate">{s.profile?.email}</p>
             <div className="flex items-center justify-between gap-2 mt-1.5 pt-2 border-t border-light-outline-variant/50 text-label-sm text-light-on-surface-variant">
               <span>{s.department} &bull; Year {s.year} / Sem {s.semester}</span>
-              <button
-                type="button"
-                onClick={() => openEditStudent(s)}
-                className="px-2.5 py-1 rounded-full border border-light-outline-variant text-label-sm text-[#3B0764] hover:border-light-primary hover:text-light-primary inline-flex items-center gap-1"
-              >
-                <Edit3 className="w-3 h-3" /> Edit
-              </button>
+              {canEditStudents && (
+                <button
+                  type="button"
+                  onClick={() => openEditStudent(s)}
+                  className="px-2.5 py-1 rounded-full border border-light-outline-variant text-label-sm text-[#3B0764] hover:border-light-primary hover:text-light-primary inline-flex items-center gap-1"
+                >
+                  <Edit3 className="w-3 h-3" /> Edit
+                </button>
+              )}
             </div>
           </div>
         )}
