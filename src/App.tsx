@@ -256,7 +256,6 @@ const AdminReviewsHub = () => (
   <TabbedHub
     tabs={[
       { id: 'scheduling', label: 'Review Scheduling', path: '/admin/review-scheduling', render: () => <CoordinatorReviewSchedulingPage /> },
-      { id: 'subs', label: 'Upload Verification', path: '/admin/submissions', render: () => <CoordinatorSubmissionManagementPage /> },
       { id: 'marks', label: 'Student Marks', path: '/admin/student-marks', render: () => <CoordinatorStudentMarksPage /> },
       { id: 'audit', label: 'Marks Audit & Finalize', path: '/admin/marks-audit', render: () => <CoordinatorMarksAuditPage /> },
     ]}
@@ -318,7 +317,6 @@ const CoordinatorReviewsHub = () => (
   <TabbedHub
     tabs={[
       { id: 'scheduling', label: 'Review Scheduling', path: '/coordinator/review-scheduling', render: () => <CoordinatorReviewSchedulingPage /> },
-      { id: 'subs', label: 'Submissions', path: '/coordinator/submissions', render: () => <CoordinatorSubmissionManagementPage /> },
       { id: 'marks', label: 'Student Marks', path: '/coordinator/student-marks', render: () => <CoordinatorStudentMarksPage /> },
       { id: 'audit', label: 'Marks Audit & Finalize', path: '/coordinator/marks-audit', render: () => <CoordinatorMarksAuditPage /> },
     ]}
@@ -481,7 +479,7 @@ export default function App() {
               <Route path="supervisor-allocation" element={<AdminAllocationsHub />} />
               <Route path="reviewer-allocation" element={<AdminAllocationsHub />} />
               <Route path="review-scheduling" element={<AdminReviewsHub />} />
-              <Route path="submissions" element={<AdminReviewsHub />} />
+              <Route path="submissions" element={<CoordinatorSubmissionManagementPage />} />
               <Route path="student-marks" element={<AdminReviewsHub />} />
               <Route path="marks-audit" element={<AdminReviewsHub />} />
               <Route path="attendance" element={<PortalAttendanceOverviewPage />} />
@@ -522,7 +520,7 @@ export default function App() {
               <Route path="supervisor-allocation" element={<CoordinatorAllocationsHub />} />
               <Route path="reviewer-allocation" element={<CoordinatorAllocationsHub />} />
               <Route path="review-scheduling" element={<CoordinatorReviewsHub />} />
-              <Route path="submissions" element={<CoordinatorReviewsHub />} />
+              <Route path="submissions" element={<CoordinatorSubmissionManagementPage />} />
               <Route path="student-marks" element={<CoordinatorReviewsHub />} />
               <Route path="marks-audit" element={<CoordinatorReviewsHub />} />
               <Route path="templates" element={<CoordinatorContentHub />} />

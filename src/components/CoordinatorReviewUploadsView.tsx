@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Eye, Plus, Trash2, CheckCircle2, XCircle, Download, Search, FileText } from 'lucide-react';
+import { Eye, Plus, Trash2, CheckCircle2, XCircle, Download, Search, FileText, Settings2, LayoutGrid, List } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
@@ -44,6 +44,8 @@ export function CoordinatorReviewUploadsMatrix() {
   const [newReqTitle, setNewReqTitle] = useState('');
   const [newReqTemplateId, setNewReqTemplateId] = useState('');
   const [addingReq, setAddingReq] = useState(false);
+  const [showSlotConfig, setShowSlotConfig] = useState(true);
+  const [viewLayout, setViewLayout] = useState<'table' | 'cards'>('table');
 
   const [loading, setLoading] = useState(true);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -259,26 +261,59 @@ export function CoordinatorReviewUploadsMatrix() {
             {stageLabel} schedule, required template uploads, and verification for every team.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={filteredTeams.length === 0}
-          onClick={() => {
-            const headers = ['Team', 'Supervisor', 'Reviewer', ...slots.map((s) => s.title)];
-            const rows = filteredTeams.map((t) => [
-              t.team_code,
-              supMap[t.id] || 'Unassigned',
-              revMap[t.id] || 'Unassigned',
-              ...slots.map((sl) => {
-                const sub = findSubForSlot(t.id, sl.id);
-                return sub ? `${sub.file_name} (${sub.status})` : 'Missing';
-              }),
-            ]);
-            exportToExcel(`review_uploads_stage_${stage}`, `${stageLabel} Uploads`, headers, rows);
-          }}
-          className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 self-start disabled:opacity-45"
-        >
-          <Download className="w-3.5 h-3.5" /> Export Excel
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => setShowSlotConfig((v) => !v)}
+            className="px-4 py-2 rounded-full border border-[#D9D2E3] bg-white text-[#3B0764] text-label-sm font-bold hover:border-[#681B91] inline-flex items-center gap-1.5"
+          >
+            <Settings2 className="w-3.5 h-3.5 text-[#681B91]" />
+            {showSlotConfig ? 'Hide Slot Setup' : `Configure Slots (${requirements.length})`}
+          </button>
+          <button
+            type="button"
+            disabled={filteredTeams.length === 0}
+            onClick={() => {
+              const headers = ['Team', 'Supervisor', 'Reviewer', ...slots.map((s) => s.title)];
+              const rows = filteredTeams.map((t) => [
+                t.team_code,
+                supMap[t.id] || 'Unassigned',
+                revMap[t.id] || 'Unassigned',
+                ...slots.map((sl) => {
+                  const sub = findSubForSlot(t.id, sl.id);
+                  return sub ? `${sub.file_name} (${sub.status})` : 'Missing';
+                }),
+              ]);
+              exportToExcel(`review_uploads_stage_${stage}`, `${stageLabel} Uploads`, headers, rows);
+            }}
+            className="px-4 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5" /> Export Excel
+          </button>
+        </div>
+      </div>
+
+      {/* Stage Pill Selector */}
+      <div className="flex flex-wrap gap-2">
+        {([
+          [0, '0th Review'],
+          [1, '1st Review'],
+          [2, '2nd Review'],
+          [3, '3rd Review'],
+        ] as const).map(([st, lbl]) => (
+          <button
+            key={st}
+            type="button"
+            onClick={() => setStage(st)}
+            className={`px-4 py-2 rounded-full text-label-md font-semibold transition-colors ${
+              stage === st
+                ? 'bg-[#681B91] text-white shadow-sm'
+                : 'bg-white border border-[#E5E0EB] text-[#3B0764] hover:border-[#681B91]'
+            }`}
+          >
+            {lbl}
+          </button>
+        ))}
       </div>
 
       {/* Stat Cards Row */}
@@ -303,16 +338,22 @@ export function CoordinatorReviewUploadsMatrix() {
       </div>
 
       {/* Coordinator Configure Required Upload Slots for this Stage */}
-      <form onSubmit={addRequirement} className="bg-[#FAF8FC] border border-[#E5E0EB] rounded-2xl p-4 flex flex-col gap-3">
+      {showSlotConfig && (
+      <form onSubmit={addRequirement} className="bg-white border border-[#D8B4FE] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-label-md font-bold text-[#3B0764]">
-            Required Uploads for {stageLabel}
-          </span>
+          <div>
+            <span className="text-label-md font-bold text-[#3B0764] block">
+              Required Upload Slots &amp; Templates — {stageLabel}
+            </span>
+            <span className="text-[11px] text-[#6B6370]">
+              Define which documents teams must upload for {stageLabel} and optionally attach a template.
+            </span>
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {requirements.map((r) => (
               <span
                 key={r.id}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#D8B4FE] text-label-sm font-semibold text-[#5B1682]"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FAF5FF] border border-[#D8B4FE] text-label-sm font-semibold text-[#5B1682]"
               >
                 {r.title}
                 {r.template?.title && <span className="text-[10px] text-[#6B6370]">({r.template.title})</span>}
@@ -356,6 +397,7 @@ export function CoordinatorReviewUploadsMatrix() {
           </button>
         </div>
       </form>
+      )}
 
       {/* Filter Bar */}
       <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 shadow-card flex flex-wrap items-center gap-2.5">
@@ -409,6 +451,26 @@ export function CoordinatorReviewUploadsMatrix() {
             Roll No Order
           </button>
         </div>
+        <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full">
+          <button
+            type="button"
+            onClick={() => setViewLayout('table')}
+            className={`px-3 py-1 rounded-full text-label-sm font-bold inline-flex items-center gap-1 ${
+              viewLayout === 'table' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+            }`}
+          >
+            <List className="w-3.5 h-3.5" /> Table
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewLayout('cards')}
+            className={`px-3 py-1 rounded-full text-label-sm font-bold inline-flex items-center gap-1 ${
+              viewLayout === 'cards' ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" /> Cards
+          </button>
+        </div>
         <div className="relative flex-1 min-w-[200px]">
           <Search className="w-4 h-4 text-[#6B6370] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -421,9 +483,76 @@ export function CoordinatorReviewUploadsMatrix() {
         </div>
       </div>
 
-      {/* Review Uploads Matrix Table */}
+      {/* Review Uploads Matrix Table or Cards */}
       {filteredTeams.length === 0 ? (
         <EmptyState icon={FileText} title="No Teams Found" description="No teams match the current filters." />
+      ) : viewLayout === 'cards' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredTeams.map((t) => (
+            <div key={t.id} className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-mono-sm font-bold text-[#681B91] bg-[#EFE2FA] px-3 py-0.5 rounded-full">
+                  {t.team_code}
+                </span>
+                <span className="text-[11px] font-semibold text-[#6B6370]">Sec {t.section || 'A'}</span>
+              </div>
+              <div>
+                <p className="text-label-lg font-bold text-[#3B0764]">{t.team_name}</p>
+                <p className="text-body-sm text-[#6B6370]">
+                  Supervisor: {supMap[t.id] || 'Unassigned'} &bull; Reviewer: {revMap[t.id] || 'Unassigned'}
+                </p>
+              </div>
+              <div className="flex flex-col gap-2 pt-2 border-t border-[#EFEAF4]">
+                {slots.map((sl) => {
+                  const sub = findSubForSlot(t.id, sl.id);
+                  return (
+                    <div key={sl.id} className="p-2.5 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB] flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-label-sm font-bold text-[#3B0764] block">{sl.title}</span>
+                        <span className="text-[11px] text-[#6B6370] truncate block">
+                          {sub ? sub.file_name : 'Missing'}
+                        </span>
+                      </div>
+                      {sub ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openPreview(sub, t.team_code)}
+                            className="px-2.5 py-1 rounded-full bg-white border border-[#D9D2E3] text-label-sm font-bold text-[#681B91] inline-flex items-center gap-1"
+                          >
+                            <Eye className="w-3 h-3" /> Preview
+                          </button>
+                          {sub.status !== 'approved' ? (
+                            <button
+                              type="button"
+                              onClick={() => updateStatus(sub, t, 'approved')}
+                              className="px-2.5 py-1 rounded-full bg-[#DCFCE7] text-[#15803D] text-[11px] font-bold"
+                            >
+                              Verify
+                            </button>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[11px] font-bold">Verified</span>
+                          )}
+                          {sub.status !== 'revision_requested' && (
+                            <button
+                              type="button"
+                              onClick={() => updateStatus(sub, t, 'revision_requested')}
+                              className="px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#B91C1C] text-[11px] font-bold"
+                            >
+                              Reject
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-label-sm font-semibold text-[#B45309]">Missing</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="bg-white border border-[#E5E0EB] rounded-2xl shadow-card overflow-x-auto">
           <table className="w-full text-left border-collapse">

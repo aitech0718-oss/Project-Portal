@@ -155,11 +155,11 @@ export const ADMIN_NAV: NavItem[] = [
     icon: ClipboardCheck,
     matchPaths: [
       '/admin/review-scheduling',
-      '/admin/submissions',
       '/admin/student-marks',
       '/admin/marks-audit',
     ],
   },
+  { label: 'Review Uploads', to: '/admin/submissions', icon: UploadCloud },
   { label: 'Attendance Monitor', to: '/admin/attendance', icon: CalendarCheck },
   {
     label: 'Templates & Research',
@@ -204,11 +204,11 @@ export const COORDINATOR_NAV: NavItem[] = [
     icon: ClipboardCheck,
     matchPaths: [
       '/coordinator/review-scheduling',
-      '/coordinator/submissions',
       '/coordinator/student-marks',
       '/coordinator/marks-audit',
     ],
   },
+  { label: 'Review Uploads', to: '/coordinator/submissions', icon: UploadCloud },
   {
     label: 'SDG & Publications',
     to: '/coordinator/sdg-management',
