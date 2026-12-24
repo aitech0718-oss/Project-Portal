@@ -38,7 +38,7 @@ export function ReviewRemarksPage() {
         <div>
           <h1 className="font-headline text-headline-md text-light-on-surface">Review Remarks</h1>
           <p className="text-body-md text-light-on-surface-variant">
-            Criterion-wise feedback from your Supervisor, Internal Reviewer, and External Reviewer.
+            Criterion-wise feedback from your Supervisor and Reviewer.
           </p>
         </div>
         <select

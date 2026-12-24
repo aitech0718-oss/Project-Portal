@@ -38,7 +38,6 @@ export function CoordinatorReviewSchedulingPage() {
   const [venue, setVenue] = useState('');
   const [status, setStatus] = useState<ReviewSchedule['status']>('scheduled');
   const [isPublished, setIsPublished] = useState(true);
-  const [externalForStage, setExternalForStage] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -92,7 +91,6 @@ export function CoordinatorReviewSchedulingPage() {
     setVenue('');
     setStatus('scheduled');
     setIsPublished(false);
-    setExternalForStage(false);
     setTargetCoordinatorId(
       isCoordinatorScoped
         ? user?.id || ''
@@ -111,33 +109,7 @@ export function CoordinatorReviewSchedulingPage() {
     setVenue(s.venue || '');
     setStatus(s.status);
     setIsPublished(s.is_published !== false);
-    setExternalForStage(Boolean(s.external_review_enabled));
     setModalOpen(true);
-  };
-
-  const toggleScheduleExternalReview = async (s: ReviewSchedule) => {
-    const nextExt = !s.external_review_enabled;
-    const { error } = await supabase
-      .from('review_schedules')
-      .update({ external_review_enabled: nextExt })
-      .eq('id', s.id);
-    if (error) {
-      toast.error('Update Failed', error.message);
-      return;
-    }
-    toast.success(
-      nextExt ? `External Review Enabled (Stage ${s.stage})` : `External Review Disabled (Stage ${s.stage})`,
-      nextExt ? 'External Reviewer evaluation is active for this review.' : 'External Reviewer evaluation hidden for this review.'
-    );
-    void logActivity({
-      actorId: user?.id,
-      actorRole: 'coordinator',
-      action: nextExt ? 'review_external_enabled' : 'review_external_disabled',
-      entityType: 'review_schedules',
-      entityId: s.id,
-      details: { stage: s.stage, title: s.title },
-    });
-    load();
   };
 
   const togglePublishSchedule = async (s: ReviewSchedule) => {
@@ -202,7 +174,7 @@ export function CoordinatorReviewSchedulingPage() {
           venue: venue.trim() || 'TBA',
           status,
           is_published: finalPublished,
-          external_review_enabled: externalForStage,
+          external_review_enabled: false,
         })
         .eq('id', editing.id);
       setSaving(false);
@@ -242,7 +214,7 @@ export function CoordinatorReviewSchedulingPage() {
       review_type: 'general',
       status,
       is_published: finalPublished,
-      external_review_enabled: externalForStage,
+      external_review_enabled: false,
       created_by: user?.id,
     });
     setSaving(false);
@@ -386,18 +358,7 @@ export function CoordinatorReviewSchedulingPage() {
                     <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
                   </p>
                 </div>
-                <div className="pt-3 border-t border-[#E5E0EB]/70 flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => toggleScheduleExternalReview(s)}
-                    className={`px-3 py-1.5 rounded-full text-label-sm font-bold border transition-colors ${
-                      s.external_review_enabled
-                        ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]'
-                        : 'bg-white border-[#D9D2E3] text-[#6B6370] hover:border-[#681B91]'
-                    }`}
-                  >
-                    External: {s.external_review_enabled ? 'On' : 'Off'}
-                  </button>
+                <div className="pt-3 border-t border-[#E5E0EB]/70 flex flex-wrap items-center justify-end gap-2">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -554,18 +515,6 @@ export function CoordinatorReviewSchedulingPage() {
               <input type="text" value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="Seminar Hall / Lab" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
             </div>
           </div>
-          <label className="flex items-center gap-2.5 p-3 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={externalForStage}
-              onChange={(e) => setExternalForStage(e.target.checked)}
-              className="w-4 h-4 accent-[#681B91]"
-            />
-            <div>
-              <span className="text-label-md font-bold text-[#3B0764] block">Enable External Review for this Stage</span>
-              <span className="text-body-sm text-[#6B6370]">Allow External Reviewer evaluation and marks column for this review.</span>
-            </div>
-          </label>
           <div className="flex flex-wrap items-center justify-end gap-2 mt-2 pt-2 border-t border-[#EFEAF4]">
             <button
               type="button"
@@ -646,7 +595,7 @@ export function CoordinatorStudentMarksPage() {
 
   const publishedStageSet = new Set(schedules.map((s) => s.stage));
   const publishedStagesList = ([0, 1, 2, 3] as const).filter((st) => publishedStageSet.has(st));
-  const externalEnabled = schedules.some((s) => s.stage === stage && Boolean(s.external_review_enabled));
+  const externalEnabled = false;
   const stageCriteria = REVIEW_CRITERIA_MAP[stage] || [];
 
   const renderSplitChips = (m?: ReviewMarks) => {
@@ -736,7 +685,7 @@ export function CoordinatorStudentMarksPage() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h1 className="font-headline text-headline-md text-light-on-surface">Student Marks Overview</h1>
-          <p className="text-body-md text-light-on-surface-variant">Separate columns for Supervisor, Internal Reviewer, and External Reviewer marks.</p>
+          <p className="text-body-md text-light-on-surface-variant">Separate columns for Supervisor and Reviewer marks.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={exportTeamWise} className="px-3 py-2 rounded-full border border-light-outline-variant text-label-sm hover:bg-light-surface-container inline-flex items-center gap-1.5">
@@ -1255,12 +1204,10 @@ export function CoordinatorMarksAuditPage() {
           const rows = filteredMarksAudit.filter((m) => m.stage === st);
           const finCount = rows.filter((r) => r.is_finalized).length;
           const subCount = rows.filter((r) => r.is_submitted).length;
-          const extReq = schedules.some((s) => s.stage === st && Boolean(s.external_review_enabled));
           const completedTeamsCount = filteredTeamsAudit.filter((t) => {
             const hasSup = rows.some((r) => r.team_id === t.id && r.evaluator_role === 'supervisor' && r.is_submitted);
             const hasInt = rows.some((r) => r.team_id === t.id && r.evaluator_role === 'internal_reviewer' && r.is_submitted);
-            const hasExt = !extReq || rows.some((r) => r.team_id === t.id && r.evaluator_role === 'external_reviewer' && r.is_submitted);
-            return hasSup && hasInt && hasExt;
+            return hasSup && hasInt;
           }).length;
           const allTeamsCompleted = filteredTeamsAudit.length > 0 && completedTeamsCount === filteredTeamsAudit.length;
           const allFinalized = rows.length > 0 && finCount === rows.length;

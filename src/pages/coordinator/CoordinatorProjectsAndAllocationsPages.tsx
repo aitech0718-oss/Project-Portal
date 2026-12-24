@@ -32,12 +32,11 @@ export function CoordinatorProjectManagementPage() {
   const [maxTeams, setMaxTeams] = useState(1);
   const [supervisorFacultyId, setSupervisorFacultyId] = useState('');
   const [internalReviewerId, setInternalReviewerId] = useState('');
-  const [externalReviewerId, setExternalReviewerId] = useState('');
   const [facultyOptions, setFacultyOptions] = useState<Array<{ facultyId: string; userId: string; name: string }>>([]);
   const [reviewerOptions, setReviewerOptions] = useState<Array<{ userId: string; name: string }>>([]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const [{ data }, { data: allocs }, { data: facData }, { data: supRoles }, { data: revRoles }, { data: profData }] = await Promise.all([
       supabase.from('projects').select('*').order('project_code'),
       supabase.from('project_allocations').select('project_id, team:teams(team_code)').in('status', ['allocated', 'locked']),
@@ -88,7 +87,6 @@ export function CoordinatorProjectManagementPage() {
     setMaxTeams(1);
     setSupervisorFacultyId('');
     setInternalReviewerId('');
-    setExternalReviewerId('');
     setModalOpen(true);
   };
 
@@ -104,7 +102,6 @@ export function CoordinatorProjectManagementPage() {
     setMaxTeams(p.max_teams);
     setSupervisorFacultyId(p.supervisor_faculty_id || '');
     setInternalReviewerId(p.internal_reviewer_id || '');
-    setExternalReviewerId(p.external_reviewer_id || '');
     setModalOpen(true);
   };
 
@@ -128,23 +125,38 @@ export function CoordinatorProjectManagementPage() {
     const panelPayload = {
       supervisor_faculty_id: supervisorFacultyId || null,
       internal_reviewer_id: internalReviewerId || null,
-      external_reviewer_id: externalReviewerId || null,
+      external_reviewer_id: null,
     };
     if (editing) {
       const { error } = await supabase.from('projects').update({ ...parsed.data, ...panelPayload }).eq('id', editing.id);
       if (error) toast.error('Update Failed', error.message);
       else {
+        void logActivity({
+          actorId: user?.id,
+          actorRole: 'admin',
+          action: 'project_updated',
+          entityType: 'projects',
+          entityId: editing.id,
+          details: { project_code: parsed.data.project_code, title: parsed.data.title },
+        });
         toast.success('Project Updated');
         setModalOpen(false);
-        load();
+        void load(true);
       }
     } else {
       const { error } = await supabase.from('projects').insert({ ...parsed.data, ...panelPayload, proposed_by: user?.id, status: 'open' });
       if (error) toast.error('Creation Failed', error.message);
       else {
+        void logActivity({
+          actorId: user?.id,
+          actorRole: 'admin',
+          action: 'project_created',
+          entityType: 'projects',
+          details: { project_code: parsed.data.project_code, title: parsed.data.title },
+        });
         toast.success('Project Created');
         setModalOpen(false);
-        load();
+        void load(true);
       }
     }
   };
@@ -168,7 +180,10 @@ export function CoordinatorProjectManagementPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {projects.map((p) => (
+        {projects.map((p) => {
+          const supName = facultyOptions.find((f) => f.facultyId === p.supervisor_faculty_id)?.name;
+          const revName = reviewerOptions.find((r) => r.userId === p.internal_reviewer_id)?.name;
+          return (
           <div key={p.id} className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card flex flex-col justify-between gap-3">
             <div>
               <div className="flex items-center justify-between gap-2">
@@ -177,6 +192,16 @@ export function CoordinatorProjectManagementPage() {
               </div>
               <h2 className="font-headline text-title-md text-light-on-surface mt-2">{p.title}</h2>
               <p className="text-body-md text-light-on-surface-variant mt-1 line-clamp-2">{p.description}</p>
+              <div className="mt-3 p-2.5 rounded-lg bg-[#FAF5FF] border border-[#E9D5FF] flex flex-col gap-1 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold uppercase tracking-wide text-[#6B6370]">Supervisor</span>
+                  <span className="font-semibold text-[#3B0764] truncate">{supName || 'Unassigned'}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold uppercase tracking-wide text-[#6B6370]">Reviewer</span>
+                  <span className="font-semibold text-[#681B91] truncate">{revName || 'Unassigned'}</span>
+                </div>
+              </div>
               {claimedByMap[p.id]?.length ? (
                 <div className="flex flex-wrap gap-1.5 mt-2.5">
                   {claimedByMap[p.id].map((tc) => (
@@ -198,7 +223,8 @@ export function CoordinatorProjectManagementPage() {
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? `Edit Project — ${editing.project_code}` : 'Create Project'} size="lg">
@@ -229,7 +255,7 @@ export function CoordinatorProjectManagementPage() {
             <label className="text-label-sm text-[#3B0764]">Abstract</label>
             <textarea rows={3} placeholder="Abstract" value={abstract} onChange={(e) => setAbstract(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#FAF5FF] border border-[#E9D5FF]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-[#FAF5FF] border border-[#E9D5FF]">
             <div className="flex flex-col gap-1">
               <label className="text-label-sm font-bold text-[#5B1682]">Project Supervisor</label>
               <select value={supervisorFacultyId} onChange={(e) => setSupervisorFacultyId(e.target.value)} className="px-2.5 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm">
@@ -240,17 +266,8 @@ export function CoordinatorProjectManagementPage() {
               </select>
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-label-sm font-bold text-[#5B1682]">Internal Reviewer</label>
+              <label className="text-label-sm font-bold text-[#5B1682]">Project Reviewer</label>
               <select value={internalReviewerId} onChange={(e) => setInternalReviewerId(e.target.value)} className="px-2.5 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm">
-                <option value="">Unassigned</option>
-                {reviewerOptions.map((r) => (
-                  <option key={r.userId} value={r.userId}>{r.name}</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col gap-1">
-              <label className="text-label-sm font-bold text-[#5B1682]">External Reviewer</label>
-              <select value={externalReviewerId} onChange={(e) => setExternalReviewerId(e.target.value)} className="px-2.5 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm">
                 <option value="">Unassigned</option>
                 {reviewerOptions.map((r) => (
                   <option key={r.userId} value={r.userId}>{r.name}</option>
@@ -506,12 +523,12 @@ export function CoordinatorReviewerAllocationPage() {
   const [sectionCoordMap, setSectionCoordMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [activeTeam, setActiveTeam] = useState<TeamReviewerRow | null>(null);
-  const [slotType, setSlotType] = useState<'internal' | 'external' | 'verifier'>('internal');
+  const [slotType, setSlotType] = useState<'internal' | 'verifier'>('internal');
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (scopeLoading) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     const [tRes, roleRes, coordRes, aRes, sRes, revAccRes, secCoordRes] = await Promise.all([
       supabase.from('teams').select('*').order('team_code'),
       supabase.from('user_roles').select('user_id').eq('role', 'reviewer').eq('is_active', true),
@@ -564,12 +581,7 @@ export function CoordinatorReviewerAllocationPage() {
       toast.error('Different Faculty Required', `${rev.profile?.full_name || 'This faculty'} is already the Supervisor for ${activeTeam.team_code}.`);
       return;
     }
-    const otherSlot = slotType === 'internal' ? 'external' : 'internal';
-    if (activeTeam.assignedReviewers.some((a) => a.reviewer_id === rev.user_id && a.reviewer_type === otherSlot)) {
-      toast.error('Different Faculty Required', `${rev.profile?.full_name || 'This faculty'} is already assigned as the ${otherSlot} reviewer for ${activeTeam.team_code}.`);
-      return;
-    }
-    const existingSameSlot = activeTeam.assignedReviewers.find((a) => a.reviewer_type === slotType);
+    const existingSameSlot = activeTeam.assignedReviewers.find((a) => a.reviewer_type === 'internal');
     setSaving(true);
     const { error } = await supabase.from('reviewer_allocations').upsert(
       {
@@ -585,8 +597,8 @@ export function CoordinatorReviewerAllocationPage() {
     else {
       await supabase.from('notifications').insert([
         {
-          title: `${slotType === 'internal' ? 'Internal' : 'External'} Reviewer Assigned`,
-          message: `${rev.profile?.full_name || 'A reviewer'} has been assigned as ${slotType} reviewer for ${activeTeam.team_code}.`,
+          title: 'Reviewer Assigned',
+          message: `${rev.profile?.full_name || 'A reviewer'} has been assigned as reviewer for ${activeTeam.team_code}.`,
           category: 'allocation',
           target_role: 'student',
           target_team_id: activeTeam.id,
@@ -594,7 +606,7 @@ export function CoordinatorReviewerAllocationPage() {
         },
         {
           title: `New Review Assignment: ${activeTeam.team_code}`,
-          message: `You have been assigned as ${slotType} reviewer for ${activeTeam.team_code} (${activeTeam.team_name}).`,
+          message: `You have been assigned as reviewer for ${activeTeam.team_code} (${activeTeam.team_name}).`,
           category: 'allocation',
           target_role: 'reviewer',
           target_user_id: rev.user_id,
@@ -602,13 +614,21 @@ export function CoordinatorReviewerAllocationPage() {
           created_by: user.id,
         },
       ]);
+      void logActivity({
+        actorId: user.id,
+        actorRole: 'admin',
+        action: existingSameSlot ? 'reviewer_changed' : 'reviewer_assigned',
+        entityType: 'reviewer_allocations',
+        entityId: activeTeam.id,
+        details: { team_code: activeTeam.team_code, reviewer: rev.profile?.full_name || rev.reviewer_code },
+      });
       window.dispatchEvent(new Event('portal:data-updated'));
       toast.success(
         existingSameSlot ? 'Reviewer Changed' : 'Reviewer Assigned',
-        `${rev.profile?.full_name} set as ${slotType} reviewer for ${activeTeam.team_code}.`
+        `${rev.profile?.full_name} set as reviewer for ${activeTeam.team_code}.`
       );
       setActiveTeam(null);
-      load();
+      void load(true);
     }
   };
 
@@ -645,7 +665,7 @@ export function CoordinatorReviewerAllocationPage() {
         details: { team_code: activeTeam.team_code, coordinator_id: coord.id },
       });
       setActiveTeam(null);
-      load();
+      void load(true);
     }
   };
 
@@ -655,7 +675,7 @@ export function CoordinatorReviewerAllocationPage() {
       supabase.from('teams').update({ verification_coordinator_id: null }).eq('id', teamId),
     ]);
     if (error) toast.error('Remove Failed', error.message);
-    else load();
+    else void load(true);
   };
 
   const remove = async (id: string) => {
@@ -755,7 +775,7 @@ export function CoordinatorReviewerAllocationPage() {
       <div>
         <h1 className="font-headline text-headline-md text-light-on-surface">Panel &amp; Verifier Allocation</h1>
         <p className="text-body-md text-light-on-surface-variant">
-          Assign Section Coordinators (A–E) and configure Internal / External Reviewer panels.
+          Assign Section Coordinators (A–E) and configure Project Reviewers.
         </p>
       </div>
 
@@ -832,13 +852,13 @@ export function CoordinatorReviewerAllocationPage() {
               <p className="text-body-md text-light-on-surface-variant">{t.department}</p>
 
               <div className="flex flex-col gap-2 mt-3">
-                {(['internal', 'external'] as const).map((slot) => {
+                {(['internal'] as const).map((slot) => {
                   const assigned = t.assignedReviewers.find((a) => a.reviewer_type === slot);
                   return (
                     <div key={slot} className="p-2.5 rounded-lg bg-[#F9F6FB] border border-[#E5E0EB] flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <span className="text-label-sm text-[#6B6370] uppercase font-bold block">
-                          {slot} Reviewer (1 Faculty)
+                          Project Reviewer (1 Faculty)
                         </span>
                         <span className="text-label-md text-[#3B0764] truncate block">
                           {assigned ? assigned.reviewer_profile?.full_name : 'Unassigned'}
@@ -906,15 +926,14 @@ export function CoordinatorReviewerAllocationPage() {
         open={Boolean(activeTeam)}
         onClose={() => setActiveTeam(null)}
         title={`Assign Panel & Verifier — ${activeTeam?.team_code || ''}`}
-        subtitle="Select Internal Reviewer, External Reviewer, or Verification Coordinator slot, then click a card."
+        subtitle="Select Reviewer or Verification Coordinator slot, then click a card."
         size="lg"
       >
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-label-md text-light-on-surface-variant">Slot Type:</span>
             {([
-              { id: 'internal', label: 'Internal Reviewer' },
-              { id: 'external', label: 'External Reviewer' },
+              { id: 'internal', label: 'Reviewer' },
               { id: 'verifier', label: 'Verification Coordinator' },
             ] as const).map((slot) => (
               <button

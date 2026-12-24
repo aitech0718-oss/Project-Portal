@@ -185,8 +185,7 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             const stMarks = stuMarks.filter((m) => m.stage === sch.stage);
             const hasSup = stMarks.some((m) => m.evaluator_role === 'supervisor');
             const hasInt = stMarks.some((m) => m.evaluator_role === 'internal_reviewer');
-            const hasExt = !sch.external_review_enabled || stMarks.some((m) => m.evaluator_role === 'external_reviewer');
-            if (hasSup && hasInt && hasExt && !subs.some((s) => s.stage === sch.stage)) {
+            if (hasSup && hasInt && !subs.some((s) => s.stage === sch.stage)) {
               list.push({
                 id: `stu-miss-sub-${sch.stage}`,
                 severity: 'warning',
@@ -347,8 +346,8 @@ export function PortalAlertsBanner({ role }: { role: PortalRole }) {
             allocs.forEach(({ team, reviewer_type }) => {
               if (!team) return;
               if (!matchesTeamCoordinatorSchedule(sch, tcMap[team.id])) return;
-              if (reviewer_type === 'external' && !sch.external_review_enabled) return;
-              const roleKey = reviewer_type === 'internal' ? 'internal_reviewer' : 'external_reviewer';
+              if (reviewer_type === 'external') return;
+              const roleKey = 'internal_reviewer';
               const stageSubs = subs.filter((s) => s.team_id === team.id && s.stage === sch.stage);
               const hasSub = stageSubs.length > 0;
               const isApproved = stageSubs.some((s) => s.status === 'approved');

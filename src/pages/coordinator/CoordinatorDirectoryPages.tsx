@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Check, Plus, Users, Settings2, Trash2, AlertTriangle, Edit3 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { logActivity } from '@/lib/activityLogger';
 import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -36,7 +37,6 @@ export function CoordinatorStudentManagementPage() {
 
   const load = useCallback(async () => {
     if (scopeLoading) return;
-    setLoading(true);
     const [sRes, tRes, tmRes] = await Promise.all([
       supabase.from('students').select('*, profile:profiles(*)').order('register_number'),
       supabase.from('teams').select('*').order('team_code'),
@@ -342,7 +342,6 @@ export function CoordinatorTeamManagementPage() {
 
   const load = useCallback(() => {
     if (scopeLoading) return;
-    setLoading(true);
     Promise.all([
       supabase.from('teams').select('*').order('team_code'),
       supabase.from('project_allocations').select('team_id, project:projects(project_code, title)'),
@@ -625,7 +624,7 @@ const FACULTY_ROLE_PILLS: Array<{ role: 'reviewer' | 'supervisor' | 'coordinator
 ];
 
 export function CoordinatorFacultyManagementPage() {
-  const { user } = useAuth();
+  const { user, activeRole } = useAuth();
   const toast = useToast();
   const [faculty, setFaculty] = useState<FacultyWithRoles[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -634,7 +633,7 @@ export function CoordinatorFacultyManagementPage() {
 
   const [assignFaculty, setAssignFaculty] = useState<FacultyWithRoles | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState('');
-  const [assignAs, setAssignAs] = useState<'supervisor' | 'internal' | 'external'>('internal');
+  const [assignAs, setAssignAs] = useState<'supervisor' | 'internal'>('internal');
   const [assigning, setAssigning] = useState(false);
 
   const [editingFaculty, setEditingFaculty] = useState<FacultyWithRoles | null>(null);
@@ -688,11 +687,11 @@ export function CoordinatorFacultyManagementPage() {
     }
     toast.success('Faculty Updated', `${facName.trim()} (${facEmpId.trim()}) saved.`);
     setEditingFaculty(null);
-    load();
+    load(true);
   };
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const [facRes, roleRes, teamRes] = await Promise.all([
       supabase.from('faculty').select('*, profile:profiles(*)').order('employee_id'),
       supabase.from('user_roles').select('user_id, role, is_active').eq('is_active', true),
@@ -738,8 +737,23 @@ export function CoordinatorFacultyManagementPage() {
       setBusyKey(null);
       if (error) toast.error('Role Update Failed', error.message);
       else {
+        setFaculty((prev) =>
+          prev.map((f) =>
+            f.user_id === row.user_id
+              ? { ...f, roles: f.roles.filter((r) => r !== roleToToggle) }
+              : f
+          )
+        );
+        void logActivity({
+          actorId: user?.id,
+          actorRole: activeRole || 'admin',
+          action: 'faculty_role_removed',
+          entityType: 'user_roles',
+          entityId: row.user_id,
+          details: { role: roleToToggle, faculty: row.profile?.full_name || row.employee_id },
+        });
         toast.success('Role Removed', `Removed ${roleToToggle} from ${row.profile?.full_name || row.employee_id}.`);
-        load();
+        void load(true);
       }
     } else {
       const { error } = await supabase
@@ -753,8 +767,23 @@ export function CoordinatorFacultyManagementPage() {
       setBusyKey(null);
       if (error) toast.error('Role Assignment Failed', error.message);
       else {
+        setFaculty((prev) =>
+          prev.map((f) =>
+            f.user_id === row.user_id && !f.roles.includes(roleToToggle)
+              ? { ...f, roles: [...f.roles, roleToToggle] }
+              : f
+          )
+        );
+        void logActivity({
+          actorId: user?.id,
+          actorRole: activeRole || 'admin',
+          action: 'faculty_role_assigned',
+          entityType: 'user_roles',
+          entityId: row.user_id,
+          details: { role: roleToToggle, faculty: row.profile?.full_name || row.employee_id },
+        });
         toast.success('Role Assigned', `${row.profile?.full_name || row.employee_id} now has ${roleToToggle}.`);
-        load();
+        void load(true);
       }
     }
   };
@@ -970,18 +999,7 @@ export function CoordinatorFacultyManagementPage() {
                         : 'bg-light-surface border-light-outline-variant text-light-on-surface'
                     }`}
                   >
-                    Internal Reviewer
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAssignAs('external')}
-                    className={`px-3.5 py-1.5 rounded-full text-label-md border ${
-                      assignAs === 'external'
-                        ? 'bg-light-primary text-light-on-primary border-light-primary'
-                        : 'bg-light-surface border-light-outline-variant text-light-on-surface'
-                    }`}
-                  >
-                    External Reviewer
+                    Reviewer
                   </button>
                 </>
               )}

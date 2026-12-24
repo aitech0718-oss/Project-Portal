@@ -76,7 +76,7 @@ export function ReviewerDashboard() {
       <div className="bg-light-surface border border-light-outline-variant rounded-md p-5 sm:p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-label-md text-light-primary uppercase">
-            {reviewer?.reviewer_type === 'external' ? 'External Reviewer Workspace' : 'Internal Reviewer Workspace'}
+            Reviewer Workspace
           </p>
           <h1 className="font-headline text-headline-md text-light-on-surface mt-0.5">
             Welcome, {profile?.full_name || 'Reviewer'}

@@ -22,8 +22,8 @@ export function AdminCoordinatorsPage() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const [roleRes, allocRes, facRes] = await Promise.all([
       supabase.from('user_roles').select('user_id, is_active, profile:profiles(*)').eq('role', 'coordinator'),
       supabase.from('coordinator_allocations').select('coordinator_id, team_id').eq('status', 'active'),
@@ -75,7 +75,7 @@ export function AdminCoordinatorsPage() {
         entityId: userId,
         details: { name },
       });
-      load();
+      void load(true);
     }
   };
 
