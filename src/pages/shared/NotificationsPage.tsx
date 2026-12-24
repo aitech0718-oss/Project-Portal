@@ -24,7 +24,6 @@ export function NotificationsPage() {
 
   const load = useCallback(async () => {
     if (!user || scopeLoading) return;
-    setLoading(true);
     let roleTeamIds: string[] | null = assignedTeamIds;
     if (activeRole === 'supervisor' && faculty?.id) {
       const { data: supData } = await supabase.from('supervisor_allocations').select('team_id').eq('faculty_id', faculty.id);

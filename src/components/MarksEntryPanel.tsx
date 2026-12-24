@@ -32,10 +32,9 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const [schedulesLoaded, setSchedulesLoaded] = useState(false);
   const [loadingExisting, setLoadingExisting] = useState(true);
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(initialStage ?? 0);
-  const [scores, setScores] = useState<Record<string, number>>({});
+  const [memberScores, setMemberScores] = useState<Record<string, Record<string, number>>>({});
   const [remark, setRemark] = useState('');
   const [teamMembers, setTeamMembers] = useState<TeamMemberWithStudent[]>([]);
-  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [memberMarksMap, setMemberMarksMap] = useState<Record<string, ReviewMarks>>({});
   const [existingMark, setExistingMark] = useState<ReviewMarks | null>(null);
   const [isPublished, setIsPublished] = useState(false);
@@ -164,34 +163,30 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
     const rows = (markRows || []) as ReviewMarks[];
     const mMap: Record<string, ReviewMarks> = {};
     const legacyRow = rows.find((r) => !r.student_id) || null;
+    const nextScoresMap: Record<string, Record<string, number>> = {};
     mems.forEach((m) => {
       const exact = rows.find((r) => r.student_id === m.student_id);
-      if (exact) mMap[m.student_id] = exact;
-      else if (legacyRow) mMap[m.student_id] = legacyRow;
+      const row = exact || legacyRow;
+      if (row) {
+        mMap[m.student_id] = row;
+        nextScoresMap[m.student_id] = { ...(row.criteria_scores || {}) };
+      } else {
+        const init: Record<string, number> = {};
+        REVIEW_CRITERIA_MAP[stage].forEach((c) => {
+          init[c.key] = 0;
+        });
+        nextScoresMap[m.student_id] = init;
+      }
     });
     setMemberMarksMap(mMap);
+    setMemberScores(nextScoresMap);
 
-    const activeStuId =
-      mems.some((m) => m.student_id === selectedStudentId) ? selectedStudentId : mems[0]?.student_id || '';
-    setSelectedStudentId(activeStuId);
-
-    const markRow = (activeStuId ? mMap[activeStuId] : legacyRow) || null;
-    if (markRow) {
-      setExistingMark(markRow);
-      setScores(markRow.criteria_scores || {});
-      setIsPublished(Boolean(markRow.is_published));
-    } else {
-      setExistingMark(null);
-      setIsPublished(false);
-      const init: Record<string, number> = {};
-      REVIEW_CRITERIA_MAP[stage].forEach((c) => {
-        init[c.key] = 0;
-      });
-      setScores(init);
-    }
+    const anyMark = mems.map((m) => mMap[m.student_id]).find(Boolean) || legacyRow || null;
+    setExistingMark(anyMark);
+    setIsPublished(mems.length > 0 ? mems.every((m) => Boolean(mMap[m.student_id]?.is_published)) : Boolean(anyMark?.is_published));
     setRemark(remRow?.remark || '');
     setLoadingExisting(false);
-  }, [selectedTeamId, stage, effectiveRole, selectedStudentId]);
+  }, [selectedTeamId, stage, effectiveRole]);
 
   useEffect(() => {
     setEditMode(false);
@@ -200,74 +195,83 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
 
   useRealtimeRefresh(['review_marks', 'review_remarks', 'team_members', 'review_schedules'], loadExisting);
 
-  const selectMember = (studentId: string) => {
-    setSelectedStudentId(studentId);
-    setEditMode(false);
-    const m = memberMarksMap[studentId] || null;
-    if (m) {
-      setExistingMark(m);
-      setScores(m.criteria_scores || {});
-      setIsPublished(Boolean(m.is_published));
-    } else {
-      setExistingMark(null);
-      setIsPublished(false);
-      const init: Record<string, number> = {};
-      REVIEW_CRITERIA_MAP[stage].forEach((c) => {
-        init[c.key] = 0;
-      });
-      setScores(init);
-    }
-  };
+  const memberTotal = (studentId: string) =>
+    criteria.reduce((sum, c) => sum + (Number(memberScores[studentId]?.[c.key]) || 0), 0);
 
-  const total = criteria.reduce((sum, c) => sum + (Number(scores[c.key]) || 0), 0);
-  const pct = maxTotal > 0 ? Math.round((total / maxTotal) * 100) : 0;
-  const isLocked = Boolean(existingMark?.is_finalized);
+  const allMembersSaved =
+    teamMembers.length > 0 && teamMembers.every((m) => Boolean(memberMarksMap[m.student_id]?.is_submitted));
+  const isLocked =
+    Object.values(memberMarksMap).some((m) => m.is_finalized) || Boolean(existingMark?.is_finalized);
   const requiresDocView = false;
   const inputsDisabled = isLocked;
 
   const togglePublish = async () => {
-    if (!existingMark) return;
-    const nextPub = !existingMark.is_published;
+    const ids = Object.values(memberMarksMap).map((m) => m.id).filter(Boolean);
+    if (ids.length === 0 && !existingMark) return;
+    const nextPub = !isPublished;
     const { error } = await supabase
       .from('review_marks')
       .update({
         is_published: nextPub,
         published_at: nextPub ? new Date().toISOString() : null,
       })
-      .eq('id', existingMark.id);
+      .eq('team_id', selectedTeamId)
+      .eq('stage', stage)
+      .eq('evaluator_role', effectiveRole);
     if (error) toast.error('Publish Failed', error.message);
     else {
-      toast.success(nextPub ? 'Published to Students' : 'Hidden from Students', nextPub ? 'Students can now see this mark on their review card.' : 'Marks hidden from student cards.');
+      toast.success(
+        nextPub ? 'Published to Students' : 'Hidden from Students',
+        nextPub ? 'Students can now see their marks on their review card.' : 'Marks hidden from student cards.'
+      );
       void logActivity({
         actorId: user?.id,
         actorRole: effectiveRole,
         action: nextPub ? 'marks_published' : 'marks_unpublished',
         entityType: 'review_marks',
-        entityId: existingMark.id,
-        details: { team_id: selectedTeamId, stage },
+        entityId: selectedTeamId,
+        details: { team_code: teams.find((t) => t.id === selectedTeamId)?.team_code, stage },
       });
       loadExisting();
     }
   };
 
-  const handleScoreChange = (key: string, max: number, raw: string) => {
+  const handleScoreChange = (studentId: string, key: string, max: number, raw: string) => {
     const val = raw === '' ? 0 : Number(raw);
     if (Number.isNaN(val)) return;
     const clamped = Math.max(0, Math.min(max, val));
-    setScores((prev) => ({ ...prev, [key]: clamped }));
+    setMemberScores((prev) => ({
+      ...prev,
+      [studentId]: { ...(prev[studentId] || {}), [key]: clamped },
+    }));
+  };
+
+  const copyScoresToAll = (sourceStudentId: string) => {
+    const src = memberScores[sourceStudentId] || {};
+    setMemberScores((prev) => {
+      const next = { ...prev };
+      teamMembers.forEach((m) => {
+        next[m.student_id] = { ...src };
+      });
+      return next;
+    });
+    toast.success('Copied to All Members', 'Applied the same scores across all team members.');
   };
 
   const validateAll = (): string | null => {
-    for (const c of criteria) {
-      const val = Number(scores[c.key] ?? 0);
-      if (val < 0 || val > c.max) {
-        return `${c.label} must be between 0 and ${c.max}.`;
+    for (const m of teamMembers) {
+      const sMap = memberScores[m.student_id] || {};
+      for (const c of criteria) {
+        const val = Number(sMap[c.key] ?? 0);
+        if (val < 0 || val > c.max) {
+          return `${m.student?.profile?.full_name || 'Student'}: ${c.label} must be between 0 and ${c.max}.`;
+        }
       }
     }
     return null;
   };
 
-  const saveMarksForTargets = async (targetStudentIds: Array<string | null>, submitFinal: boolean) => {
+  const saveMarks = async (submitFinal: boolean) => {
     if (!user || !selectedTeamId) return;
     const err = validateAll();
     if (err) {
@@ -276,16 +280,19 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
     }
     setSaving(true);
     try {
-      for (const stuId of targetStudentIds) {
+      const targets = teamMembers.length > 0 ? teamMembers.map((m) => m.student_id) : [null];
+      for (const stuId of targets) {
         const existingForStu = stuId ? memberMarksMap[stuId] : existingMark;
+        const sMap = stuId ? (memberScores[stuId] || {}) : {};
+        const stuTotal = criteria.reduce((sum, c) => sum + (Number(sMap[c.key]) || 0), 0);
         const payload = {
           team_id: selectedTeamId,
           student_id: stuId,
           stage,
           evaluator_id: user.id,
           evaluator_role: effectiveRole,
-          criteria_scores: scores,
-          total_marks: total,
+          criteria_scores: sMap,
+          total_marks: stuTotal,
           max_marks: maxTotal,
           is_submitted: submitFinal || Boolean(existingForStu?.is_submitted),
           is_published: isPublished,
@@ -311,16 +318,15 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
         if (rErr) throw rErr;
       }
 
+      const teamCode = teams.find((t) => t.id === selectedTeamId)?.team_code || '';
       toast.success(
         submitFinal ? 'Marks Submitted' : 'Draft Saved',
-        targetStudentIds.length > 1
-          ? `Stage ${stage} evaluation saved for all ${targetStudentIds.length} members (${total}/${maxTotal}).`
-          : `Stage ${stage} evaluation saved (${total}/${maxTotal}).`
+        `Stage ${stage} evaluation saved for all ${targets.length} team member(s).`
       );
       if (isPublished) {
         await supabase.from('notifications').insert({
           title: `Stage ${stage} Marks Published`,
-          message: `Your ${effectiveRole.replace('_', ' ')} marks (${total}/${maxTotal}) for Stage ${stage} have been published.`,
+          message: `Your ${effectiveRole.replace('_', ' ')} marks for Stage ${stage} have been published.`,
           category: 'review',
           target_role: 'student',
           target_team_id: selectedTeamId,
@@ -334,7 +340,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
         action: submitFinal ? 'marks_submitted' : 'marks_updated',
         entityType: 'review_marks',
         entityId: selectedTeamId,
-        details: { stage, total_marks: total, max_marks: maxTotal, members: targetStudentIds.length },
+        details: { team_code: teamCode, stage, members: targets.length },
       });
       setConfirmOpen(false);
       setEditMode(false);
@@ -344,11 +350,6 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
     } finally {
       setSaving(false);
     }
-  };
-
-  const saveMarks = async (submitFinal: boolean) => {
-    const targetId = selectedStudentId || teamMembers[0]?.student_id || null;
-    await saveMarksForTargets([targetId], submitFinal);
   };
 
   if (!schedulesLoaded || (teams.length > 0 && loadingExisting && !existingMark && teamMembers.length === 0)) {
@@ -428,61 +429,58 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
               );
             }
             return (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredHistory.map((m) => {
-                  const mPct = m.max_marks > 0 ? Math.round((m.total_marks / m.max_marks) * 100) : 0;
-                  const mCrit = REVIEW_CRITERIA_MAP[m.stage] || [];
-                  return (
-                    <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col justify-between gap-3">
-                      <div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
-                              {m.team?.team_code}
-                            </span>
-                            <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#3B0764] text-label-sm font-semibold">
-                              Stage {m.stage}
-                            </span>
-                            <StatusBadge status={m.is_finalized ? 'finalized' : m.is_submitted ? 'submitted' : 'pending'} />
-                          </div>
-                          <span className="font-headline text-title-lg text-[#681B91] tabular-nums">
-                            {m.total_marks} <span className="text-body-sm text-[#6B6370] font-normal">/ {m.max_marks}</span>
+              <div className="bg-white border border-[#E5E0EB] rounded-2xl shadow-card overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-[#FAF8FC] border-b border-[#E5E0EB] text-label-sm text-[#6B6370] uppercase">
+                      <th className="px-4 py-3">Team</th>
+                      <th className="px-4 py-3">Stage</th>
+                      <th className="px-4 py-3">Score</th>
+                      <th className="px-4 py-3">Visibility</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Updated</th>
+                      <th className="px-4 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFEAF4] text-body-sm">
+                    {filteredHistory.map((m) => (
+                      <tr key={m.id} className="hover:bg-[#FAF5FF]/40">
+                        <td className="px-4 py-3">
+                          <span className="font-mono text-mono-sm font-bold text-[#681B91]">{m.team?.team_code}</span>
+                          <span className="block text-[11px] text-[#6B6370]">{m.team?.team_name}</span>
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-[#3B0764]">Stage {m.stage}</td>
+                        <td className="px-4 py-3 font-mono font-bold text-[#681B91]">
+                          {m.total_marks} / {m.max_marks}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`text-label-sm font-semibold ${m.is_published ? 'text-[#15803D]' : 'text-[#6B6370]'}`}>
+                            {m.is_published ? 'Published' : 'Hidden'}
                           </span>
-                        </div>
-                        <p className="text-label-lg font-semibold text-[#3B0764] mt-2">{m.team?.team_name}</p>
-                        <p className="text-body-sm text-[#6B6370]">
-                          Updated {format(new Date(m.updated_at), 'dd MMM yyyy, hh:mm a')}
-                        </p>
-                        <div className="mt-2.5 h-1.5 w-full rounded-full bg-[#F3EFF6] overflow-hidden">
-                          <div className="h-full rounded-full bg-[#681B91]" style={{ width: `${mPct}%` }} />
-                        </div>
-                        <div className="flex flex-wrap gap-1.5 mt-3">
-                          {mCrit.map((c) => (
-                            <span key={c.key} className="px-2 py-0.5 rounded-md bg-[#FAF5FF] border border-[#E9D5FF] text-[11px] font-medium text-[#5B1682]">
-                              {c.label}: <strong className="font-mono">{m.criteria_scores?.[c.key] ?? 0}/{c.max}</strong>
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="pt-3 border-t border-[#F0ECF5] flex items-center justify-between gap-2">
-                        <span className={`text-label-sm font-semibold ${m.is_published ? 'text-[#15803D]' : 'text-[#6B6370]'}`}>
-                          {m.is_published ? 'Published to Students' : 'Hidden from Students'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedTeamId(m.team_id);
-                            setStage(m.stage);
-                            setPanelTab('entry');
-                          }}
-                          className="px-3 py-1.5 rounded-full border border-[#D9D2E3] text-label-sm font-bold text-[#681B91] hover:bg-[#FAF5FF] inline-flex items-center gap-1"
-                        >
-                          Open Team <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={m.is_finalized ? 'finalized' : m.is_submitted ? 'submitted' : 'pending'} />
+                        </td>
+                        <td className="px-4 py-3 text-[#6B6370] whitespace-nowrap">
+                          {format(new Date(m.updated_at), 'dd MMM yyyy, hh:mm a')}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedTeamId(m.team_id);
+                              setStage(m.stage);
+                              setPanelTab('entry');
+                            }}
+                            className="px-3 py-1 rounded-full border border-[#D9D2E3] text-label-sm font-bold text-[#681B91] hover:bg-[#FAF5FF] inline-flex items-center gap-1"
+                          >
+                            Open <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             );
           })()}
@@ -560,69 +558,88 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
                   ))}
               </div>
 
-              {/* Minimized Summary vs Full Scoring Workspace */}
-              {existingMark?.is_submitted && !editMode ? (
-                <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] text-[#15803D] flex items-center justify-center shrink-0">
-                      <CheckCircle2 className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-label-sm font-bold">
-                          Marks Assigned
-                        </span>
-                        <span className="font-mono text-mono-sm font-bold text-[#3B0764]">
-                          {existingMark.total_marks} / {existingMark.max_marks}
-                        </span>
-                        {existingMark.is_published ? (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">
-                            Published to Team
-                          </span>
-                        ) : (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#6B6370] text-label-sm font-semibold">
-                            Hidden from Team
-                          </span>
-                        )}
-                        {isLocked && <StatusBadge status="finalized" label="Finalized" />}
+              {/* Minimized Summary vs Full Multi-Member Scoring Workspace */}
+              {allMembersSaved && !editMode ? (
+                <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] text-[#15803D] flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-5 h-5" />
                       </div>
-                      <p className="text-body-md text-[#6B6370] mt-1">
-                        Stage {stage} evaluation saved
-                        {existingMark.updated_at ? ` on ${format(new Date(existingMark.updated_at), 'dd MMM yyyy, hh:mm a')}` : ''}.
-                      </p>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-label-sm font-bold">
+                            Marks Assigned ({teamMembers.length} Members)
+                          </span>
+                          {isPublished ? (
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">
+                              Published to Team
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#6B6370] text-label-sm font-semibold">
+                              Hidden from Team
+                            </span>
+                          )}
+                          {isLocked && <StatusBadge status="finalized" label="Finalized" />}
+                        </div>
+                        <p className="text-body-sm text-[#6B6370] mt-1">
+                          Stage {stage} evaluation saved
+                          {existingMark?.updated_at ? ` on ${format(new Date(existingMark.updated_at), 'dd MMM yyyy, hh:mm a')}` : ''}.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={togglePublish}
+                        className={`px-3.5 py-2 rounded-full text-label-sm font-bold border transition-colors ${
+                          isPublished
+                            ? 'bg-white border-[#D9D2E3] text-[#6B6370] hover:bg-[#F3EFF6]'
+                            : 'bg-[#681B91] text-white border-[#681B91] hover:bg-[#521373]'
+                        }`}
+                      >
+                        {isPublished ? 'Unpublish' : 'Publish to Students'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewPopupOpen(true)}
+                        className="px-4 py-2 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-md font-bold hover:bg-light-primary hover:text-white transition-colors inline-flex items-center gap-1.5"
+                      >
+                        <Eye className="w-4 h-4" />
+                        View
+                      </button>
+                      {!isLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setEditMode(true)}
+                          className="px-4 py-2 rounded-full border border-light-primary text-light-primary text-label-md font-bold hover:bg-light-primary hover:text-white transition-colors inline-flex items-center gap-1.5"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                          Edit
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={togglePublish}
-                      className={`px-3.5 py-2 rounded-full text-label-sm font-bold border transition-colors ${
-                        existingMark.is_published
-                          ? 'bg-white border-[#D9D2E3] text-[#6B6370] hover:bg-[#F3EFF6]'
-                          : 'bg-[#681B91] text-white border-[#681B91] hover:bg-[#521373]'
-                      }`}
-                    >
-                      {existingMark.is_published ? 'Unpublish' : 'Publish to Students'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewPopupOpen(true)}
-                      className="px-4 py-2 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-md font-bold hover:bg-light-primary hover:text-white transition-colors inline-flex items-center gap-1.5"
-                    >
-                      <Eye className="w-4 h-4" />
-                      View
-                    </button>
-                    {!isLocked && (
-                      <button
-                        type="button"
-                        onClick={() => setEditMode(true)}
-                        className="px-4 py-2 rounded-full border border-light-primary text-light-primary text-label-md font-bold hover:bg-light-primary hover:text-white transition-colors inline-flex items-center gap-1.5"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                        Edit
-                      </button>
-                    )}
+                  {/* Per-member compact score pills */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-3 border-t border-[#F0ECF5]">
+                    {teamMembers.map((mem) => {
+                      const mRow = memberMarksMap[mem.student_id];
+                      return (
+                        <div key={mem.id} className="px-3.5 py-2.5 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB] flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-label-md font-bold text-[#3B0764] truncate">
+                              {mem.student?.profile?.full_name || 'Student'}
+                            </p>
+                            <p className="font-mono text-[11px] text-[#6B6370]">{mem.student?.register_number}</p>
+                          </div>
+                          <span className="font-mono text-mono-sm font-bold text-[#681B91] bg-[#EFE2FA] px-2.5 py-1 rounded-full shrink-0">
+                            {mRow ? `${mRow.total_marks} / ${mRow.max_marks}` : `0 / ${maxTotal}`}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               ) : (
@@ -634,119 +651,99 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
               </div>
             )}
 
-            {/* Team Member Selector for Per-Member Evaluation */}
-            {teamMembers.length > 0 && (
-              <div className="p-3.5 rounded-xl bg-[#FAF5FF] border border-[#E9D5FF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-label-sm font-bold text-[#5B1682] mr-1">
-                    <Users className="w-4 h-4" /> Team Members:
-                  </span>
-                  {teamMembers.map((m) => {
-                    const isSel = m.student_id === selectedStudentId;
-                    const mSaved = Boolean(memberMarksMap[m.student_id]?.is_submitted);
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => selectMember(m.student_id)}
-                        className={`px-3 py-1.5 rounded-full text-label-sm font-semibold border transition-colors inline-flex items-center gap-1.5 ${
-                          isSel
-                            ? 'bg-[#681B91] text-white border-[#681B91]'
-                            : 'bg-white text-[#3B0764] border-[#D9D2E3] hover:border-[#681B91]'
-                        }`}
-                      >
-                        <span>{m.student?.profile?.full_name || m.student?.register_number}</span>
-                        {mSaved && <CheckCircle2 className={`w-3.5 h-3.5 ${isSel ? 'text-white' : 'text-[#15803D]'}`} />}
-                      </button>
-                    );
-                  })}
-                </div>
-                {!isLocked && teamMembers.length > 1 && (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => saveMarksForTargets(teamMembers.map((m) => m.student_id), true)}
-                    className="px-3.5 py-1.5 rounded-full bg-white border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#EFE2FA] inline-flex items-center gap-1.5 self-start shrink-0"
-                  >
-                    <Copy className="w-3.5 h-3.5" /> Apply &amp; Submit to All ({teamMembers.length})
-                  </button>
-                )}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {criteria.map((c) => {
-                const val = Number(scores[c.key] ?? 0);
-                const cPct = Math.round((val / c.max) * 100);
+            {/* Simultaneous Per-Member Scoring Cards */}
+            <div className="flex flex-col gap-5">
+              {teamMembers.map((mem, idx) => {
+                const stuId = mem.student_id;
+                const stuTotal = memberTotal(stuId);
+                const stuPct = maxTotal > 0 ? Math.round((stuTotal / maxTotal) * 100) : 0;
                 return (
-                  <div
-                    key={c.key}
-                    className={`p-4 rounded-xl border border-light-outline-variant bg-light-surface-container-low flex flex-col gap-3 ${inputsDisabled ? 'opacity-65' : ''}`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-label-lg text-light-on-surface">{c.label}</p>
-                        <p className="text-label-sm text-light-on-surface-variant">Max: {c.max} marks</p>
+                  <div key={mem.id} className="p-4 sm:p-5 rounded-2xl border border-[#E5E0EB] bg-[#FCFAFD] flex flex-col gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EFEAF4]">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-8 h-8 rounded-full bg-[#681B91] text-white font-bold text-label-sm flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <div>
+                          <p className="text-label-lg font-bold text-[#3B0764]">
+                            {mem.student?.profile?.full_name || 'Student'}
+                            {mem.is_leader && <span className="ml-1.5 text-label-sm text-[#681B91]">(Leader)</span>}
+                          </p>
+                          <p className="font-mono text-[11px] text-[#6B6370]">{mem.student?.register_number}</p>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          max={c.max}
-                          step="0.5"
-                          disabled={inputsDisabled}
-                          value={val}
-                          onChange={(e) => handleScoreChange(c.key, c.max, e.target.value)}
-                          className="w-20 px-2.5 py-1.5 rounded-md border border-light-outline-variant bg-light-surface font-mono text-mono-sm text-right disabled:opacity-60 disabled:cursor-not-allowed"
-                        />
-                        <span className="font-mono text-label-sm text-light-on-surface-variant">/ {c.max}</span>
-                      </div>
-                    </div>
-
-                    <div className="w-full h-1.5 rounded-full bg-light-surface-container overflow-hidden">
-                      <div className="h-full bg-light-primary rounded-full transition-all" style={{ width: `${cPct}%` }} />
-                    </div>
-
-                    {!inputsDisabled && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {[0, Math.round(c.max * 0.5), Math.round(c.max * 0.8), c.max].map((preset) => (
+                      <div className="flex items-center gap-2">
+                        {idx === 0 && teamMembers.length > 1 && !inputsDisabled && (
                           <button
-                            key={preset}
                             type="button"
-                            onClick={() => handleScoreChange(c.key, c.max, String(preset))}
-                            className={`px-2.5 py-0.5 rounded-full text-label-sm border transition-colors ${
-                              val === preset
-                                ? 'bg-light-primary text-light-on-primary border-light-primary'
-                                : 'bg-light-surface border-light-outline-variant text-light-on-surface-variant hover:border-light-primary'
-                            }`}
+                            onClick={() => copyScoresToAll(stuId)}
+                            className="px-3 py-1 rounded-full bg-white border border-[#D9D2E3] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1"
                           >
-                            {preset}
+                            <Copy className="w-3.5 h-3.5" /> Copy to All
                           </button>
-                        ))}
+                        )}
+                        <span className="px-3 py-1 rounded-full bg-[#681B91] text-white font-mono text-label-md font-bold">
+                          {stuTotal} / {maxTotal} ({stuPct}%)
+                        </span>
                       </div>
-                    )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {criteria.map((c) => {
+                        const val = Number(memberScores[stuId]?.[c.key] ?? 0);
+                        const cPct = Math.round((val / c.max) * 100);
+                        return (
+                          <div
+                            key={`${stuId}-${c.key}`}
+                            className={`p-3.5 rounded-xl border border-light-outline-variant bg-white flex flex-col gap-2.5 ${inputsDisabled ? 'opacity-65' : ''}`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="text-label-md font-semibold text-light-on-surface">{c.label}</p>
+                                <p className="text-label-sm text-light-on-surface-variant">Max: {c.max} marks</p>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={c.max}
+                                  step="0.5"
+                                  disabled={inputsDisabled}
+                                  value={val}
+                                  onChange={(e) => handleScoreChange(stuId, c.key, c.max, e.target.value)}
+                                  className="w-20 px-2.5 py-1.5 rounded-md border border-light-outline-variant bg-light-surface font-mono text-mono-sm text-right disabled:opacity-60 disabled:cursor-not-allowed"
+                                />
+                                <span className="font-mono text-label-sm text-light-on-surface-variant">/ {c.max}</span>
+                              </div>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+                              <div className="h-full bg-light-primary rounded-full transition-all" style={{ width: `${cPct}%` }} />
+                            </div>
+                            {!inputsDisabled && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {[0, Math.round(c.max * 0.5), Math.round(c.max * 0.8), c.max].map((preset) => (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => handleScoreChange(stuId, c.key, c.max, String(preset))}
+                                    className={`px-2.5 py-0.5 rounded-full text-label-sm border transition-colors ${
+                                      val === preset
+                                        ? 'bg-light-primary text-light-on-primary border-light-primary'
+                                        : 'bg-light-surface border-light-outline-variant text-light-on-surface-variant hover:border-light-primary'
+                                    }`}
+                                  >
+                                    {preset}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 );
               })}
-            </div>
-
-            {/* Total Summary Bar */}
-            <div className="p-4 rounded-xl bg-gradient-to-r from-[#681B91] to-[#4B106E] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-white/15 flex items-center justify-center">
-                  <Award className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-label-lg text-white">Calculated Total</span>
-                    {existingMark?.is_submitted && <StatusBadge status={existingMark.is_finalized ? 'finalized' : 'submitted'} />}
-                  </div>
-                  <p className="text-label-sm text-white/80">{pct}% of stage maximum</p>
-                </div>
-              </div>
-              <span className="font-display text-headline-lg text-white tabular-nums">
-                {total} / {maxTotal}
-              </span>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -839,22 +836,34 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
         }
       >
         <div className="flex flex-col gap-4">
-          <div className="p-4 rounded-xl bg-[#F9F6FB] border border-[#E5E0EB] flex items-center justify-between">
-            <span className="text-label-lg text-[#3B0764]">Total Score</span>
-            <span className="font-headline text-headline-md text-[#681B91]">
-              {total} / {maxTotal} <span className="text-body-md text-[#6B6370]">({pct}%)</span>
-            </span>
-          </div>
-          <div className="flex flex-col gap-2">
-            {criteria.map((c) => (
-              <div key={c.key} className="p-3 rounded-xl border border-[#E5E0EB] bg-white flex items-center justify-between">
-                <span className="text-body-md text-[#3B0764] font-medium">{c.label}</span>
-                <span className="font-mono text-mono-sm font-bold text-[#5B1682]">
-                  {scores[c.key] ?? 0} / {c.max}
-                </span>
+          {teamMembers.map((mem) => {
+            const stuTotal = memberTotal(mem.student_id);
+            const stuPct = maxTotal > 0 ? Math.round((stuTotal / maxTotal) * 100) : 0;
+            const sMap = memberScores[mem.student_id] || {};
+            return (
+              <div key={mem.id} className="p-4 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC] flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EFEAF4]">
+                  <div>
+                    <p className="text-label-lg font-bold text-[#3B0764]">{mem.student?.profile?.full_name || 'Student'}</p>
+                    <p className="font-mono text-[11px] text-[#6B6370]">{mem.student?.register_number}</p>
+                  </div>
+                  <span className="font-headline text-title-md text-[#681B91] font-bold">
+                    {stuTotal} / {maxTotal} <span className="text-body-sm text-[#6B6370] font-normal">({stuPct}%)</span>
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {criteria.map((c) => (
+                    <div key={`${mem.student_id}-${c.key}`} className="px-3 py-1.5 rounded-lg bg-white border border-[#E5E0EB] flex items-center justify-between text-body-sm">
+                      <span className="text-[#3B0764]">{c.label}</span>
+                      <span className="font-mono font-bold text-[#5B1682]">
+                        {sMap[c.key] ?? 0} / {c.max}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            ))}
-          </div>
+            );
+          })}
           {remark.trim() && (
             <div className="p-3.5 rounded-xl bg-[#F9F6FB] border border-[#E5E0EB]">
               <p className="text-label-sm text-[#6B6370]">Remarks</p>
@@ -870,7 +879,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
         onConfirm={() => saveMarks(true)}
         loading={saving}
         title="Confirm Marks Submission"
-        message={`Submit ${total}/${maxTotal} marks for Stage ${stage} as ${effectiveRole.replace('_', ' ')}?`}
+        message={`Submit Stage ${stage} marks for all ${teamMembers.length} team member(s) as ${effectiveRole.replace('_', ' ')}?`}
         confirmLabel="Submit Marks"
       />
     </div>

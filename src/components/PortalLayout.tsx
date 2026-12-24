@@ -98,7 +98,7 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
       roleTeamIds = ((revData || []) as Array<{ team_id: string }>).map((r) => r.team_id);
     }
     const [{ data: notifs }, { data: reads }] = await Promise.all([
-      supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(40),
+      supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(150),
       supabase.from('notification_reads').select('notification_id').eq('user_id', user.id),
     ]);
     const readSet = new Set(((reads || []) as Array<{ notification_id: string }>).map((r) => r.notification_id));

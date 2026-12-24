@@ -23,7 +23,8 @@ export function filterScopedNotifications(
     }
 
     // 2. Role mismatch check (Admin can see all unless user-targeted)
-    if (n.target_role && role && role !== 'admin' && n.target_role !== role) {
+    const targetRole = (n.target_role || '').toLowerCase();
+    if (targetRole && targetRole !== 'all' && role && role !== 'admin' && targetRole !== role) {
       return false;
     }
 

@@ -284,70 +284,63 @@ export function ReviewerEvaluationHistoryPage() {
       {filtered.length === 0 ? (
         <EmptyState title="No Evaluations Found" description="No evaluations match the selected filters yet." />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filtered.map((m) => {
-            const pct = m.max_marks > 0 ? Math.round((m.total_marks / m.max_marks) * 100) : 0;
-            const criteria = REVIEW_CRITERIA_MAP[m.stage] || [];
-            return (
-              <div key={m.id} className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col justify-between gap-4">
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
-                        {m.team?.team_code}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#F3EFF6] text-[#3B0764] text-label-sm font-semibold">
-                        {m.stage === 0 ? '0th Review' : m.stage === 1 ? '1st Review' : m.stage === 2 ? '2nd Review' : '3rd Review'}
-                      </span>
+        <div className="bg-white border border-[#E5E0EB] rounded-2xl shadow-card overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#FAF8FC] border-b border-[#E5E0EB] text-label-sm text-[#6B6370] uppercase">
+                <th className="px-4 py-3">Team</th>
+                <th className="px-4 py-3">Stage</th>
+                <th className="px-4 py-3">Score</th>
+                <th className="px-4 py-3">Breakdown</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Updated</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EFEAF4] text-body-sm">
+              {filtered.map((m) => {
+                const criteria = REVIEW_CRITERIA_MAP[m.stage] || [];
+                return (
+                  <tr key={m.id} className="hover:bg-[#FAF5FF]/40">
+                    <td className="px-4 py-3">
+                      <span className="font-mono text-mono-sm font-bold text-[#681B91]">{m.team?.team_code}</span>
+                      <span className="block text-[11px] text-[#6B6370]">{m.team?.team_name}</span>
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-[#3B0764] whitespace-nowrap">
+                      {m.stage === 0 ? '0th Review' : `${m.stage}${m.stage === 1 ? 'st' : m.stage === 2 ? 'nd' : 'rd'} Review`}
+                    </td>
+                    <td className="px-4 py-3 font-mono font-bold text-[#681B91] whitespace-nowrap">
+                      {m.total_marks} / {m.max_marks}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {criteria.map((c) => (
+                          <span key={c.key} className="px-2 py-0.5 rounded bg-[#FAF5FF] text-[11px] text-[#5B1682]">
+                            {c.label}: <strong className="font-mono">{m.criteria_scores?.[c.key] ?? 0}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
                       <StatusBadge status={m.is_finalized ? 'finalized' : m.is_submitted ? 'submitted' : 'pending'} />
-                    </div>
-                    <span className="font-headline text-title-lg text-[#681B91] tabular-nums">
-                      {m.total_marks} <span className="text-body-sm text-[#6B6370] font-normal">/ {m.max_marks}</span>
-                    </span>
-                  </div>
-
-                  <p className="text-label-lg font-semibold text-[#3B0764] mt-2">{m.team?.team_name}</p>
-                  <p className="text-body-sm text-[#6B6370] mt-0.5">
-                    Updated {format(new Date(m.updated_at), 'dd MMM yyyy, hh:mm a')} &bull; {m.evaluator_role.replace('_', ' ')}
-                  </p>
-
-                  {/* Score Progress */}
-                  <div className="mt-3">
-                    <div className="h-1.5 w-full rounded-full bg-[#F3EFF6] overflow-hidden">
-                      <div className="h-full rounded-full bg-[#681B91]" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-
-                  {/* Criterion Breakdown */}
-                  {criteria.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mt-3">
-                      {criteria.map((c) => (
-                        <span
-                          key={c.key}
-                          className="px-2 py-0.5 rounded-md bg-[#FAF5FF] border border-[#E9D5FF] text-[11px] font-medium text-[#5B1682]"
-                        >
-                          {c.label}: <strong className="font-mono">{m.criteria_scores?.[c.key] ?? 0}/{c.max}</strong>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="pt-3 border-t border-[#F0ECF5] flex items-center justify-between gap-2">
-                  <span className={`text-label-sm font-semibold ${m.is_published ? 'text-[#15803D]' : 'text-[#6B6370]'}`}>
-                    {m.is_published ? 'Published to Students' : 'Hidden from Students'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/reviewer/evaluation?teamId=${m.team_id}&stage=${m.stage}`)}
-                    className="px-3 py-1.5 rounded-full border border-[#D9D2E3] text-label-sm font-bold text-[#681B91] hover:bg-[#FAF5FF] inline-flex items-center gap-1"
-                  >
-                    Open in Mark Entry <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+                    </td>
+                    <td className="px-4 py-3 text-[#6B6370] whitespace-nowrap">
+                      {format(new Date(m.updated_at), 'dd MMM yyyy, hh:mm a')}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/reviewer/evaluation?teamId=${m.team_id}&stage=${m.stage}`)}
+                        className="px-3 py-1 rounded-full border border-[#D9D2E3] text-label-sm font-bold text-[#681B91] hover:bg-[#FAF5FF] inline-flex items-center gap-1"
+                      >
+                        Open <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

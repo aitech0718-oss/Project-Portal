@@ -373,8 +373,48 @@ function classifyLogCategory(l: ActivityLog): Exclude<LogCategory, 'All Activiti
 function formatLogDescription(l: ActivityLog): string {
   const actor = l.actor?.full_name || 'System';
   const role = l.actor_role ? l.actor_role.toUpperCase() : 'SYSTEM';
+  const d = (l.details && typeof l.details === 'object' ? l.details : {}) as Record<string, unknown>;
+  const act = (l.action || '').toLowerCase();
+
+  if (act === 'login') return `${actor} (${role}) signed in to the portal.`;
+  if (act === 'logout') return `${actor} (${role}) signed out of the portal.`;
+  if (act === 'role_switch') return `${actor} switched active workspace role to ${String(d.to || d.role || role).toUpperCase()}.`;
+  if (act === 'faculty_role_assigned') return `${actor} (${role}) assigned ${String(d.role || '')} role to ${String(d.faculty || 'faculty')}.`;
+  if (act === 'faculty_role_removed') return `${actor} (${role}) removed ${String(d.role || '')} role from ${String(d.faculty || 'faculty')}.`;
+  if (act === 'portal_settings_updated') {
+    const flags = [
+      `Portal: ${d.portal_open ? 'OPEN' : 'CLOSED'}`,
+      `Team Formation: ${d.team_formation_open ? 'OPEN' : 'CLOSED'}`,
+      `Priority View: ${d.project_priority_open ? 'OPEN' : 'CLOSED'}`,
+      `Project Selection: ${d.project_selection_open ? 'OPEN' : 'CLOSED'}`,
+      `Submissions: ${d.submission_open ? 'OPEN' : 'CLOSED'}`,
+    ];
+    return `${actor} (${role}) updated Portal Settings (${flags.join(' • ')}).`;
+  }
+  if (act === 'project_claimed') return `${actor} claimed project ${String(d.project_code || '')} — "${String(d.title || '')}" for their team.`;
+  if (act === 'project_created') return `${actor} created project ${String(d.project_code || '')} — "${String(d.title || '')}".`;
+  if (act === 'project_updated') return `${actor} updated project ${String(d.project_code || '')} — "${String(d.title || '')}".`;
+  if (act === 'section_coordinator_assigned') return `${actor} assigned Section ${String(d.section || '')} Coordinator (synced ${String(d.team_count ?? 0)} team(s)).`;
+  if (act === 'section_coordinator_cleared') return `${actor} cleared Coordinator assignment for Section ${String(d.section || '')}.`;
+  if (act === 'marks_submitted' || act === 'marks_updated') {
+    const stageStr = d.stage !== undefined ? `Stage ${d.stage}` : 'Review';
+    const scoreStr = d.total_marks !== undefined ? `${d.total_marks}/${d.max_marks}` : '';
+    const stuStr = d.student_name ? ` for ${String(d.student_name)}` : d.members ? ` for ${d.members} member(s)` : '';
+    const teamStr = d.team_code ? ` [${String(d.team_code)}]` : '';
+    return `${actor} (${role}) ${act === 'marks_submitted' ? 'submitted' : 'saved draft'} ${stageStr} marks${scoreStr ? ` (${scoreStr})` : ''}${stuStr}${teamStr}.`;
+  }
+  if (act === 'marks_published' || act === 'marks_unpublished') {
+    return `${actor} (${role}) ${act === 'marks_published' ? 'published' : 'hid'} Stage ${String(d.stage ?? '')} marks for students.`;
+  }
+  if (act === 'attendance_marked') {
+    return `${actor} (${role}) marked ${String(d.role || role)} attendance for ${String(d.team_code || 'team')} on ${String(d.date || '')} (${String(d.present ?? 0)}/${String(d.total ?? 0)} present).`;
+  }
+  if (act === 'review_batch_scheduled') {
+    return `${actor} scheduled Stages ${String(d.stages || '0-3')} reviews for ${String(d.coordinator || 'Coordinator')} (${String(d.span || '')}).`;
+  }
+
   const actionText = (l.action || 'updated').replace(/_/g, ' ');
-  const details = l.details && typeof l.details === 'object' ? Object.entries(l.details).map(([k, v]) => `${k}: ${String(v)}`).join(', ') : '';
+  const details = Object.entries(d).map(([k, v]) => `${k}: ${String(v)}`).join(', ');
   return `${actor} (${role}) performed ${actionText} on ${l.entity_type}${details ? ` — ${details}` : ''}.`;
 }
 

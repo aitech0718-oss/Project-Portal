@@ -4,6 +4,7 @@ import { CalendarCheck, Save, Lock, Eye, Edit3, CheckCircle2, BarChart3 } from '
 import { format } from 'date-fns';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { supabase } from '@/lib/supabase';
+import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
@@ -71,7 +72,7 @@ export function ReviewerAttendancePage() {
     if (list.length > 0) {
       const teamIds = list.map((t) => t.id);
       const [attRes, mtgRes, memRes] = await Promise.all([
-        supabase.from('attendance').select('*').in('team_id', teamIds),
+        supabase.from('attendance').select('*').in('team_id', teamIds).eq('evaluator_role', 'internal_reviewer'),
         supabase.from('meetings').select('*').in('team_id', teamIds).order('meeting_date', { ascending: false }),
         supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').in('team_id', teamIds),
       ]);
@@ -111,6 +112,7 @@ export function ReviewerAttendancePage() {
         .from('attendance')
         .select('*, student:students(*, profile:profiles(*))')
         .eq('team_id', selectedTeamId)
+        .eq('evaluator_role', 'internal_reviewer')
         .order('attendance_date', { ascending: false })
         .limit(30),
     ]);
@@ -141,16 +143,27 @@ export function ReviewerAttendancePage() {
       team_id: selectedTeamId,
       student_id: m.student_id,
       attendance_date: date,
+      evaluator_role: 'internal_reviewer',
       status: statuses[m.student_id] || 'present',
       marked_by: user.id,
     }));
     const { error } = await supabase.from('attendance').upsert(rows, {
-      onConflict: 'team_id,student_id,attendance_date',
+      onConflict: 'team_id,student_id,attendance_date,evaluator_role',
     });
     setSaving(false);
     setConfirmOpen(false);
     if (error) toast.error('Failed to Save Attendance', error.message);
     else {
+      const teamCode = teams.find((t) => t.id === selectedTeamId)?.team_code || '';
+      const presentCnt = rows.filter((r) => r.status === 'present' || r.status === 'late').length;
+      void logActivity({
+        actorId: user.id,
+        actorRole: 'reviewer',
+        action: 'attendance_marked',
+        entityType: 'attendance',
+        entityId: selectedTeamId,
+        details: { team_code: teamCode, date, role: 'reviewer', present: presentCnt, total: rows.length },
+      });
       toast.success('Attendance Saved', `Recorded reviewer attendance for ${date}.`);
       window.dispatchEvent(new Event('portal:data-updated'));
       setEditMode(false);
