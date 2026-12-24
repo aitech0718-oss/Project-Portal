@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { UploadCloud, Eye, AlertCircle, Calendar, FileText, Lock } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
+import { isSubmissionActiveNow } from '@/lib/portalWindows';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { uploadBucketFile, getSignedFileUrl, validateFileForBucket } from '@/services/storageService';
@@ -42,7 +43,7 @@ export function UploadReviewPdfPage() {
     load();
   }, [load]);
 
-  const submissionOpen = Boolean(settings?.portal_open && settings?.submission_open);
+  const submissionOpen = isSubmissionActiveNow(settings);
   const existingForStage = submissions.find((s) => s.stage === stage);
   const canReplace = !existingForStage || ['submitted', 'revision_requested'].includes(existingForStage.status);
 

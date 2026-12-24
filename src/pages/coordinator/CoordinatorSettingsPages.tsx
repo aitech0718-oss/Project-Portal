@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Save, Calendar, Clock, CheckCircle2, Lock } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
+import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -15,6 +16,7 @@ export function CoordinatorPortalSettingsPage() {
   const toast = useToast();
 
   const [settings, setSettings] = useState<AcademicSettings | null>(null);
+  const [initialSettings, setInitialSettings] = useState<AcademicSettings | null>(null);
   const [years, setYears] = useState<AcademicYear[]>([]);
   const [loading, setLoading] = useState(true);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -29,9 +31,11 @@ export function CoordinatorPortalSettingsPage() {
     const yrList = (yrRes.data || []) as AcademicYear[];
     setYears(yrList);
     if (setRes.data) {
-      setSettings(setRes.data as AcademicSettings);
+      const loaded = setRes.data as AcademicSettings;
+      setSettings(loaded);
+      setInitialSettings(loaded);
     } else {
-      setSettings({
+      const fallback: AcademicSettings = {
         id: '',
         academic_year_id: yrList[0]?.id || null,
         portal_open: true,
@@ -48,7 +52,9 @@ export function CoordinatorPortalSettingsPage() {
         review_2_max: 50,
         review_3_max: 50,
         updated_at: new Date().toISOString(),
-      });
+      };
+      setSettings(fallback);
+      setInitialSettings(fallback);
     }
     setLoading(false);
   }, []);
@@ -84,8 +90,65 @@ export function CoordinatorPortalSettingsPage() {
 
     setSaving(false);
     setConfirmOpen(false);
-    if (error) toast.error('Save Failed', error.message);
-    else {
+    if (error) {
+      toast.error('Save Failed', error.message);
+    } else {
+      // Send notifications whenever any portal window is opened or closed
+      const windowDefs: Array<{
+        key: keyof Pick<
+          AcademicSettings,
+          'portal_open' | 'team_formation_open' | 'project_priority_open' | 'project_selection_open' | 'submission_open'
+        >;
+        label: string;
+        extra?: string;
+      }> = [
+        { key: 'portal_open', label: 'Master Portal' },
+        { key: 'team_formation_open', label: 'Team Join / Formation' },
+        { key: 'project_priority_open', label: 'Project View & Top-5 Priority Selection' },
+        {
+          key: 'project_selection_open',
+          label: 'Project Selection Window',
+          extra:
+            settings.project_selection_start && settings.project_selection_end
+              ? ` (${format(new Date(settings.project_selection_start), 'dd MMM yyyy, hh:mm a')} – ${format(new Date(settings.project_selection_end), 'dd MMM yyyy, hh:mm a')})`
+              : '',
+        },
+        { key: 'submission_open', label: 'Review Submissions' },
+      ];
+
+      const notifRows = windowDefs
+        .filter((w) => Boolean(initialSettings?.[w.key]) !== Boolean(settings[w.key]))
+        .map((w) => {
+          const opened = Boolean(settings[w.key]);
+          return {
+            title: `${w.label} ${opened ? 'Opened' : 'Closed'}`,
+            message: `Admin has ${opened ? 'opened' : 'closed'} ${w.label}${opened && w.extra ? w.extra : ''}.`,
+            category: 'announcement',
+            target_role: null,
+            created_by: user.id,
+          };
+        });
+
+      if (notifRows.length > 0) {
+        await supabase.from('notifications').insert(notifRows);
+      }
+
+      void logActivity({
+        actorId: user.id,
+        actorRole: 'admin',
+        action: 'portal_settings_updated',
+        entityType: 'academic_settings',
+        details: {
+          portal_open: settings.portal_open,
+          team_formation_open: Boolean(settings.team_formation_open),
+          project_priority_open: Boolean(settings.project_priority_open),
+          project_selection_open: settings.project_selection_open,
+          submission_open: settings.submission_open,
+        },
+      });
+
+      window.dispatchEvent(new Event('portal:data-updated'));
+      window.dispatchEvent(new CustomEvent('portal:realtime-table', { detail: { table: 'academic_settings' } }));
       toast.success('Portal Settings Saved');
       load();
     }

@@ -18,6 +18,7 @@ import {
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
+import { isTeamFormationActiveNow } from '@/lib/portalWindows';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
@@ -144,7 +145,7 @@ export function TeamDetailsPage() {
   const deadlinePassed = Boolean(
     settings?.team_formation_deadline && new Date() > new Date(settings.team_formation_deadline)
   );
-  const formationOpen = Boolean(settings?.portal_open && settings?.team_formation_open && !deadlinePassed);
+  const formationOpen = isTeamFormationActiveNow(settings);
 
   const myMember = members.find((m) => m.student_id === student?.id);
   const isLeader = Boolean(myMember?.is_leader);

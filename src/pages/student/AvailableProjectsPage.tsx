@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, Lock, CheckCircle2, AlertCircle, Star } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { isSelectionWindowActiveNow, isPriorityWindowActiveNow } from '@/lib/portalWindows';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -80,8 +81,8 @@ export function AvailableProjectsPage() {
     };
   }, [load, teamId]);
 
-  const priorityOpen = Boolean(settings?.portal_open && settings?.project_priority_open);
-  const selectionOpen = Boolean(settings?.portal_open && settings?.project_selection_open);
+  const priorityOpen = isPriorityWindowActiveNow(settings);
+  const selectionOpen = isSelectionWindowActiveNow(settings);
 
   const isProjectOpen = (p: Project) => (p.status === 'open' || p.status === 'available') && !allocMap[p.id];
 

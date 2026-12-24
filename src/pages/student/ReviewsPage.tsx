@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Calendar, UploadCloud, FileText, Eye, Lock, ArrowRight, CheckCircle2, Clock, Globe2, MapPin, Link as LinkIcon, MessageSquare } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
+import { isSubmissionActiveNow } from '@/lib/portalWindows';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
@@ -102,7 +103,7 @@ export function ReviewsPage() {
     load
   );
 
-  const submissionOpen = Boolean(settings?.portal_open && settings?.submission_open);
+  const submissionOpen = isSubmissionActiveNow(settings);
   const activeEvaluatorRolesFor = (ext?: boolean): Array<'supervisor' | 'internal_reviewer' | 'external_reviewer'> =>
     ext ? ['supervisor', 'internal_reviewer', 'external_reviewer'] : ['supervisor', 'internal_reviewer'];
 

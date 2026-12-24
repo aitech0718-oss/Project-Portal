@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
+import { isSelectionWindowActiveNow } from '@/lib/portalWindows';
 import type {
   PortalRole,
   Profile,
@@ -9,6 +10,7 @@ import type {
   FacultyRecord,
   ReviewerAccount,
   CoordinatorRecord,
+  AcademicSettings,
 } from '@/types/database';
 
 interface AuthState {
@@ -102,7 +104,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       supabase.from('faculty').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('reviewer_accounts').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('coordinators').select('*').eq('user_id', userId).maybeSingle(),
-      supabase.from('academic_settings').select('project_selection_open').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+      supabase
+        .from('academic_settings')
+        .select('portal_open, project_selection_open, project_selection_start, project_selection_end')
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
     ]);
 
     const roles = ((rolesRes.data || []) as Array<{ role: PortalRole }>).map((r) => r.role);
@@ -118,7 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isTeamLeader = Boolean(tm?.is_leader);
     }
 
-    const selectionOpen = Boolean((setRes.data as { project_selection_open?: boolean } | null)?.project_selection_open);
+    const selectionOpen = isSelectionWindowActiveNow((setRes.data as Partial<AcademicSettings> | null) || null);
     const allowedDuringSelection = roles.includes('admin') || (roles.includes('student') && isTeamLeader);
     if (selectionOpen && !allowedDuringSelection) {
       localStorage.removeItem('pap_active_role');
@@ -199,27 +206,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    const onSettingsSync = async (e: Event) => {
-      const detail = (e as CustomEvent<{ table?: string }>).detail;
-      if (detail?.table && detail.table !== 'academic_settings') return;
+    const checkSelectionRestriction = async () => {
       const { data: sRow } = await supabase
         .from('academic_settings')
-        .select('project_selection_open')
+        .select('portal_open, project_selection_open, project_selection_start, project_selection_end')
         .order('updated_at', { ascending: false })
         .limit(1)
         .maybeSingle();
-      if ((sRow as { project_selection_open?: boolean } | null)?.project_selection_open) {
+      if (isSelectionWindowActiveNow((sRow as Partial<AcademicSettings> | null) || null)) {
         const { data: cur } = await supabase.auth.getSession();
         if (cur?.session) {
           void loadUserContext(cur.session);
         }
       }
     };
+
+    const onSettingsSync = async (e: Event) => {
+      const detail = (e as CustomEvent<{ table?: string }>).detail;
+      if (detail?.table && detail.table !== 'academic_settings') return;
+      await checkSelectionRestriction();
+    };
     window.addEventListener('portal:realtime-table', onSettingsSync);
+    const intervalId = window.setInterval(() => {
+      void checkSelectionRestriction();
+    }, 30000);
 
     return () => {
       subscription.unsubscribe();
       window.removeEventListener('portal:realtime-table', onSettingsSync);
+      window.clearInterval(intervalId);
     };
   }, [loadUserContext]);
 
@@ -249,11 +264,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data: setRow } = await supabase
       .from('academic_settings')
-      .select('project_selection_open')
+      .select('portal_open, project_selection_open, project_selection_start, project_selection_end')
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle();
-    if ((setRow as { project_selection_open?: boolean } | null)?.project_selection_open && !authorizedRoles.includes('admin')) {
+    if (isSelectionWindowActiveNow((setRow as Partial<AcademicSettings> | null) || null) && !authorizedRoles.includes('admin')) {
       let isLeader = false;
       if (authorizedRoles.includes('student')) {
         const { data: stRow } = await supabase.from('students').select('id').eq('user_id', data.user.id).maybeSingle();
