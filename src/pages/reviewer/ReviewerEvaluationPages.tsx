@@ -94,7 +94,7 @@ export function ReviewerMarksEntryPage() {
       initialTeamId={initialTeamId}
       initialStage={initialStage}
       title="Marks Entry"
-      subtitle="0th Review: Novelty, Abstract, SDG (Max 25). 1st, 2nd & 3rd Reviews: 5 Criteria Ã— 10 marks (Max 50)."
+      subtitle="0th Review: Novelty, Abstract, SDG (Max 25). 1st, 2nd & 3rd Reviews: 5 Criteria × 10 marks (Max 50)."
     />
   );
 }

@@ -120,7 +120,7 @@ export function SupervisorReviewManagementPage() {
     const isoDate = new Date(`${sessionDate}T${sessionTime || '10:00'}:00`).toISOString();
     const { error } = await supabase.from('meetings').insert({
       team_id: sessionTeamId,
-      title: sessionTitle.trim() || `Project Monitoring Session â€” ${team?.team_code || ''}`,
+      title: sessionTitle.trim() || `Project Monitoring Session — ${team?.team_code || ''}`,
       agenda: sessionAgenda.trim() || 'Progress review and technical guidance (no marks)',
       meeting_date: isoDate,
       location_or_link: sessionLocation.trim() || 'Department Cabin / Online',
@@ -307,7 +307,7 @@ export function SupervisorReviewManagementPage() {
     if (!m.document_path) return;
     try {
       const url = await getSignedFileUrl('review-submissions', m.document_path);
-      setDocPreviewTitle(`${m.title} â€” ${m.document_name || 'Document'}`);
+      setDocPreviewTitle(`${m.title} — ${m.document_name || 'Document'}`);
       setDocPreviewUrl(url);
       setDocPreviewOpen(true);
     } catch (err) {
@@ -365,7 +365,7 @@ export function SupervisorReviewManagementPage() {
             <label className="text-label-sm text-[#3B0764]">Team</label>
             <select value={sessionTeamId} onChange={(e) => setSessionTeamId(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md">
               {teams.map((t) => (
-                <option key={t.id} value={t.id}>{t.team_code} â€” {t.team_name}</option>
+                <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
               ))}
             </select>
           </div>
@@ -427,7 +427,7 @@ export function SupervisorReviewManagementPage() {
               <option value="all">All Assigned Teams ({sessions.length})</option>
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.team_code} â€” {t.team_name} ({sessions.filter((s) => s.team_id === t.id).length})
+                  {t.team_code} — {t.team_name} ({sessions.filter((s) => s.team_id === t.id).length})
                 </option>
               ))}
             </select>
@@ -575,7 +575,7 @@ export function SupervisorReviewManagementPage() {
       <Modal
         open={Boolean(completingSession)}
         onClose={() => setCompletingSession(null)}
-        title={`Complete Monitoring Session â€” ${completingSession?.title || ''}`}
+        title={`Complete Monitoring Session — ${completingSession?.title || ''}`}
         subtitle="Record separate monitoring attendance (not mixed with 4 main review attendance) and progress comments."
         size="lg"
       >
@@ -640,7 +640,7 @@ export function SupervisorReviewManagementPage() {
       <Modal
         open={Boolean(managingSession)}
         onClose={() => setManagingSession(null)}
-        title={`Manage Schedule â€” ${managingSession?.title || ''}`}
+        title={`Manage Schedule — ${managingSession?.title || ''}`}
         subtitle="Update session details, view student-uploaded PDF, or delete this monitoring session."
         size="md"
       >

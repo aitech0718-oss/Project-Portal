@@ -268,7 +268,7 @@ export function CoordinatorReviewSchedulingPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="font-headline text-headline-md text-[#3B0764]">Review Scheduling &amp; Monitoring</h1>
-          <p className="text-body-md text-[#6B6370]">Switch between official Main Reviews (0thÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“3rd) and synced Supervisor Monitoring Sessions.</p>
+          <p className="text-body-md text-[#6B6370]">Switch between official Main Reviews (0th–3rd) and synced Supervisor Monitoring Sessions.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
           <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full">
@@ -417,7 +417,7 @@ export function CoordinatorReviewSchedulingPage() {
               >
                 <option value="all">All Teams ({teamGroups.length})</option>
                 {teamGroups.map(([id, g]) => (
-                  <option key={id} value={id}>{g.teamCode}{g.teamName ? ` ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${g.teamName}` : ''}</option>
+                  <option key={id} value={id}>{g.teamCode}{g.teamName ? ` — ${g.teamName}` : ''}</option>
                 ))}
               </select>
             </div>
@@ -505,7 +505,7 @@ export function CoordinatorReviewSchedulingPage() {
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-label-sm text-[#3B0764]">Review Title</label>
-            <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. 0th Review ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Problem Statement & SDG" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
+            <input type="text" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. 0th Review — Problem Statement & SDG" className="px-3 py-2 rounded-lg border border-light-outline-variant text-body-md" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1">
@@ -776,7 +776,7 @@ export function CoordinatorMarksAuditPage() {
       {/* Selected Review Stage Records */}
       <div className="bg-white border border-[#E5E0EB] rounded-xl p-5 shadow-card flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-headline text-title-md text-[#3B0764]">{stageLabel(selectedStage)} ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Evaluation Records</h2>
+          <h2 className="font-headline text-title-md text-[#3B0764]">{stageLabel(selectedStage)} — Evaluation Records</h2>
           <span className="text-label-sm text-[#6B6370] font-semibold">{stageMarks.length} record(s)</span>
         </div>
         {stageMarks.length === 0 ? (
