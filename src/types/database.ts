@@ -273,6 +273,7 @@ export type EvaluatorRole = 'supervisor' | 'internal_reviewer' | 'external_revie
 export interface ReviewMarks {
   id: string;
   team_id: string;
+  student_id?: string | null;
   stage: 0 | 1 | 2 | 3;
   evaluator_id: string;
   evaluator_role: EvaluatorRole;

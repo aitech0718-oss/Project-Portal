@@ -137,28 +137,58 @@ export function SupervisorMyTeamsPage() {
           </button>
         </div>
       </div>
-      <DataTable
-        data={rows}
-        columns={columns}
-        searchPlaceholder="Search teams..."
-        mobileCardRender={(r) => (
-          <div className="bg-light-surface border border-light-outline-variant rounded-md p-4 flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-mono-sm text-light-primary">{r.team_code}</span>
-              <StatusBadge status={r.allocationStatus || 'unallocated'} />
-            </div>
-            <p className="text-label-lg text-light-on-surface">{r.team_name}</p>
-            <p className="text-body-md text-light-on-surface-variant">{r.projectTitle || 'No project allotted'}</p>
-            <button
-              type="button"
-              onClick={() => navigate(`/supervisor/team-details/${r.id}`)}
-              className="mt-1 py-2 rounded border border-light-outline-variant text-label-md text-light-primary"
-            >
-              View Team Details
-            </button>
+      {(() => {
+        const sorted = [...rows].sort((a, b) => a.team_code.localeCompare(b.team_code));
+        const grouped = new Map<string, TeamRow[]>();
+        sorted.forEach((r) => {
+          const key = `${r.department || 'IT'} ${r.section || 'A'}`;
+          if (!grouped.has(key)) grouped.set(key, []);
+          grouped.get(key)!.push(r);
+        });
+        const sections = Array.from(grouped.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+        if (sections.length === 0) {
+          return <EmptyState icon={Users} title="No Assigned Teams" description="No capstone teams are assigned under your supervision yet." />;
+        }
+        return (
+          <div className="flex flex-col gap-6">
+            {sections.map(([secLabel, secRows]) => (
+              <div key={secLabel} className="flex flex-col gap-3">
+                <h2 className="font-headline text-title-sm text-[#3B0764] font-bold tracking-wide px-1">{secLabel}</h2>
+                <div className="flex flex-col gap-2.5">
+                  {secRows.map((r) => (
+                    <div
+                      key={r.id}
+                      className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-mono-sm font-bold text-[#681B91]">{r.team_code}</span>
+                          <span className="text-label-lg text-[#3B0764] font-semibold">
+                            — {r.projectCode ? `${r.projectCode} - ${r.projectTitle}` : r.team_name}
+                          </span>
+                        </div>
+                        <p className="text-body-sm text-[#6B6370] mt-0.5">
+                          Team: {r.team_name} &bull; Dept: {r.department}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <StatusBadge status={r.allocationStatus || 'unallocated'} />
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/supervisor/team-details/${r.id}`)}
+                          className="px-3.5 py-1.5 rounded-full border border-[#D9D2E3] text-label-md text-[#681B91] font-semibold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> View
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
-        )}
-      />
+        );
+      })()}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+﻿import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Calendar, Eye, Download, ShieldAlert, Plus, CheckCircle2, Trash2, Edit3, FileText } from 'lucide-react';
 import { format } from 'date-fns';
@@ -11,6 +11,8 @@ import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { fetchTeamCoordinatorMap, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
 import { MarksEntryPanel } from '@/components/MarksEntryPanel';
+import { VerifiedUploadsView } from '@/components/VerifiedUploadsView';
+import { TeamMarksOverviewView } from '@/components/TeamMarksOverviewView';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmDialog, Modal, PdfPreviewModal } from '@/components/ui/Modal';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
@@ -118,7 +120,7 @@ export function SupervisorReviewManagementPage() {
     const isoDate = new Date(`${sessionDate}T${sessionTime || '10:00'}:00`).toISOString();
     const { error } = await supabase.from('meetings').insert({
       team_id: sessionTeamId,
-      title: sessionTitle.trim() || `Project Monitoring Session — ${team?.team_code || ''}`,
+      title: sessionTitle.trim() || `Project Monitoring Session â€” ${team?.team_code || ''}`,
       agenda: sessionAgenda.trim() || 'Progress review and technical guidance (no marks)',
       meeting_date: isoDate,
       location_or_link: sessionLocation.trim() || 'Department Cabin / Online',
@@ -305,7 +307,7 @@ export function SupervisorReviewManagementPage() {
     if (!m.document_path) return;
     try {
       const url = await getSignedFileUrl('review-submissions', m.document_path);
-      setDocPreviewTitle(`${m.title} — ${m.document_name || 'Document'}`);
+      setDocPreviewTitle(`${m.title} â€” ${m.document_name || 'Document'}`);
       setDocPreviewUrl(url);
       setDocPreviewOpen(true);
     } catch (err) {
@@ -363,7 +365,7 @@ export function SupervisorReviewManagementPage() {
             <label className="text-label-sm text-[#3B0764]">Team</label>
             <select value={sessionTeamId} onChange={(e) => setSessionTeamId(e.target.value)} className="px-3 py-2 rounded-lg border border-light-outline-variant bg-white text-body-md">
               {teams.map((t) => (
-                <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
+                <option key={t.id} value={t.id}>{t.team_code} â€” {t.team_name}</option>
               ))}
             </select>
           </div>
@@ -425,7 +427,7 @@ export function SupervisorReviewManagementPage() {
               <option value="all">All Assigned Teams ({sessions.length})</option>
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.team_code} — {t.team_name} ({sessions.filter((s) => s.team_id === t.id).length})
+                  {t.team_code} â€” {t.team_name} ({sessions.filter((s) => s.team_id === t.id).length})
                 </option>
               ))}
             </select>
@@ -573,7 +575,7 @@ export function SupervisorReviewManagementPage() {
       <Modal
         open={Boolean(completingSession)}
         onClose={() => setCompletingSession(null)}
-        title={`Complete Monitoring Session — ${completingSession?.title || ''}`}
+        title={`Complete Monitoring Session â€” ${completingSession?.title || ''}`}
         subtitle="Record separate monitoring attendance (not mixed with 4 main review attendance) and progress comments."
         size="lg"
       >
@@ -638,7 +640,7 @@ export function SupervisorReviewManagementPage() {
       <Modal
         open={Boolean(managingSession)}
         onClose={() => setManagingSession(null)}
-        title={`Manage Schedule — ${managingSession?.title || ''}`}
+        title={`Manage Schedule â€” ${managingSession?.title || ''}`}
         subtitle="Update session details, view student-uploaded PDF, or delete this monitoring session."
         size="md"
       >
@@ -739,215 +741,28 @@ export function SupervisorReviewManagementPage() {
 
 export function SupervisorSubmissionsPage() {
   const { teams, loading: teamsLoading } = useSupervisedTeams();
-  const toast = useToast();
-  const [submissions, setSubmissions] = useState<ReviewSubmission[]>([]);
-  const [teamFilter, setTeamFilter] = useState('all');
-  const [stageFilter, setStageFilter] = useState('all');
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [previewTitle, setPreviewTitle] = useState('');
-
-  const load = useCallback(async () => {
-    if (!teams.length) return;
-    const { data } = await supabase
-      .from('review_submissions')
-      .select('*, team:teams(*)')
-      .in('team_id', teams.map((t) => t.id))
-      .order('updated_at', { ascending: false });
-    setSubmissions((data || []) as ReviewSubmission[]);
-  }, [teams]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  useRealtimeRefresh(['review_submissions', 'teams'], load);
-
-  if (teamsLoading) return <LoadingState />;
-
-  const filtered = submissions.filter((s) => {
-    const okTeam = teamFilter === 'all' || s.team_id === teamFilter;
-    const okStage = stageFilter === 'all' || String(s.stage) === stageFilter;
-    return okTeam && okStage;
-  });
-
-  const groupedByTeam = Array.from(
-    filtered.reduce((map, s) => {
-      const list = map.get(s.team_id) || [];
-      list.push(s);
-      map.set(s.team_id, list);
-      return map;
-    }, new Map<string, ReviewSubmission[]>())
-  ).sort((a, b) => (a[1][0]?.team?.team_code || '').localeCompare(b[1][0]?.team?.team_code || ''));
-
-  const openPreview = async (sub: ReviewSubmission) => {
-    try {
-      const url = await getSignedFileUrl('review-submissions', sub.file_path);
-      setPreviewTitle(`${sub.team?.team_code} — Stage ${sub.stage}`);
-      setPreviewUrl(url);
-      setPreviewOpen(true);
-    } catch (err) {
-      toast.error('Preview Failed', err instanceof Error ? err.message : 'Unable to open PDF.');
-    }
-  };
-
+  if (teamsLoading) return <LoadingState message="Loading Coordinator-verified uploads..." />;
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="font-headline text-headline-md text-[#3B0764]">Student Submissions</h1>
-          <p className="text-body-md text-[#6B6370]">Team-wise review PDFs uploaded by your supervised teams.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 self-start">
-          <button
-            type="button"
-            disabled={filtered.length === 0}
-            onClick={() =>
-              exportToExcel(
-                'supervisor-student-submissions',
-                'Supervisor Student Submissions',
-                ['Team Code', 'Team Name', 'Stage', 'File Name', 'Version', 'Status', 'Updated'],
-                filtered.map((s) => [
-                  s.team?.team_code || '',
-                  s.team?.team_name || '',
-                  `Stage ${s.stage}`,
-                  s.file_name,
-                  `v${s.version}`,
-                  s.status.toUpperCase(),
-                  format(new Date(s.updated_at), 'dd MMM yyyy, hh:mm a'),
-                ])
-              )
-            }
-            className="px-3.5 py-2 rounded-full border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5 disabled:opacity-45"
-          >
-            <Download className="w-3.5 h-3.5" /> Excel
-          </button>
-          <button
-            type="button"
-            disabled={filtered.length === 0}
-            onClick={() =>
-              exportPrintPdf(
-                'Supervisor Student Submissions',
-                `Team-wise Submissions (${filtered.length})`,
-                ['Team Code', 'Team Name', 'Stage', 'File Name', 'Status'],
-                filtered.map((s) => [
-                  s.team?.team_code || '',
-                  s.team?.team_name || '',
-                  `Stage ${s.stage}`,
-                  s.file_name,
-                  s.status.toUpperCase(),
-                ])
-              )
-            }
-            className="px-3.5 py-2 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1.5 disabled:opacity-45"
-          >
-            <Download className="w-3.5 h-3.5" /> PDF
-          </button>
-        </div>
-      </div>
-
-      <div className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col sm:flex-row gap-3">
-        <select value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md">
-          <option value="all">All Supervised Teams ({teams.length})</option>
-          {teams.map((t) => (
-            <option key={t.id} value={t.id}>{t.team_code} — {t.team_name}</option>
-          ))}
-        </select>
-        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-md">
-          <option value="all">All Review Stages</option>
-          <option value="0">0th Review</option>
-          <option value="1">1st Review</option>
-          <option value="2">2nd Review</option>
-          <option value="3">3rd Review</option>
-        </select>
-      </div>
-
-      {filtered.length === 0 ? (
-        <EmptyState title="No Submissions Found" description="No PDF submissions match the selected filters." />
-      ) : (
-        <div className="flex flex-col gap-6">
-          {/* Separate Coordinator-Verified Uploads Section */}
-          {(() => {
-            const verifiedList = filtered.filter((s) => s.status === 'approved');
-            const pendingList = filtered.filter((s) => s.status !== 'approved');
-            const renderSubCard = (s: ReviewSubmission) => (
-              <div key={s.id} className="bg-[#FCFAFD] border border-[#E5E0EB] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-mono-sm font-bold text-[#5B1682] bg-[#EFE2FA] px-2.5 py-0.5 rounded-full">
-                      {s.team?.team_code || 'Team'}
-                    </span>
-                    <span className="text-label-md font-semibold text-[#3B0764]">Stage {s.stage}</span>
-                    <StatusBadge status={s.status} />
-                  </div>
-                  <p className="text-label-lg text-[#3B0764] mt-1">{s.file_name}</p>
-                  <p className="text-label-sm text-[#6B6370]">
-                    {s.team?.team_name || 'Team'} &bull; v{s.version} &bull; {format(new Date(s.updated_at), 'dd MMM yyyy, hh:mm a')}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openPreview(s)}
-                    className="px-3 py-1.5 rounded-full border border-[#D9D2E3] bg-white text-label-md text-[#681B91] font-semibold hover:bg-[#FAF5FF] inline-flex items-center gap-1.5"
-                  >
-                    <Eye className="w-4 h-4" /> Preview
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const url = await getSignedFileUrl('review-submissions', s.file_path);
-                      window.open(url, '_blank');
-                    }}
-                    className="px-3 py-1.5 rounded-full bg-[#681B91] text-white text-label-md font-semibold hover:bg-[#521373] inline-flex items-center gap-1.5"
-                  >
-                    <Download className="w-4 h-4" /> Download
-                  </button>
-                </div>
-              </div>
-            );
-            return (
-              <>
-                <div className="bg-white border border-[#86EFAC] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
-                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#DCFCE7]">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-label-sm font-bold">
-                        Verified by Coordinator
-                      </span>
-                      <h2 className="font-headline text-title-sm text-[#3B0764]">Coordinator-Verified Submissions</h2>
-                    </div>
-                    <span className="text-label-sm font-bold text-[#15803D]">{verifiedList.length}</span>
-                  </div>
-                  {verifiedList.length === 0 ? (
-                    <p className="text-body-sm text-[#6B6370]">No Coordinator-verified uploads yet.</p>
-                  ) : (
-                    <div className="flex flex-col gap-2.5">
-                      {verifiedList.sort((a, b) => a.stage - b.stage).map(renderSubCard)}
-                    </div>
-                  )}
-                </div>
-
-                {pendingList.length > 0 && (
-                  <div className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#F0EBF4]">
-                      <h2 className="font-headline text-title-sm text-[#3B0764]">Awaiting Coordinator Verification / Revisions</h2>
-                      <span className="text-label-sm font-bold text-[#6B6370]">{pendingList.length}</span>
-                    </div>
-                    <div className="flex flex-col gap-2.5">
-                      {pendingList.sort((a, b) => a.stage - b.stage).map(renderSubCard)}
-                    </div>
-                  </div>
-                )}
-              </>
-            );
-          })()}
-        </div>
-      )}
-
-      <PdfPreviewModal open={previewOpen} onClose={() => setPreviewOpen(false)} title={previewTitle} url={previewUrl} />
-    </div>
+    <VerifiedUploadsView
+      teams={teams}
+      title="Uploaded Files"
+      subtitle="Coordinator-verified Review PDFs grouped by section in Team ID order."
+    />
   );
 }
+
+export function SupervisorMarksOverviewPage() {
+  const { teams, loading: teamsLoading } = useSupervisedTeams();
+  if (teamsLoading) return <LoadingState message="Loading marks overview..." />;
+  return (
+    <TeamMarksOverviewView
+      teams={teams}
+      title="Marks Overview"
+      subtitle="Supervisor & Reviewer criterion-wise marks for every team member in Team ID order."
+    />
+  );
+}
+
 
 export function SupervisorMarksPage() {
   const { teams, loading } = useSupervisedTeams();

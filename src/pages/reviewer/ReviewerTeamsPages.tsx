@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, ClipboardCheck, Download, Eye, Mail } from 'lucide-react';
+import { Calendar, ClipboardCheck, Download, Eye, Mail, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -10,7 +10,7 @@ import { exportToExcel, exportPrintPdf } from '@/services/exportService';
 import { DataTable } from '@/components/ui/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Modal } from '@/components/ui/Modal';
-import { LoadingState } from '@/components/ui/EmptyState';
+import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 import type { Team, ProjectAllocation, ReviewSchedule, ReviewMarks, TeamMemberWithStudent } from '@/types/database';
 import type { ColumnDef } from '@tanstack/react-table';
 
@@ -174,29 +174,58 @@ export function ReviewerAllottedTeamsPage() {
           </button>
         </div>
       </div>
-      <DataTable
-        data={rows}
-        columns={columns}
-        searchPlaceholder="Search teams..."
-        mobileCardRender={(t) => (
-          <div className="bg-white border border-[#E5E0EB] rounded-xl p-4 shadow-card flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-mono-sm font-bold text-[#5B1682]">{t.team_code}</span>
-              <StatusBadge status={t.allocationStatus || 'unallocated'} />
-            </div>
-            <p className="text-label-lg font-semibold text-[#3B0764]">{t.team_name}</p>
-            <p className="text-body-sm text-[#6B6370]">{t.department}</p>
-            <p className="text-body-sm text-[#3B0764]">{t.projectTitle || 'No project claimed yet'}</p>
-            <button
-              type="button"
-              onClick={() => openTeamModal(t)}
-              className="mt-1 py-2 rounded-full border border-[#D9D2E3] text-[#681B91] font-semibold text-label-md hover:bg-[#FAF5FF] inline-flex items-center justify-center gap-1.5"
-            >
-              <Eye className="w-4 h-4" /> View Team Members
-            </button>
+      {(() => {
+        const sorted = [...rows].sort((a, b) => a.team_code.localeCompare(b.team_code));
+        const grouped = new Map<string, ReviewerTeamRow[]>();
+        sorted.forEach((r) => {
+          const key = `${r.department || 'IT'} ${r.section || 'A'}`;
+          if (!grouped.has(key)) grouped.set(key, []);
+          grouped.get(key)!.push(r);
+        });
+        const sections = Array.from(grouped.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+        if (sections.length === 0) {
+          return <EmptyState icon={Users} title="No Assigned Teams" description="No finalized capstone teams are assigned under your review yet." />;
+        }
+        return (
+          <div className="flex flex-col gap-6">
+            {sections.map(([secLabel, secRows]) => (
+              <div key={secLabel} className="flex flex-col gap-3">
+                <h2 className="font-headline text-title-sm text-[#3B0764] font-bold tracking-wide px-1">{secLabel}</h2>
+                <div className="flex flex-col gap-2.5">
+                  {secRows.map((t) => (
+                    <div
+                      key={t.id}
+                      className="bg-white border border-[#E5E0EB] rounded-2xl p-4 sm:p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-mono-sm font-bold text-[#681B91]">{t.team_code}</span>
+                          <span className="text-label-lg text-[#3B0764] font-semibold">
+                            — {t.projectCode ? `${t.projectCode} - ${t.projectTitle}` : t.team_name}
+                          </span>
+                        </div>
+                        <p className="text-body-sm text-[#6B6370] mt-0.5">
+                          Team: {t.team_name} &bull; Dept: {t.department}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <StatusBadge status={t.allocationStatus || 'unallocated'} />
+                        <button
+                          type="button"
+                          onClick={() => openTeamModal(t)}
+                          className="px-3.5 py-1.5 rounded-full border border-[#D9D2E3] text-[#681B91] font-semibold text-label-md hover:bg-[#FAF5FF] inline-flex items-center gap-1.5"
+                        >
+                          <Eye className="w-4 h-4" /> View Team Members
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
-        )}
-      />
+        );
+      })()}
 
       <Modal
         open={Boolean(viewingTeam)}

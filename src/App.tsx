@@ -50,6 +50,7 @@ import {
   SupervisorSubmissionsPage,
   SupervisorMarksPage,
   SupervisorInternalMarksPage,
+  SupervisorMarksOverviewPage,
 } from '@/pages/supervisor/SupervisorReviewPages';
 import {
   SupervisorSdgPublicationsPage,
@@ -69,6 +70,7 @@ import {
   ReviewerSubmissionsPage,
   ReviewerMarksEntryPage,
   ReviewerRemarksPage,
+  ReviewerMarksOverviewPage,
 } from '@/pages/reviewer/ReviewerEvaluationPages';
 import { ReviewerAttendancePage } from '@/pages/reviewer/ReviewerAttendancePage';
 import {
@@ -412,9 +414,10 @@ export default function App() {
               <Route path="attendance" element={<SupervisorAttendancePage />} />
               <Route path="instructions" element={<SupInstructionsManagePage />} />
               <Route path="review-management" element={<SupervisorReviewsHub />} />
-              <Route path="submissions" element={<SupervisorReviewsHub />} />
+              <Route path="submissions" element={<SupervisorSubmissionsPage />} />
               <Route path="marks" element={<SupervisorMarksHub />} />
               <Route path="internal-marks" element={<SupervisorMarksHub />} />
+              <Route path="marks-overview" element={<SupervisorMarksOverviewPage />} />
               <Route path="sdg-publications" element={<SupervisorResearchHub />} />
               <Route path="reports" element={<SupervisorResearchHub />} />
               <Route path="calendar" element={<SupervisorResearchHub />} />
@@ -441,8 +444,9 @@ export default function App() {
               <Route path="selection" element={<ReviewerScheduleHub />} />
               <Route path="evaluation" element={<ReviewerEvalHub />} />
               <Route path="evaluation/:teamId" element={<Navigate to="/reviewer/evaluation" replace />} />
-              <Route path="submissions" element={<ReviewerEvalHub />} />
+              <Route path="submissions" element={<ReviewerSubmissionsPage />} />
               <Route path="marks-entry" element={<Navigate to="/reviewer/evaluation" replace />} />
+              <Route path="marks-overview" element={<ReviewerMarksOverviewPage />} />
               <Route path="remarks" element={<ReviewerEvalHub />} />
               <Route path="history" element={<ReviewerRecordsHub />} />
               <Route path="sdg-publications" element={<ReviewerRecordsHub />} />

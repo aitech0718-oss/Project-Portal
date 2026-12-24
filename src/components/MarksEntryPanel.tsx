@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Save, Lock, CheckCircle2, Award, Eye, Edit3, FileText, Globe2, AlertTriangle, Search, ArrowRight } from 'lucide-react';
+import { Save, Lock, CheckCircle2, Award, Eye, Edit3, Search, ArrowRight, Users, Copy } from 'lucide-react';
 import { format } from 'date-fns';
 import { supabase } from '@/lib/supabase';
 import { logActivity } from '@/lib/activityLogger';
@@ -7,12 +7,11 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { fetchTeamCoordinatorMap, matchesTeamCoordinatorSchedule } from '@/lib/schedules';
-import { getSignedFileUrl } from '@/services/storageService';
 import { REVIEW_CRITERIA_MAP } from '@/lib/validation';
-import { ConfirmDialog, Modal, PdfPreviewModal } from '@/components/ui/Modal';
+import { ConfirmDialog, Modal } from '@/components/ui/Modal';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LoadingState } from '@/components/ui/EmptyState';
-import type { EvaluatorRole, ReviewMarks, ReviewSchedule, ReviewSubmission, SdgSubmission, Team } from '@/types/database';
+import type { EvaluatorRole, ReviewMarks, ReviewSchedule, Team, TeamMemberWithStudent } from '@/types/database';
 
 interface MarksEntryPanelProps {
   teams: Team[];
@@ -35,14 +34,11 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(initialStage ?? 0);
   const [scores, setScores] = useState<Record<string, number>>({});
   const [remark, setRemark] = useState('');
+  const [teamMembers, setTeamMembers] = useState<TeamMemberWithStudent[]>([]);
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [memberMarksMap, setMemberMarksMap] = useState<Record<string, ReviewMarks>>({});
   const [existingMark, setExistingMark] = useState<ReviewMarks | null>(null);
-  const [stageSubmission, setStageSubmission] = useState<ReviewSubmission | null>(null);
-  const [sdgSubmission, setSdgSubmission] = useState<SdgSubmission | null>(null);
   const [isPublished, setIsPublished] = useState(false);
-  const [viewedDocIds, setViewedDocIds] = useState<Record<string, boolean>>({});
-  const [docPreviewOpen, setDocPreviewOpen] = useState(false);
-  const [docPreviewUrl, setDocPreviewUrl] = useState<string | null>(null);
-  const [docPreviewTitle, setDocPreviewTitle] = useState('Review Document');
   const [editMode, setEditMode] = useState(false);
   const [viewPopupOpen, setViewPopupOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -102,15 +98,6 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
 
   const effectiveRole: EvaluatorRole = (selectedTeamId && teamRoleMap?.[selectedTeamId]) || evaluatorRole;
   const todayStr = format(new Date(), 'yyyy-MM-dd');
-  const allowedTrack = useMemo(
-    () =>
-      effectiveRole === 'supervisor'
-        ? ['supervisor', 'general']
-        : effectiveRole === 'internal_reviewer'
-          ? ['internal_reviewer', 'general']
-          : ['external_reviewer', 'general'],
-    [effectiveRole]
-  );
 
   const activeStages = useMemo(
     () =>
@@ -147,14 +134,17 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
       return;
     }
     setLoadingExisting(true);
-    const [{ data: markRow }, { data: remRow }, { data: subRows }, { data: sdgRow }] = await Promise.all([
+    const [{ data: memRows }, { data: markRows }, { data: remRow }] = await Promise.all([
+      supabase
+        .from('team_members')
+        .select('*, student:students(*, profile:profiles(*))')
+        .eq('team_id', selectedTeamId),
       supabase
         .from('review_marks')
         .select('*')
         .eq('team_id', selectedTeamId)
         .eq('stage', stage)
-        .eq('evaluator_role', effectiveRole)
-        .maybeSingle(),
+        .eq('evaluator_role', effectiveRole),
       supabase
         .from('review_remarks')
         .select('*')
@@ -164,38 +154,57 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle(),
-      supabase
-        .from('review_submissions')
-        .select('*')
-        .eq('team_id', selectedTeamId)
-        .eq('stage', stage)
-        .order('updated_at', { ascending: false }),
-      supabase
-        .from('sdg_submissions')
-        .select('*')
-        .eq('team_id', selectedTeamId)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
     ]);
 
-    const subList = (subRows || []) as ReviewSubmission[];
-    const matchingSub = subList.find((s) => allowedTrack.includes(s.review_type || 'general')) || subList[0] || null;
-    setStageSubmission(matchingSub);
+    const mems = ((memRows || []) as TeamMemberWithStudent[]).sort((a, b) =>
+      (a.student?.register_number || '').localeCompare(b.student?.register_number || '')
+    );
+    setTeamMembers(mems);
 
-    if (matchingSub?.sdg_submission_id) {
-      const { data: attachedSdg } = await supabase
-        .from('sdg_submissions')
-        .select('*')
-        .eq('id', matchingSub.sdg_submission_id)
-        .maybeSingle();
-      setSdgSubmission((attachedSdg as SdgSubmission) || (sdgRow as SdgSubmission) || null);
-    } else {
-      setSdgSubmission((sdgRow as SdgSubmission) || null);
-    }
+    const rows = (markRows || []) as ReviewMarks[];
+    const mMap: Record<string, ReviewMarks> = {};
+    const legacyRow = rows.find((r) => !r.student_id) || null;
+    mems.forEach((m) => {
+      const exact = rows.find((r) => r.student_id === m.student_id);
+      if (exact) mMap[m.student_id] = exact;
+      else if (legacyRow) mMap[m.student_id] = legacyRow;
+    });
+    setMemberMarksMap(mMap);
 
+    const activeStuId =
+      mems.some((m) => m.student_id === selectedStudentId) ? selectedStudentId : mems[0]?.student_id || '';
+    setSelectedStudentId(activeStuId);
+
+    const markRow = (activeStuId ? mMap[activeStuId] : legacyRow) || null;
     if (markRow) {
-      const m = markRow as ReviewMarks;
+      setExistingMark(markRow);
+      setScores(markRow.criteria_scores || {});
+      setIsPublished(Boolean(markRow.is_published));
+    } else {
+      setExistingMark(null);
+      setIsPublished(false);
+      const init: Record<string, number> = {};
+      REVIEW_CRITERIA_MAP[stage].forEach((c) => {
+        init[c.key] = 0;
+      });
+      setScores(init);
+    }
+    setRemark(remRow?.remark || '');
+    setLoadingExisting(false);
+  }, [selectedTeamId, stage, effectiveRole, selectedStudentId]);
+
+  useEffect(() => {
+    setEditMode(false);
+    loadExisting();
+  }, [loadExisting]);
+
+  useRealtimeRefresh(['review_marks', 'review_remarks', 'team_members', 'review_schedules'], loadExisting);
+
+  const selectMember = (studentId: string) => {
+    setSelectedStudentId(studentId);
+    setEditMode(false);
+    const m = memberMarksMap[studentId] || null;
+    if (m) {
       setExistingMark(m);
       setScores(m.criteria_scores || {});
       setIsPublished(Boolean(m.is_published));
@@ -208,53 +217,13 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
       });
       setScores(init);
     }
-    setRemark(remRow?.remark || '');
-    setLoadingExisting(false);
-  }, [selectedTeamId, stage, effectiveRole, allowedTrack]);
-
-  useEffect(() => {
-    setEditMode(false);
-    loadExisting();
-  }, [loadExisting]);
-
-  useRealtimeRefresh(
-    ['review_marks', 'review_remarks', 'review_submissions', 'sdg_submissions', 'review_schedules'],
-    loadExisting
-  );
+  };
 
   const total = criteria.reduce((sum, c) => sum + (Number(scores[c.key]) || 0), 0);
   const pct = maxTotal > 0 ? Math.round((total / maxTotal) * 100) : 0;
   const isLocked = Boolean(existingMark?.is_finalized);
-  const hasReviewPdf = Boolean(stageSubmission);
-  const hasSdgUpload = Boolean(sdgSubmission);
-  const docViewed = Boolean(stageSubmission && viewedDocIds[stageSubmission.id]);
   const requiresDocView = false;
   const inputsDisabled = isLocked;
-
-  const openSubmittedDoc = async () => {
-    if (!stageSubmission) return;
-    try {
-      const url = await getSignedFileUrl('review-submissions', stageSubmission.file_path);
-      setDocPreviewTitle(`Stage ${stage} — ${stageSubmission.file_name}`);
-      setDocPreviewUrl(url);
-      setDocPreviewOpen(true);
-      setViewedDocIds((prev) => ({ ...prev, [stageSubmission.id]: true }));
-    } catch (e) {
-      toast.error('Preview Failed', e instanceof Error ? e.message : 'Unable to open document.');
-    }
-  };
-
-  const openSdgDoc = async () => {
-    if (!sdgSubmission?.document_path) return;
-    try {
-      const url = await getSignedFileUrl('sdg-documents', sdgSubmission.document_path);
-      setDocPreviewTitle(`SDG ${sdgSubmission.sdg_number} — ${sdgSubmission.document_name || 'Supporting Document'}`);
-      setDocPreviewUrl(url);
-      setDocPreviewOpen(true);
-    } catch (e) {
-      toast.error('Preview Failed', e instanceof Error ? e.message : 'Unable to open SDG document.');
-    }
-  };
 
   const togglePublish = async () => {
     if (!existingMark) return;
@@ -298,7 +267,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
     return null;
   };
 
-  const saveMarks = async (submitFinal: boolean) => {
+  const saveMarksForTargets = async (targetStudentIds: Array<string | null>, submitFinal: boolean) => {
     if (!user || !selectedTeamId) return;
     const err = validateAll();
     if (err) {
@@ -307,22 +276,29 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
     }
     setSaving(true);
     try {
-      const { error: mErr } = await supabase.from('review_marks').upsert(
-        {
+      for (const stuId of targetStudentIds) {
+        const existingForStu = stuId ? memberMarksMap[stuId] : existingMark;
+        const payload = {
           team_id: selectedTeamId,
+          student_id: stuId,
           stage,
           evaluator_id: user.id,
           evaluator_role: effectiveRole,
           criteria_scores: scores,
           total_marks: total,
           max_marks: maxTotal,
-          is_submitted: submitFinal || Boolean(existingMark?.is_submitted),
+          is_submitted: submitFinal || Boolean(existingForStu?.is_submitted),
           is_published: isPublished,
-          published_at: isPublished ? (existingMark?.published_at || new Date().toISOString()) : null,
-        },
-        { onConflict: 'team_id,stage,evaluator_role' }
-      );
-      if (mErr) throw mErr;
+          published_at: isPublished ? (existingForStu?.published_at || new Date().toISOString()) : null,
+        };
+        if (existingForStu?.id && (existingForStu.student_id || null) === stuId) {
+          const { error: mErr } = await supabase.from('review_marks').update(payload).eq('id', existingForStu.id);
+          if (mErr) throw mErr;
+        } else {
+          const { error: mErr } = await supabase.from('review_marks').insert(payload);
+          if (mErr) throw mErr;
+        }
+      }
 
       if (remark.trim()) {
         const { error: rErr } = await supabase.from('review_remarks').insert({
@@ -335,7 +311,12 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
         if (rErr) throw rErr;
       }
 
-      toast.success(submitFinal ? 'Marks Submitted' : 'Draft Saved', `Stage ${stage} evaluation saved (${total}/${maxTotal}).`);
+      toast.success(
+        submitFinal ? 'Marks Submitted' : 'Draft Saved',
+        targetStudentIds.length > 1
+          ? `Stage ${stage} evaluation saved for all ${targetStudentIds.length} members (${total}/${maxTotal}).`
+          : `Stage ${stage} evaluation saved (${total}/${maxTotal}).`
+      );
       if (isPublished) {
         await supabase.from('notifications').insert({
           title: `Stage ${stage} Marks Published`,
@@ -353,7 +334,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
         action: submitFinal ? 'marks_submitted' : 'marks_updated',
         entityType: 'review_marks',
         entityId: selectedTeamId,
-        details: { stage, total_marks: total, max_marks: maxTotal },
+        details: { stage, total_marks: total, max_marks: maxTotal, members: targetStudentIds.length },
       });
       setConfirmOpen(false);
       setEditMode(false);
@@ -365,7 +346,12 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
     }
   };
 
-  if (!schedulesLoaded || (teams.length > 0 && loadingExisting && !existingMark && !stageSubmission)) {
+  const saveMarks = async (submitFinal: boolean) => {
+    const targetId = selectedStudentId || teamMembers[0]?.student_id || null;
+    await saveMarksForTargets([targetId], submitFinal);
+  };
+
+  if (!schedulesLoaded || (teams.length > 0 && loadingExisting && !existingMark && teamMembers.length === 0)) {
     return <LoadingState message="Loading marks entry..." />;
   }
 
@@ -648,73 +634,43 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
               </div>
             )}
 
-            {/* Required Uploads Gate: Both Review PDF & SDG Upload */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${hasReviewPdf ? 'border-[#BBF7D0] bg-[#F0FDF4]' : 'border-[#FECACA] bg-[#FEF2F2]'}`}>
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${hasReviewPdf ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}`}>
-                    {hasReviewPdf ? <FileText className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-label-md text-[#3B0764] truncate">
-                      {stageSubmission ? stageSubmission.file_name : `Missing Review PDF (Stage ${stage})`}
-                    </p>
-                    <p className="text-label-sm text-[#6B6370]">
-                      {stageSubmission
-                        ? docViewed || existingMark?.is_submitted
-                          ? 'Review PDF viewed'
-                          : 'Click View PDF before entering marks'
-                        : 'Student has not uploaded Review PDF'}
-                    </p>
-                  </div>
+            {/* Team Member Selector for Per-Member Evaluation */}
+            {teamMembers.length > 0 && (
+              <div className="p-3.5 rounded-xl bg-[#FAF5FF] border border-[#E9D5FF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-label-sm font-bold text-[#5B1682] mr-1">
+                    <Users className="w-4 h-4" /> Team Members:
+                  </span>
+                  {teamMembers.map((m) => {
+                    const isSel = m.student_id === selectedStudentId;
+                    const mSaved = Boolean(memberMarksMap[m.student_id]?.is_submitted);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => selectMember(m.student_id)}
+                        className={`px-3 py-1.5 rounded-full text-label-sm font-semibold border transition-colors inline-flex items-center gap-1.5 ${
+                          isSel
+                            ? 'bg-[#681B91] text-white border-[#681B91]'
+                            : 'bg-white text-[#3B0764] border-[#D9D2E3] hover:border-[#681B91]'
+                        }`}
+                      >
+                        <span>{m.student?.profile?.full_name || m.student?.register_number}</span>
+                        {mSaved && <CheckCircle2 className={`w-3.5 h-3.5 ${isSel ? 'text-white' : 'text-[#15803D]'}`} />}
+                      </button>
+                    );
+                  })}
                 </div>
-                {stageSubmission && (
+                {!isLocked && teamMembers.length > 1 && (
                   <button
                     type="button"
-                    onClick={openSubmittedDoc}
-                    className="px-3.5 py-1.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] inline-flex items-center gap-1 shrink-0"
+                    disabled={saving}
+                    onClick={() => saveMarksForTargets(teamMembers.map((m) => m.student_id), true)}
+                    className="px-3.5 py-1.5 rounded-full bg-white border border-[#681B91] text-[#681B91] text-label-sm font-bold hover:bg-[#EFE2FA] inline-flex items-center gap-1.5 self-start shrink-0"
                   >
-                    <Eye className="w-3.5 h-3.5" />
-                    {docViewed ? 'Viewed' : 'View PDF'}
+                    <Copy className="w-3.5 h-3.5" /> Apply &amp; Submit to All ({teamMembers.length})
                   </button>
                 )}
-              </div>
-
-              <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${hasSdgUpload ? 'border-[#BBF7D0] bg-[#F0FDF4]' : 'border-[#FECACA] bg-[#FEF2F2]'}`}>
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${hasSdgUpload ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#B91C1C]'}`}>
-                    {hasSdgUpload ? <Globe2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-label-md text-[#3B0764] truncate">
-                      {sdgSubmission ? `SDG ${sdgSubmission.sdg_number} — ${sdgSubmission.sdg_title}` : 'Missing SDG Upload'}
-                    </p>
-                    <p className="text-label-sm text-[#6B6370]">
-                      {sdgSubmission
-                        ? sdgSubmission.document_name || 'SDG alignment submitted'
-                        : 'Student has not submitted SDG upload'}
-                    </p>
-                  </div>
-                </div>
-                {sdgSubmission?.document_path && (
-                  <button
-                    type="button"
-                    onClick={openSdgDoc}
-                    className="px-3.5 py-1.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold hover:bg-[#681B91] hover:text-white inline-flex items-center gap-1 shrink-0"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    View SDG
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {!hasReviewPdf && !existingMark?.is_submitted && (
-              <div className="p-3.5 rounded-xl bg-[#FAF5FF] border border-[#E9D5FF] text-[#5B1682] text-label-md flex items-center gap-2">
-                <FileText className="w-4 h-4 shrink-0" />
-                <span>
-                  Students will upload their Stage {stage} Review PDF after both Supervisor and Reviewer complete marks entry.
-                </span>
               </div>
             )}
 
@@ -907,14 +863,6 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
           )}
         </div>
       </Modal>
-
-      <PdfPreviewModal
-        open={docPreviewOpen}
-        onClose={() => setDocPreviewOpen(false)}
-        title={docPreviewTitle}
-        url={docPreviewUrl}
-        mimeType="application/pdf"
-      />
 
       <ConfirmDialog
         open={confirmOpen}

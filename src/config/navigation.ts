@@ -67,17 +67,19 @@ export const SUPERVISOR_NAV: NavItem[] = [
   { label: 'Attendance', to: '/supervisor/attendance', icon: CalendarCheck },
   { label: 'Instructions', to: '/supervisor/instructions', icon: Megaphone },
   {
-    label: 'Reviews & Submissions',
+    label: 'Reviews & Scheduling',
     to: '/supervisor/review-management',
     icon: ClipboardCheck,
-    matchPaths: ['/supervisor/review-management', '/supervisor/submissions'],
+    matchPaths: ['/supervisor/review-management'],
   },
+  { label: 'Uploaded Files', to: '/supervisor/submissions', icon: FileText },
   {
     label: 'Marks Entry',
     to: '/supervisor/marks',
     icon: Award,
     matchPaths: ['/supervisor/marks', '/supervisor/internal-marks'],
   },
+  { label: 'Marks Overview', to: '/supervisor/marks-overview', icon: Award },
   {
     label: 'Research & Reports',
     to: '/supervisor/sdg-publications',
@@ -108,8 +110,10 @@ export const REVIEWER_NAV: NavItem[] = [
     label: 'Mark Entry',
     to: '/reviewer/evaluation',
     icon: Award,
-    matchPaths: ['/reviewer/evaluation', '/reviewer/submissions', '/reviewer/remarks'],
+    matchPaths: ['/reviewer/evaluation', '/reviewer/remarks'],
   },
+  { label: 'Marks Overview', to: '/reviewer/marks-overview', icon: Award },
+  { label: 'Uploaded Files', to: '/reviewer/submissions', icon: FileText },
   {
     label: 'History & Reports',
     to: '/reviewer/history',
