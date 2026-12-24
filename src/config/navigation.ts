@@ -139,8 +139,8 @@ export const ADMIN_NAV: NavItem[] = [
   },
   { label: 'Projects', to: '/admin/projects', icon: FolderKanban },
   {
-    label: 'Panel Allocations',
-    to: '/admin/supervisor-allocation',
+    label: 'Section Coordinators',
+    to: '/admin/reviewer-allocation',
     icon: UserPlus,
     matchPaths: ['/admin/supervisor-allocation', '/admin/reviewer-allocation'],
   },
@@ -189,12 +189,6 @@ export const COORDINATOR_NAV: NavItem[] = [
     to: '/coordinator/teams',
     icon: Users,
     matchPaths: ['/coordinator/teams', '/coordinator/teams-without-projects', '/coordinator/students'],
-  },
-  {
-    label: 'Panel Allocation',
-    to: '/coordinator/supervisor-allocation',
-    icon: UserPlus,
-    matchPaths: ['/coordinator/supervisor-allocation', '/coordinator/reviewer-allocation'],
   },
   { label: 'Projects', to: '/coordinator/projects', icon: FolderKanban },
   { label: 'Attendance', to: '/coordinator/attendance', icon: CalendarCheck },

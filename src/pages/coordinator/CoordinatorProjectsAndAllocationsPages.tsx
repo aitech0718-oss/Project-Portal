@@ -729,7 +729,14 @@ export function CoordinatorReviewerAllocationPage() {
     if (!coordId) {
       await supabase.from('coordinator_sections').delete().eq('section', section);
       toast.success(`Section ${section} Coordinator Cleared`);
-      load();
+      void logActivity({
+        actorId: user.id,
+        actorRole: 'admin',
+        action: 'section_coordinator_cleared',
+        entityType: 'coordinator_sections',
+        details: { section },
+      });
+      void load(true);
       return;
     }
     const { error } = await supabase.from('coordinator_sections').upsert(
@@ -765,17 +772,24 @@ export function CoordinatorReviewerAllocationPage() {
       target_user_id: coordId,
       created_by: user.id,
     });
+    void logActivity({
+      actorId: user.id,
+      actorRole: 'admin',
+      action: 'section_coordinator_assigned',
+      entityType: 'coordinator_sections',
+      details: { section, coordinator_id: coordId, team_count: secTeams.length },
+    });
     window.dispatchEvent(new Event('portal:data-updated'));
     toast.success(`Section ${section} Assigned`, `Synced ${secTeams.length} team(s) in Section ${section}.`);
-    load();
+    void load(true);
   };
 
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="font-headline text-headline-md text-light-on-surface">Panel &amp; Verifier Allocation</h1>
+        <h1 className="font-headline text-headline-md text-light-on-surface">Section Coordinator Allocation</h1>
         <p className="text-body-md text-light-on-surface-variant">
-          Assign Section Coordinators (A–E) and configure Project Reviewers.
+          Assign Section Coordinators (A–E). Supervisors and Reviewers are allocated directly from the Projects section and auto-assigned when a team claims a project.
         </p>
       </div>
 

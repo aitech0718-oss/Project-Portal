@@ -952,70 +952,166 @@ export function TeamDetailsPage() {
           )}
         </div>
 
-        <div className="lg:col-span-4 flex flex-col gap-5 self-start">
-          <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card">
-            <h2 className="font-headline text-title-md text-light-on-surface flex items-center gap-2 mb-4">
-              <UserCheck className="w-5 h-5 text-light-primary" />
-              Assigned Supervisor
-            </h2>
-            {supervisor?.faculty ? (
-              <div className="flex flex-col gap-1.5">
-                <p className="text-label-lg text-light-on-surface">{supervisor.faculty.profile?.full_name}</p>
-                <p className="text-body-md text-light-on-surface-variant">{supervisor.faculty.designation}</p>
-                <p className="text-body-md text-light-on-surface-variant">Dept: {supervisor.faculty.department}</p>
-                <p className="font-mono text-mono-sm text-light-on-surface-variant">ID: {supervisor.faculty.employee_id}</p>
-                <p className="text-body-md text-light-primary mt-1">{supervisor.faculty.profile?.email}</p>
+        <div className="lg:col-span-4 flex flex-col gap-4 self-start">
+          {/* Assigned Coordinator */}
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card">
+            <div className="flex items-center justify-between gap-2 mb-3.5">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#EFE2FA] text-[#681B91] flex items-center justify-center shrink-0">
+                  <UserCheck className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="font-headline text-title-sm text-[#3B0764] font-bold leading-tight">
+                    Assigned Coordinator
+                  </h2>
+                  <p className="text-[11px] text-[#6B6370]">Section {team.section || 'A'} Verifier</p>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  assignedCoordinator ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#B45309]'
+                }`}
+              >
+                {assignedCoordinator ? 'Assigned' : 'Pending'}
+              </span>
+            </div>
+            {assignedCoordinator ? (
+              <div className="flex items-center gap-3 p-3 rounded-xl bg-[#FAF5FF] border border-[#E9D5FF]">
+                <div className="w-10 h-10 rounded-full bg-[#681B91] text-white font-bold text-label-md flex items-center justify-center shrink-0">
+                  {assignedCoordinator.full_name
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase())
+                    .join('')}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-label-lg text-[#3B0764] font-bold truncate">{assignedCoordinator.full_name}</p>
+                  <p className="text-body-sm text-[#681B91] truncate">{assignedCoordinator.email}</p>
+                </div>
               </div>
             ) : (
-              <p className="text-body-md text-light-on-surface-variant">No supervisor assigned yet.</p>
+              <p className="text-body-sm text-[#6B6370] bg-[#FAF8FC] border border-[#E5E0EB] rounded-xl p-3">
+                Section Coordinator will appear once assigned by Admin.
+              </p>
             )}
           </div>
 
-          <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card">
-            <h2 className="font-headline text-title-md text-light-on-surface flex items-center gap-2 mb-4">
-              <Users className="w-5 h-5 text-light-primary" />
-              Assigned Reviewers
-            </h2>
-            {reviewers.length === 0 ? (
-              <p className="text-body-md text-light-on-surface-variant">No reviewers assigned yet.</p>
+          {/* Assigned Supervisor */}
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card">
+            <div className="flex items-center justify-between gap-2 mb-3.5">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#EFE2FA] text-[#681B91] flex items-center justify-center shrink-0">
+                  <UserCheck className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="font-headline text-title-sm text-[#3B0764] font-bold leading-tight">
+                    Assigned Supervisor
+                  </h2>
+                  <p className="text-[11px] text-[#6B6370]">Project Mentor</p>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  supervisor?.faculty ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#F3EFF6] text-[#6B6370]'
+                }`}
+              >
+                {supervisor?.faculty ? 'Assigned' : 'On Project Claim'}
+              </span>
+            </div>
+            {supervisor?.faculty ? (
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB]">
+                <div className="w-10 h-10 rounded-full bg-[#3B0764] text-white font-bold text-label-md flex items-center justify-center shrink-0">
+                  {(supervisor.faculty.profile?.full_name || 'SU')
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase())
+                    .join('')}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-label-lg text-[#3B0764] font-bold truncate">
+                    {supervisor.faculty.profile?.full_name}
+                  </p>
+                  <p className="text-[11px] text-[#6B6370] truncate">
+                    {supervisor.faculty.designation} &bull; {supervisor.faculty.department}
+                  </p>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#EFE2FA] text-[#5B1682] font-semibold">
+                      {supervisor.faculty.employee_id}
+                    </span>
+                  </div>
+                  <p className="text-body-sm text-[#681B91] truncate mt-1">
+                    {supervisor.faculty.profile?.email}
+                  </p>
+                </div>
+              </div>
             ) : (
-              <div className="flex flex-col gap-3">
+              <p className="text-body-sm text-[#6B6370] bg-[#FAF8FC] border border-[#E5E0EB] rounded-xl p-3">
+                Automatically assigned from your selected project once your Team Leader claims a topic.
+              </p>
+            )}
+          </div>
+
+          {/* Assigned Reviewer */}
+          <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card">
+            <div className="flex items-center justify-between gap-2 mb-3.5">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#EFE2FA] text-[#681B91] flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="font-headline text-title-sm text-[#3B0764] font-bold leading-tight">
+                    Assigned Reviewer
+                  </h2>
+                  <p className="text-[11px] text-[#6B6370]">Panel Evaluator</p>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  reviewers.length > 0 ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#F3EFF6] text-[#6B6370]'
+                }`}
+              >
+                {reviewers.length > 0 ? 'Assigned' : 'On Project Claim'}
+              </span>
+            </div>
+            {reviewers.length === 0 ? (
+              <p className="text-body-sm text-[#6B6370] bg-[#FAF8FC] border border-[#E5E0EB] rounded-xl p-3">
+                Automatically assigned from your selected project once your Team Leader claims a topic.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2.5">
                 {reviewers.map((rev) => (
-                  <div key={rev.id} className="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 flex flex-col gap-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-label-lg text-light-on-surface">{rev.reviewer_profile?.full_name || 'Reviewer'}</p>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-semibold capitalize">
-                        {rev.reviewer_type}
-                      </span>
+                  <div
+                    key={rev.id}
+                    className="flex items-center gap-3 p-3 rounded-xl bg-[#FAF8FC] border border-[#E5E0EB]"
+                  >
+                    <div className="w-10 h-10 rounded-full bg-[#681B91] text-white font-bold text-label-md flex items-center justify-center shrink-0">
+                      {(rev.reviewer_profile?.full_name || 'RV')
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((w) => w[0]?.toUpperCase())
+                        .join('')}
                     </div>
-                    <p className="text-body-md text-light-primary truncate">{rev.reviewer_profile?.email}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-label-lg text-[#3B0764] font-bold truncate">
+                        {rev.reviewer_profile?.full_name || 'Reviewer'}
+                      </p>
+                      <p className="text-body-sm text-[#681B91] truncate">{rev.reviewer_profile?.email}</p>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
-
-            {team.is_finalized && (
-              <div className="mt-4 pt-3 border-t border-light-outline-variant flex items-center gap-2 text-label-md text-success">
-                <Lock className="w-4 h-4" />
-                Team Roster Finalized
-              </div>
-            )}
           </div>
 
-          <div className="bg-light-surface border border-light-outline-variant rounded-xl p-5 shadow-card">
-            <h2 className="font-headline text-title-md text-light-on-surface flex items-center gap-2 mb-3">
-              <UserCheck className="w-5 h-5 text-light-primary" />
-              Assigned Coordinator
-            </h2>
-            {assignedCoordinator ? (
-              <div className="flex flex-col gap-1">
-                <p className="text-label-lg text-[#3B0764] font-bold">{assignedCoordinator.full_name}</p>
-                <p className="text-body-md text-light-primary truncate">{assignedCoordinator.email}</p>
-              </div>
-            ) : (
-              <p className="text-body-md text-light-on-surface-variant">No coordinator assigned yet.</p>
-            )}
-          </div>
+          {team.is_finalized && (
+            <div className="bg-[#DCFCE7]/60 border border-[#86EFAC] rounded-xl px-4 py-3 flex items-center gap-2.5 text-label-md text-[#15803D] font-bold">
+              <Lock className="w-4 h-4 shrink-0" />
+              Team Roster Finalized &amp; Locked
+            </div>
+          )}
         </div>
       </div>
 

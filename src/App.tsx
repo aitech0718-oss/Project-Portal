@@ -247,14 +247,7 @@ const AdminTeamsHub = () => (
   />
 );
 
-const AdminAllocationsHub = () => (
-  <TabbedHub
-    tabs={[
-      { id: 'sup-alloc', label: 'Supervisor Allocation', path: '/admin/supervisor-allocation', render: () => <CoordinatorSupervisorAllocationPage /> },
-      { id: 'rev-alloc', label: 'Panel & Coordinator Allocation', path: '/admin/reviewer-allocation', render: () => <CoordinatorReviewerAllocationPage /> },
-    ]}
-  />
-);
+const AdminAllocationsHub = () => <CoordinatorReviewerAllocationPage />;
 
 const AdminReviewsHub = () => (
   <TabbedHub
@@ -316,14 +309,7 @@ const CoordinatorTeamsHub = () => (
   />
 );
 
-const CoordinatorAllocationsHub = () => (
-  <TabbedHub
-    tabs={[
-      { id: 'sup-alloc', label: 'Supervisor Allocation', path: '/coordinator/supervisor-allocation', render: () => <CoordinatorSupervisorAllocationPage /> },
-      { id: 'rev-alloc', label: 'Reviewer Allocation', path: '/coordinator/reviewer-allocation', render: () => <CoordinatorReviewerAllocationPage /> },
-    ]}
-  />
-);
+const CoordinatorAllocationsHub = () => <CoordinatorReviewerAllocationPage />;
 
 const CoordinatorReviewsHub = () => (
   <TabbedHub
