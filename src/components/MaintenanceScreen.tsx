@@ -1,5 +1,5 @@
-import React from 'react';
-import { Wrench, Clock, ShieldAlert, RefreshCw, LogOut } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Wrench, Clock, ShieldAlert, RefreshCw, LogOut, Timer } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 
 export interface MaintenanceState {
@@ -20,18 +20,31 @@ export interface MaintenanceState {
 export function formatIST(iso: string | null): string {
   if (!iso) return 'To Be Announced';
   try {
-    return new Intl.DateTimeFormat('en-IN', {
-      timeZone: 'Asia/Kolkata',
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true,
-    }).format(new Date(iso)) + ' IST';
+    return (
+      new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }).format(new Date(iso)) + ' IST'
+    );
   } catch {
     return iso;
   }
+}
+
+function formatRemaining(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (days > 0) return `${days}d ${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
+  return `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
 }
 
 export function MaintenanceScreen({
@@ -43,6 +56,35 @@ export function MaintenanceScreen({
 }) {
   const { signOut } = useAuth();
   const isEmergency = state.mode === 'emergency';
+
+  const [remainingMs, setRemainingMs] = useState<number | null>(() => {
+    if (!state.auto_restore || !state.restore_at) return null;
+    return Math.max(0, new Date(state.restore_at).getTime() - Date.now());
+  });
+
+  useEffect(() => {
+    if (!state.auto_restore || !state.restore_at) {
+      setRemainingMs(null);
+      return;
+    }
+    const targetMs = new Date(state.restore_at).getTime();
+    if (Number.isNaN(targetMs)) {
+      setRemainingMs(null);
+      return;
+    }
+    let triggeredRestore = false;
+    const tick = () => {
+      const diff = Math.max(0, targetMs - Date.now());
+      setRemainingMs(diff);
+      if (diff === 0 && !triggeredRestore) {
+        triggeredRestore = true;
+        onRefresh?.();
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [state.auto_restore, state.restore_at, onRefresh]);
 
   return (
     <div className="min-h-screen bg-[#FAF8FC] flex items-center justify-center p-4 sm:p-6">
@@ -71,7 +113,7 @@ export function MaintenanceScreen({
           </p>
         </div>
 
-        <div className="w-full rounded-2xl bg-[#F9F6FB] border border-[#E5E0EB] p-4 flex flex-col gap-2 text-left">
+        <div className="w-full rounded-2xl bg-[#F9F6FB] border border-[#E5E0EB] p-4 flex flex-col gap-3 text-left">
           <div className="flex items-center justify-between gap-2">
             <span className="text-label-sm font-bold text-[#6B6370] inline-flex items-center gap-1.5">
               <Clock className="w-4 h-4 text-[#681B91]" /> Expected Restoration
@@ -80,6 +122,18 @@ export function MaintenanceScreen({
               {state.auto_restore && state.restore_at ? formatIST(state.restore_at) : 'Manual Restoration by Admin'}
             </span>
           </div>
+
+          {remainingMs !== null && (
+            <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#E5E0EB]">
+              <span className="text-label-sm font-bold text-[#6B6370] inline-flex items-center gap-1.5">
+                <Timer className="w-4 h-4 text-[#681B91]" /> Remaining Time
+              </span>
+              <span className="px-3 py-1 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-md font-bold tabular-nums">
+                {remainingMs === 0 ? 'Restoring...' : formatRemaining(remainingMs)}
+              </span>
+            </div>
+          )}
+
           {state.auto_restore && state.restore_at && (
             <p className="text-[11px] text-[#6B6370]">
               Access will automatically restore at the scheduled Asia/Kolkata time without requiring a page reload.
