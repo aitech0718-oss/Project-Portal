@@ -120,10 +120,10 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
   }, [user, role, teamId, faculty?.id, assignedTeamIds, isCoordinatorScoped, scopeLoading]);
 
   const checkMaintenance = useCallback(async () => {
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured || !user?.id) return;
     const { data } = await supabase.rpc('get_effective_maintenance_state');
     if (data) setMaintenanceState(data as MaintenanceState);
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     checkMaintenance();
@@ -446,7 +446,12 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
     </div>
   );
 
-  if (maintenanceState?.effectively_active && !maintenanceState.is_exempt && role !== 'admin') {
+  const isMaintenanceExempt =
+    role === 'admin' ||
+    Boolean(maintenanceState?.is_exempt) ||
+    Boolean(user?.id && Array.isArray(maintenanceState?.permitted_user_ids) && maintenanceState.permitted_user_ids.includes(user.id));
+
+  if (maintenanceState?.effectively_active && !isMaintenanceExempt) {
     return <MaintenanceScreen state={maintenanceState} onRefresh={checkMaintenance} />;
   }
 

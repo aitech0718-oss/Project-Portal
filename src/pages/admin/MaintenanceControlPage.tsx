@@ -352,10 +352,18 @@ export function MaintenanceControlPage() {
           </div>
 
           <div className="bg-white border border-[#E5E0EB] rounded-2xl p-5 shadow-card flex flex-col gap-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="font-headline text-title-md text-[#3B0764] font-bold inline-flex items-center gap-2">
                 <Users className="w-4 h-4 text-[#681B91]" /> Permitted Accounts ({permittedIds.length})
               </h3>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => applyMaintenance(Boolean(state?.is_enabled), mode)}
+                className="px-3.5 py-1.5 rounded-full bg-[#681B91] text-white text-label-sm font-bold hover:bg-[#521373] disabled:opacity-50"
+              >
+                {saving ? 'Saving...' : 'Save Permitted'}
+              </button>
             </div>
             <p className="text-body-sm text-[#6B6370]">
               Administrators always retain access. Select additional accounts allowed during maintenance:
