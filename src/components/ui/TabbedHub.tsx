@@ -17,8 +17,8 @@ export function TabbedHub({ tabs, defaultTab }: { tabs: HubTab[]; defaultTab?: s
 
   useEffect(() => {
     const m = tabs.find((t) => t.path && location.pathname === t.path);
-    if (m) setActiveId(m.id);
-  }, [location.pathname, tabs]);
+    setActiveId(m ? m.id : (defaultTab || tabs[0].id));
+  }, [location.pathname, tabs, defaultTab]);
 
   const activeTab = tabs.find((t) => t.id === activeId) || tabs[0];
 

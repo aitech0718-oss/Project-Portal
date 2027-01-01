@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Calendar, Lock, Unlock, Eye, CheckCircle2, Download, Plus, Edit3, LayoutGrid, Table as TableIcon, XCircle, Clock, Search } from 'lucide-react';
 import { format } from 'date-fns';
@@ -580,6 +580,7 @@ export function CoordinatorStudentMarksPage() {
       teams={teams}
       stages={publishedStages}
       submittedOnly
+      hideSectionFilter={isCoordinatorScoped}
       title="Student Marks Overview"
       subtitle="Supervisor & Reviewer criterion-wise marks for every team member in Roll Number or Team ID order."
     />

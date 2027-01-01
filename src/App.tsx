@@ -319,9 +319,9 @@ const CoordinatorReviewsHub = () => (
 const CoordinatorContentHub = () => (
   <TabbedHub
     tabs={[
-      { id: 'templates', label: 'Templates', path: '/coordinator/templates', render: () => <CoordinatorTemplateManagementPage /> },
       { id: 'sdg', label: 'SDG Management', path: '/coordinator/sdg-management', render: () => <CoordinatorSdgManagementPage /> },
       { id: 'pubs', label: 'Publications', path: '/coordinator/publications', render: () => <CoordinatorPublicationManagementPage /> },
+      { id: 'templates', label: 'Templates', path: '/coordinator/templates', render: () => <CoordinatorTemplateManagementPage /> },
     ]}
   />
 );
@@ -329,9 +329,9 @@ const CoordinatorContentHub = () => (
 const CoordinatorDataHub = () => (
   <TabbedHub
     tabs={[
+      { id: 'reports', label: 'Reports & Analytics', path: '/coordinator/reports', render: () => <CoordinatorReportsAnalyticsPage /> },
       { id: 'import', label: 'Bulk Import & Panel', path: '/coordinator/bulk-import', render: () => <CoordinatorBulkImportPage /> },
       { id: 'export', label: 'Bulk Export', path: '/coordinator/bulk-export', render: () => <CoordinatorBulkExportPage /> },
-      { id: 'reports', label: 'Reports & Analytics', path: '/coordinator/reports', render: () => <CoordinatorReportsAnalyticsPage /> },
     ]}
   />
 );
@@ -350,7 +350,6 @@ const SuperCoordinatorTeamsHub = () => (
     tabs={[
       { id: 'teams', label: 'All Teams', path: '/super-coordinator/teams', render: () => <CoordinatorTeamManagementPage /> },
       { id: 'no-proj', label: 'Without Projects', path: '/super-coordinator/teams-without-projects', render: () => <CoordinatorTeamsWithoutProjectsPage /> },
-      { id: 'students', label: 'Students', path: '/super-coordinator/students', render: () => <CoordinatorStudentManagementPage /> },
     ]}
   />
 );
@@ -368,9 +367,9 @@ const SuperCoordinatorReviewsHub = () => (
 const SuperCoordinatorContentHub = () => (
   <TabbedHub
     tabs={[
-      { id: 'templates', label: 'Templates', path: '/super-coordinator/templates', render: () => <CoordinatorTemplateManagementPage /> },
       { id: 'sdg', label: 'SDG Management', path: '/super-coordinator/sdg-management', render: () => <CoordinatorSdgManagementPage /> },
       { id: 'pubs', label: 'Publications', path: '/super-coordinator/publications', render: () => <CoordinatorPublicationManagementPage /> },
+      { id: 'templates', label: 'Templates', path: '/super-coordinator/templates', render: () => <CoordinatorTemplateManagementPage /> },
     ]}
   />
 );

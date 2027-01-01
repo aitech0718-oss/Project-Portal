@@ -191,12 +191,14 @@ export function CoordinatorStudentManagementPage() {
               <option key={d} value={d}>{d}</option>
             ))}
           </select>
-          <select value={secFilter} onChange={(e) => setSecFilter(e.target.value)} className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md">
-            <option value="all">All Sections</option>
-            {sections.map((s) => (
-              <option key={s} value={s}>Section {s}</option>
-            ))}
-          </select>
+          {!isCoordinatorScoped && (
+            <select value={secFilter} onChange={(e) => setSecFilter(e.target.value)} className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md">
+              <option value="all">All Sections</option>
+              {sections.map((s) => (
+                <option key={s} value={s}>Section {s}</option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
       {isCoordinatorScoped && studentViewMode === 'team' ? (

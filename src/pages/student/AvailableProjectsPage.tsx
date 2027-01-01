@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Lock, CheckCircle2, AlertCircle, Star } from 'lucide-react';
+import { Search, Lock, CheckCircle2, AlertCircle, Star, BarChart3 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { isSelectionWindowActiveNow, isPriorityWindowActiveNow } from '@/lib/portalWindows';
 import { useAuth } from '@/contexts/AuthContext';
@@ -18,6 +18,8 @@ export function AvailableProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [allocMap, setAllocMap] = useState<Record<string, string>>({});
   const [priorities, setPriorities] = useState<TeamProjectPriority[]>([]);
+  const [priorityCounts, setPriorityCounts] = useState<Record<string, Record<number, number>>>({});
+  const [countModalProject, setCountModalProject] = useState<Project | null>(null);
   const [savingPriorityId, setSavingPriorityId] = useState<string | null>(null);
   const [settings, setSettings] = useState<AcademicSettings | null>(null);
   const [alreadyClaimed, setAlreadyClaimed] = useState(false);
@@ -31,17 +33,24 @@ export function AvailableProjectsPage() {
   const [claiming, setClaiming] = useState(false);
 
   const load = useCallback(async () => {
-    const [projRes, setRes, allAllocRes, prioRes] = await Promise.all([
+    const [projRes, setRes, allAllocRes, prioRes, countsRes] = await Promise.all([
       supabase.from('projects').select('*').neq('status', 'archived').order('project_code'),
       supabase.from('academic_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('project_allocations').select('project_id, team_id, status').in('status', ['allocated', 'locked']),
       teamId
         ? supabase.from('team_project_priorities').select('*').eq('team_id', teamId).order('rank')
         : Promise.resolve({ data: [] }),
+      supabase.rpc('get_all_project_priority_counts'),
     ]);
     setProjects((projRes.data || []) as Project[]);
     setSettings((setRes.data as AcademicSettings) || null);
     setPriorities((prioRes.data || []) as TeamProjectPriority[]);
+    const pCounts: Record<string, Record<number, number>> = {};
+    ((countsRes.data || []) as Array<{ project_id: string; rank: number; team_count: number }>).forEach((r) => {
+      if (!pCounts[r.project_id]) pCounts[r.project_id] = {};
+      pCounts[r.project_id][r.rank] = Number(r.team_count || 0);
+    });
+    setPriorityCounts(pCounts);
     const map: Record<string, string> = {};
     let mine = false;
     ((allAllocRes.data || []) as Array<{ project_id: string; team_id: string }>).forEach((a) => {
@@ -312,6 +321,17 @@ export function AvailableProjectsPage() {
                     >
                       View Details
                     </button>
+                    {priorityOpen && (
+                      <button
+                        type="button"
+                        onClick={() => setCountModalProject(proj)}
+                        className="px-3 py-2 rounded-full text-label-sm font-bold inline-flex items-center gap-1 border border-[#D9D2E3] bg-[#FAF5FF] text-[#5B1682] hover:border-[#681B91]"
+                        title="View how many teams selected this project in each priority rank"
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" />
+                        Count ({Object.values(priorityCounts[proj.id] || {}).reduce((s, v) => s + v, 0)})
+                      </button>
+                    )}
                     {priorityOpen && isTeamLeader && teamId && (
                       <button
                         type="button"
@@ -390,6 +410,47 @@ export function AvailableProjectsPage() {
                 <p className="text-label-md text-light-on-surface-variant">SDG Goal</p>
                 <p className="text-body-md font-bold text-light-on-surface">{detailProject.sdg_goal || '—'}</p>
               </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Priority Selection Count Modal */}
+      <Modal
+        open={Boolean(countModalProject)}
+        onClose={() => setCountModalProject(null)}
+        title={`Priority Selection Count — ${countModalProject?.project_code || ''}`}
+        subtitle={countModalProject?.title}
+      >
+        {countModalProject && (
+          <div className="flex flex-col gap-3">
+            <p className="text-body-sm text-[#6B6370]">
+              Number of teams that have shortlisted this project in each priority rank during the Project Viewing window.
+            </p>
+            <div className="grid grid-cols-1 gap-2">
+              {[1, 2, 3, 4, 5].map((r) => {
+                const cnt = priorityCounts[countModalProject.id]?.[r] || 0;
+                return (
+                  <div
+                    key={r}
+                    className="flex items-center justify-between px-4 py-2.5 rounded-xl border border-[#E5E0EB] bg-[#FAF8FC]"
+                  >
+                    <span className="text-label-md font-bold text-[#3B0764] inline-flex items-center gap-2">
+                      <Star className="w-4 h-4 fill-[#681B91] text-[#681B91]" />
+                      Priority #{r}
+                    </span>
+                    <span className="px-3 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] font-mono text-label-sm font-bold">
+                      {cnt} {cnt === 1 ? 'Team' : 'Teams'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-[#E5E0EB]">
+              <span className="text-label-md font-bold text-[#3B0764]">Total Teams Shortlisted</span>
+              <span className="px-3 py-1 rounded-full bg-[#681B91] text-white font-mono text-label-sm font-bold">
+                {Object.values(priorityCounts[countModalProject.id] || {}).reduce((s, v) => s + v, 0)} Teams
+              </span>
             </div>
           </div>
         )}

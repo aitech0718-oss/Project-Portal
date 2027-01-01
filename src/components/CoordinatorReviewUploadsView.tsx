@@ -423,16 +423,18 @@ export function CoordinatorReviewUploadsMatrix() {
           <option value={2}>Second Review</option>
           <option value={3}>Third Review</option>
         </select>
-        <select
-          value={sectionFilter}
-          onChange={(e) => setSectionFilter(e.target.value)}
-          className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
-        >
-          <option value="all">All Sections</option>
-          {['A', 'B', 'C', 'D', 'E'].map((s) => (
-            <option key={s} value={s}>Section {s}</option>
-          ))}
-        </select>
+        {!isCoordinatorScoped && (
+          <select
+            value={sectionFilter}
+            onChange={(e) => setSectionFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
+          >
+            <option value="all">All Sections</option>
+            {['A', 'B', 'C', 'D', 'E'].map((s) => (
+              <option key={s} value={s}>Section {s}</option>
+            ))}
+          </select>
+        )}
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'all' | 'missing' | 'approved' | 'pending')}

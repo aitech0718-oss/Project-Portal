@@ -205,16 +205,18 @@ export function StudentTeamStatusPage() {
             <option value="formed">Team Formed Only</option>
             <option value="unformed">Not in Team Only</option>
           </select>
-          <select
-            value={sectionFilter}
-            onChange={(e) => setSectionFilter(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
-          >
-            <option value="all">All Sections</option>
-            {['A', 'B', 'C', 'D', 'E'].map((s) => (
-              <option key={s} value={s}>Section {s}</option>
-            ))}
-          </select>
+          {!isCoordinatorScoped && (
+            <select
+              value={sectionFilter}
+              onChange={(e) => setSectionFilter(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
+            >
+              <option value="all">All Sections</option>
+              {['A', 'B', 'C', 'D', 'E'].map((s) => (
+                <option key={s} value={s}>Section {s}</option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 

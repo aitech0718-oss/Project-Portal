@@ -13,6 +13,7 @@ interface TeamMarksOverviewViewProps {
   subtitle: string;
   stages?: Array<0 | 1 | 2 | 3>;
   submittedOnly?: boolean;
+  hideSectionFilter?: boolean;
 }
 
 const SHORT_COL_LABELS: Record<string, string> = {
@@ -37,7 +38,7 @@ const CARD_SHORT_LABELS: Record<string, string> = {
   reference_paper: 'Ref',
 };
 
-export function TeamMarksOverviewView({ teams, title, subtitle, stages = [0, 1, 2, 3], submittedOnly = false }: TeamMarksOverviewViewProps) {
+export function TeamMarksOverviewView({ teams, title, subtitle, stages = [0, 1, 2, 3], submittedOnly = false, hideSectionFilter = false }: TeamMarksOverviewViewProps) {
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(stages[0] ?? 0);
   useEffect(() => {
     if (stages.length > 0 && !stages.includes(stage)) {
@@ -283,16 +284,18 @@ export function TeamMarksOverviewView({ teams, title, subtitle, stages = [0, 1, 
               className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-[#D9D2E3] text-body-sm text-[#3B0764] focus:outline-none focus:border-[#681B91]"
             />
           </div>
-          <select
-            value={sectionFilter}
-            onChange={(e) => setSectionFilter(e.target.value)}
-            className="px-3 py-1.5 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
-          >
-            <option value="all">All Sections</option>
-            {['A', 'B', 'C', 'D', 'E'].map((s) => (
-              <option key={s} value={s}>Section {s}</option>
-            ))}
-          </select>
+          {!hideSectionFilter && (
+            <select
+              value={sectionFilter}
+              onChange={(e) => setSectionFilter(e.target.value)}
+              className="px-3 py-1.5 rounded-lg border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764]"
+            >
+              <option value="all">All Sections</option>
+              {['A', 'B', 'C', 'D', 'E'].map((s) => (
+                <option key={s} value={s}>Section {s}</option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 

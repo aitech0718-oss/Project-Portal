@@ -240,7 +240,7 @@ export const SUPER_COORDINATOR_NAV: NavItem[] = [
     label: 'All Teams',
     to: '/super-coordinator/teams',
     icon: Users,
-    matchPaths: ['/super-coordinator/teams', '/super-coordinator/teams-without-projects', '/super-coordinator/students'],
+    matchPaths: ['/super-coordinator/teams', '/super-coordinator/teams-without-projects'],
   },
   { label: 'Student Team Status', to: '/super-coordinator/student-team-status', icon: GraduationCap },
   { label: 'Projects', to: '/super-coordinator/projects', icon: FolderKanban },
