@@ -26,6 +26,7 @@ import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import type { NotificationItem, PortalRole } from '@/types/database';
 import { Modal } from '@/components/ui/Modal';
 import { PortalAlertsBanner } from '@/components/PortalAlertsBanner';
+import { MaintenanceScreen, type MaintenanceState } from '@/components/MaintenanceScreen';
 
 export interface NavItem {
   label: string;
@@ -54,6 +55,7 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [maintenanceState, setMaintenanceState] = useState<MaintenanceState | null>(null);
   const [swUpdateAvailable, setSwUpdateAvailable] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [installPrompt, setInstallPrompt] = useState<Event | null>(null);
@@ -116,6 +118,20 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
       }))
     );
   }, [user, role, teamId, faculty?.id, assignedTeamIds, isCoordinatorScoped, scopeLoading]);
+
+  const checkMaintenance = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    const { data } = await supabase.rpc('get_effective_maintenance_state');
+    if (data) setMaintenanceState(data as MaintenanceState);
+  }, []);
+
+  useEffect(() => {
+    checkMaintenance();
+    const timer = window.setInterval(checkMaintenance, 30000);
+    return () => window.clearInterval(timer);
+  }, [checkMaintenance]);
+
+  useRealtimeRefresh(['maintenance_settings'], checkMaintenance);
 
   useEffect(() => {
     loadNotifications();
@@ -415,6 +431,10 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
       </div>
     </div>
   );
+
+  if (maintenanceState?.effectively_active && !maintenanceState.is_exempt && role !== 'admin') {
+    return <MaintenanceScreen state={maintenanceState} onRefresh={checkMaintenance} />;
+  }
 
   return (
     <div className="min-h-screen flex bg-light-surface-container-low">

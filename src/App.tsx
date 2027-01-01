@@ -8,6 +8,8 @@ import { TabbedHub } from '@/components/ui/TabbedHub';
 import { ADMIN_NAV, STUDENT_NAV, SUPERVISOR_NAV, REVIEWER_NAV, COORDINATOR_NAV, SUPER_COORDINATOR_NAV } from '@/config/navigation';
 import { ExportFieldSelectorModal } from '@/components/ExportFieldSelectorModal';
 import { PortalAttendanceOverviewPage } from '@/pages/admin/PortalAttendanceOverviewPage';
+import { MaintenanceControlPage } from '@/pages/admin/MaintenanceControlPage';
+import { AdminSystemSettingsPage } from '@/pages/admin/AdminSystemSettingsPage';
 
 // Auth Pages
 import { LoginPage } from '@/pages/auth/LoginPage';
@@ -228,7 +230,8 @@ const AdminSettingsHub = () => (
   <TabbedHub
     tabs={[
       { id: 'portal', label: 'Portal Settings', path: '/admin/portal-settings', render: () => <CoordinatorPortalSettingsPage /> },
-      { id: 'system', label: 'System Settings', path: '/admin/system-settings', render: () => <CoordinatorSystemSettingsPage /> },
+      { id: 'system', label: 'System Settings', path: '/admin/system-settings', render: () => <AdminSystemSettingsPage /> },
+      { id: 'maintenance', label: 'Maintenance Control', path: '/admin/maintenance', render: () => <MaintenanceControlPage /> },
       { id: 'calendar', label: 'Academic Calendar', path: '/admin/calendar', render: () => <CoordinatorCalendarPage /> },
     ]}
   />
@@ -299,7 +302,6 @@ const CoordinatorTeamsHub = () => (
     tabs={[
       { id: 'teams', label: 'Assigned Teams', path: '/coordinator/teams', render: () => <CoordinatorTeamManagementPage /> },
       { id: 'no-proj', label: 'Without Projects', path: '/coordinator/teams-without-projects', render: () => <CoordinatorTeamsWithoutProjectsPage /> },
-      { id: 'students', label: 'Students', path: '/coordinator/students', render: () => <CoordinatorStudentManagementPage /> },
     ]}
   />
 );
@@ -501,6 +503,7 @@ export default function App() {
               <Route path="dashboard" element={<CoordinatorDashboard />} />
               <Route path="portal-settings" element={<AdminSettingsHub />} />
               <Route path="system-settings" element={<AdminSettingsHub />} />
+              <Route path="maintenance" element={<AdminSettingsHub />} />
               <Route path="calendar" element={<AdminSettingsHub />} />
               <Route path="coordinators" element={<Navigate to="/admin/faculty" replace />} />
               <Route path="faculty" element={<CoordinatorFacultyManagementPage />} />
