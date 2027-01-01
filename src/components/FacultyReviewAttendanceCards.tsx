@@ -107,9 +107,43 @@ export function FacultyReviewAttendanceCards({
   }, [load]);
 
   useRealtimeRefresh(
-    ['attendance', 'review_schedules', 'team_members', 'reviewer_allocations', 'supervisor_allocations'],
+    ['review_schedules', 'team_members', 'reviewer_allocations', 'supervisor_allocations'],
     load
   );
+
+  // Zero-DB-spike in-memory attendance sync
+  useEffect(() => {
+    const teamIdSet = new Set(teams.map((t) => t.id));
+    const onRealtime = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        table?: string;
+        eventType?: string;
+        newRow?: Record<string, unknown>;
+        oldRow?: Record<string, unknown>;
+      }>).detail;
+      if (detail?.table !== 'attendance') return;
+      const nr = detail.newRow as (Partial<AttendanceRecord> & { evaluator_role?: string }) | undefined;
+      const or = detail.oldRow as Partial<AttendanceRecord> | undefined;
+      if (detail.eventType === 'DELETE' && or?.id) {
+        setAllAttendance((prev) => prev.filter((a) => a.id !== or.id));
+        return;
+      }
+      if (nr && nr.evaluator_role === evaluatorRole && nr.team_id && teamIdSet.has(nr.team_id)) {
+        const rec = nr as AttendanceRecord;
+        setAllAttendance((prev) => {
+          const idx = prev.findIndex((a) => a.id === rec.id);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = rec;
+            return copy;
+          }
+          return [...prev, rec];
+        });
+      }
+    };
+    window.addEventListener('portal:realtime-table', onRealtime);
+    return () => window.removeEventListener('portal:realtime-table', onRealtime);
+  }, [teams, evaluatorRole]);
 
   const uniquePublishedReviews = useMemo(() => {
     const byStage = new Map<number, ReviewSchedule>();

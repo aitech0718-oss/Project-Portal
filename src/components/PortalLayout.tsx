@@ -145,8 +145,22 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
     const channel = supabase.channel(`portal-global-sync-${user.id}`);
     channel
       .on('postgres_changes', { event: '*', schema: 'public' }, (payload) => {
-        const table = (payload as { table?: string }).table;
-        window.dispatchEvent(new CustomEvent('portal:realtime-table', { detail: { table } }));
+        const p = payload as {
+          table?: string;
+          eventType?: string;
+          new?: Record<string, unknown>;
+          old?: Record<string, unknown>;
+        };
+        window.dispatchEvent(
+          new CustomEvent('portal:realtime-table', {
+            detail: {
+              table: p.table,
+              eventType: p.eventType,
+              newRow: p.new,
+              oldRow: p.old,
+            },
+          })
+        );
       })
       .subscribe();
     return () => {

@@ -75,29 +75,46 @@ export function AvailableProjectsPage() {
   useEffect(() => {
     setPriorities([]);
     load();
-    const channel = supabase
-      .channel(`available-projects-realtime-${teamId || 'anon'}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, (payload) => {
-        if (payload.eventType === 'UPDATE' && payload.new) {
-          const updated = payload.new as Project;
+
+    // Zero-DB-spike in-memory delta updates from the global multiplexed realtime channel
+    const onRealtime = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        table?: string;
+        eventType?: string;
+        newRow?: Record<string, unknown>;
+        oldRow?: Record<string, unknown>;
+      }>).detail;
+      if (!detail?.table) return;
+
+      if (detail.table === 'projects') {
+        if (detail.eventType === 'UPDATE' && detail.newRow) {
+          const updated = detail.newRow as unknown as Project;
           setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-        } else if (payload.eventType === 'INSERT' && payload.new) {
-          const inserted = payload.new as Project;
+        } else if (detail.eventType === 'INSERT' && detail.newRow) {
+          const inserted = detail.newRow as unknown as Project;
           if (inserted.status !== 'archived') {
-            setProjects((prev) => [...prev, inserted].sort((a, b) => a.project_code.localeCompare(b.project_code)));
+            setProjects((prev) =>
+              prev.some((p) => p.id === inserted.id)
+                ? prev
+                : [...prev, inserted].sort((a, b) => a.project_code.localeCompare(b.project_code))
+            );
           }
-        } else if (payload.eventType === 'DELETE' && payload.old) {
-          const oldId = (payload.old as { id?: string }).id;
-          if (oldId) setProjects((prev) => prev.filter((p) => p.id !== oldId));
+        } else if (detail.eventType === 'DELETE' && detail.oldRow?.id) {
+          const oldId = String(detail.oldRow.id);
+          setProjects((prev) => prev.filter((p) => p.id !== oldId));
         }
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_allocations' }, (payload) => {
-        if (payload.eventType === 'INSERT' && payload.new) {
-          const ins = payload.new as { project_id: string; team_id: string };
-          setAllocMap((prev) => ({ ...prev, [ins.project_id]: ins.team_id }));
-          if (teamId && ins.team_id === teamId) setAlreadyClaimed(true);
-        } else if (payload.eventType === 'DELETE' && payload.old) {
-          const oldRec = payload.old as { project_id?: string; team_id?: string };
+        return;
+      }
+
+      if (detail.table === 'project_allocations') {
+        if (detail.eventType === 'INSERT' && detail.newRow) {
+          const ins = detail.newRow as { project_id?: string; team_id?: string };
+          if (ins.project_id && ins.team_id) {
+            setAllocMap((prev) => ({ ...prev, [ins.project_id!]: ins.team_id! }));
+            if (teamId && ins.team_id === teamId) setAlreadyClaimed(true);
+          }
+        } else if (detail.eventType === 'DELETE' && detail.oldRow) {
+          const oldRec = detail.oldRow as { project_id?: string; team_id?: string };
           if (oldRec.project_id) {
             setAllocMap((prev) => {
               const next = { ...prev };
@@ -106,19 +123,61 @@ export function AvailableProjectsPage() {
             });
           }
           if (teamId && oldRec.team_id === teamId) setAlreadyClaimed(false);
-        } else {
-          load();
         }
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'team_project_priorities' }, () => {
-        if (isPriorityWindowActiveNow(settings)) {
-          load();
-        }
-      })
-      .subscribe();
+        return;
+      }
 
+      if (detail.table === 'team_project_priorities') {
+        const nr = detail.newRow as Partial<TeamProjectPriority> | undefined;
+        const or = detail.oldRow as Partial<TeamProjectPriority> | undefined;
+
+        setPriorityCounts((prev) => {
+          const next = { ...prev };
+          const adjust = (pid: string | undefined, rank: number | undefined, delta: number) => {
+            if (!pid || !rank) return;
+            const projCounts = { ...(next[pid] || {}) };
+            projCounts[rank] = Math.max(0, (projCounts[rank] || 0) + delta);
+            next[pid] = projCounts;
+          };
+          if (detail.eventType === 'INSERT' && nr) {
+            adjust(nr.project_id, nr.rank, 1);
+          } else if (detail.eventType === 'DELETE' && or) {
+            adjust(or.project_id, or.rank, -1);
+          } else if (detail.eventType === 'UPDATE' && nr && or) {
+            adjust(or.project_id, or.rank, -1);
+            adjust(nr.project_id, nr.rank, 1);
+          }
+          return next;
+        });
+
+        if (teamId && (nr?.team_id === teamId || or?.team_id === teamId)) {
+          if (detail.eventType === 'INSERT' && nr) {
+            const added = nr as TeamProjectPriority;
+            setPriorities((prev) =>
+              prev.some((p) => p.id === added.id)
+                ? prev
+                : [...prev, added].sort((a, b) => a.rank - b.rank)
+            );
+          } else if (detail.eventType === 'DELETE' && or?.id) {
+            setPriorities((prev) => prev.filter((p) => p.id !== or.id));
+          } else if (detail.eventType === 'UPDATE' && nr) {
+            const upd = nr as TeamProjectPriority;
+            setPriorities((prev) =>
+              prev.map((p) => (p.id === upd.id ? upd : p)).sort((a, b) => a.rank - b.rank)
+            );
+          }
+        }
+        return;
+      }
+
+      if (detail.table === 'academic_settings') {
+        void load();
+      }
+    };
+
+    window.addEventListener('portal:realtime-table', onRealtime);
     return () => {
-      supabase.removeChannel(channel);
+      window.removeEventListener('portal:realtime-table', onRealtime);
     };
   }, [load, teamId]);
 
