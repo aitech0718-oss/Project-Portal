@@ -33,8 +33,14 @@ function toISTInputValue(iso: string | null): string {
 
 function istInputToISO(val: string): string | null {
   if (!val) return null;
-  // Interpret YYYY-MM-DDTHH:mm explicitly as Asia/Kolkata (+05:30)
-  const d = new Date(`${val}:00+05:30`);
+  const trimmed = val.trim();
+  let normalized = trimmed;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) {
+    normalized = `${trimmed}:00+05:30`;
+  } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(trimmed)) {
+    normalized = `${trimmed}+05:30`;
+  }
+  const d = new Date(normalized);
   if (Number.isNaN(d.getTime())) return null;
   return d.toISOString();
 }
@@ -58,8 +64,9 @@ export function MaintenanceControlPage() {
   const [validationError, setValidationError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [formInitialized, setFormInitialized] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (syncForm = false) => {
     const [mRes, pRes] = await Promise.all([
       supabase.rpc('get_effective_maintenance_state'),
       supabase.from('profiles').select('*').order('full_name'),
@@ -67,23 +74,27 @@ export function MaintenanceControlPage() {
     if (mRes.data) {
       const m = mRes.data as MaintenanceState;
       setState(m);
-      setMode(m.mode || 'immediate');
-      setTitle(m.title || 'Scheduled Portal Maintenance');
-      setMessage(m.message || '');
-      setStartAtLocal(toISTInputValue(m.start_at));
-      setRestoreAtLocal(toISTInputValue(m.restore_at));
-      setAutoRestore(m.auto_restore ?? true);
-      setPermittedIds(Array.isArray(m.permitted_user_ids) ? m.permitted_user_ids : []);
+      if (!formInitialized || syncForm) {
+        setMode(m.mode === 'scheduled' ? 'scheduled' : 'immediate');
+        setTitle(m.title || 'Scheduled Portal Maintenance');
+        setMessage(m.message || '');
+        setStartAtLocal(toISTInputValue(m.start_at));
+        setRestoreAtLocal(toISTInputValue(m.restore_at));
+        setAutoRestore(m.auto_restore ?? true);
+        setPermittedIds(Array.isArray(m.permitted_user_ids) ? m.permitted_user_ids : []);
+        setFormInitialized(true);
+      }
     }
     setProfiles((pRes.data || []) as Profile[]);
     setLoading(false);
-  }, []);
+  }, [formInitialized]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    load(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  useRealtimeRefresh(['maintenance_settings'], load);
+  useRealtimeRefresh(['maintenance_settings'], () => load(false));
 
   const filteredProfiles = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
@@ -250,7 +261,13 @@ export function MaintenanceControlPage() {
                 <button
                   key={m}
                   type="button"
-                  onClick={() => setMode(m)}
+                  onClick={() => {
+                    setMode(m);
+                    setValidationError(null);
+                    if (m === 'scheduled' && !startAtLocal) {
+                      setStartAtLocal(toISTInputValue(new Date(Date.now() + 5 * 60000).toISOString()));
+                    }
+                  }}
                   className={`p-3.5 rounded-xl border text-left transition-colors ${
                     mode === m ? 'border-[#681B91] bg-[#FAF5FF]' : 'border-[#E5E0EB] bg-white hover:border-[#D8B4FE]'
                   }`}
@@ -323,7 +340,11 @@ export function MaintenanceControlPage() {
                 className="px-5 py-2.5 rounded-full bg-[#681B91] text-white text-label-md font-bold hover:bg-[#521373] inline-flex items-center gap-2 disabled:opacity-50"
               >
                 <Wrench className="w-4 h-4" />
-                {saving ? 'Applying...' : 'Enable Maintenance Mode'}
+                {saving
+                  ? 'Applying...'
+                  : mode === 'scheduled'
+                    ? 'Schedule Maintenance'
+                    : 'Enable Maintenance Mode'}
               </button>
             </div>
           </div>

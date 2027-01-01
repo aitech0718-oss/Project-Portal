@@ -127,11 +127,21 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
 
   useEffect(() => {
     checkMaintenance();
-    const timer = window.setInterval(checkMaintenance, 30000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(checkMaintenance, 10000);
+    const onRealtime = (e: Event) => {
+      const detail = (e as CustomEvent<{ table?: string }>).detail;
+      if (detail?.table === 'maintenance_settings') {
+        void checkMaintenance();
+      }
+    };
+    window.addEventListener('portal:realtime-table', onRealtime);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('portal:realtime-table', onRealtime);
+    };
   }, [checkMaintenance]);
 
-  useRealtimeRefresh(['maintenance_settings'], checkMaintenance);
+  useRealtimeRefresh(['maintenance_settings'], checkMaintenance, 50);
 
   useEffect(() => {
     loadNotifications();
