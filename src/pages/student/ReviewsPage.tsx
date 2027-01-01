@@ -172,15 +172,59 @@ export function ReviewsPage() {
         : await supabase.from('review_submissions').insert(payload);
       if (error) throw error;
 
-      toast.success('Review PDF Uploaded', `Stage ${stageToSave} submission saved (v${nextVersion}).`);
+      toast.success('Slot File Uploaded', `${reqIdToSave ? (stageReqs.find((r) => r.id === reqIdToSave)?.title || 'Slot') : `Stage ${stageToSave}`} saved (v${nextVersion}).`);
       setFile(null);
-      setActiveScheduleId(null);
+      // Auto-advance to the next missing slot if any, keeping the modal open
+      if (stageReqs.length > 0) {
+        const nextMissing = stageReqs.find(
+          (r) => r.id !== reqIdToSave && !submissions.some((s) => s.stage === stageToSave && s.requirement_id === r.id)
+        );
+        if (nextMissing) setSelectedReqId(nextMissing.id);
+      }
       load();
     } catch (err) {
       toast.error('Upload Failed', err instanceof Error ? err.message : 'Could not upload PDF.');
     } finally {
       setUploading(false);
     }
+  };
+
+  const [submittingOverall, setSubmittingOverall] = useState(false);
+
+  const handleOverallSubmit = async () => {
+    const currentSch = schedules.find((s) => s.id === activeScheduleId);
+    if (!currentSch || !teamId || !user) return;
+    const stageToSubmit = currentSch.stage;
+    const stageReqs = uploadReqs.filter((r) => r.stage === stageToSubmit);
+    const requiredReqs = stageReqs.filter((r) => r.is_required);
+    const checkReqs = requiredReqs.length > 0 ? requiredReqs : stageReqs;
+    const missing = checkReqs.filter(
+      (r) => !submissions.some((s) => s.stage === stageToSubmit && s.requirement_id === r.id)
+    );
+    if (missing.length > 0) {
+      toast.error('Missing Required Slots', `Please upload: ${missing.map((m) => m.title).join(', ')}`);
+      return;
+    }
+
+    setSubmittingOverall(true);
+    const stageSubs = submissions.filter(
+      (s) => s.stage === stageToSubmit && ['submitted', 'revision_requested'].includes(s.status)
+    );
+    if (stageSubs.length > 0) {
+      const { error } = await supabase
+        .from('review_submissions')
+        .update({ status: 'under_review', updated_at: new Date().toISOString() })
+        .in('id', stageSubs.map((s) => s.id));
+      if (error) {
+        setSubmittingOverall(false);
+        toast.error('Overall Submit Failed', error.message);
+        return;
+      }
+    }
+    setSubmittingOverall(false);
+    toast.success('Review Submitted', `All Stage ${stageToSubmit} files submitted for Coordinator verification.`);
+    setActiveScheduleId(null);
+    load();
   };
 
   const handleAttachSdg = async () => {
@@ -686,7 +730,17 @@ export function ReviewsPage() {
                           </div>
                           <StatusBadge
                             status={slotSub ? slotSub.status : 'pending'}
-                            label={slotSub ? (slotSub.status === 'approved' ? 'Verified' : 'Uploaded') : 'Missing'}
+                            label={
+                              slotSub
+                                ? slotSub.status === 'approved'
+                                  ? 'Verified'
+                                  : slotSub.status === 'under_review'
+                                    ? 'Submitted'
+                                    : slotSub.status === 'revision_requested'
+                                      ? 'Revision'
+                                      : 'Uploaded'
+                                : 'Missing'
+                            }
                           />
                         </div>
                         {req.template?.file_path && (
@@ -784,10 +838,57 @@ export function ReviewsPage() {
                   className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-[#521373] inline-flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <UploadCloud className="w-4 h-4" />
-                  <span>{uploading ? 'Uploading...' : activeSub ? 'Replace Review PDF' : 'Upload Review PDF'}</span>
+                  <span>{uploading ? 'Uploading Slot...' : activeSub ? 'Replace Slot PDF' : 'Upload Slot PDF'}</span>
                 </button>
               </form>
             )}
+
+            {/* Overall Submit Bar after all slots are uploaded */}
+            {activeStageReqs.length > 0 && marksCompletedForUpload && readiness.ready && submissionOpen && (() => {
+              const requiredReqs = activeStageReqs.filter((r) => r.is_required);
+              const checkReqs = requiredReqs.length > 0 ? requiredReqs : activeStageReqs;
+              const uploadedCount = checkReqs.filter((r) =>
+                submissions.some((s) => s.stage === activeStage && s.requirement_id === r.id)
+              ).length;
+              const allUploaded = uploadedCount === checkReqs.length && checkReqs.length > 0;
+              const hasPendingSubmit = submissions.some(
+                (s) => s.stage === activeStage && ['submitted', 'revision_requested'].includes(s.status)
+              );
+              const allSubmittedOrApproved =
+                allUploaded &&
+                !hasPendingSubmit &&
+                submissions.some((s) => s.stage === activeStage && ['under_review', 'approved'].includes(s.status));
+
+              return (
+                <div className="p-4 rounded-2xl bg-[#FAF5FF] border border-[#D8B4FE] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="text-label-md font-bold text-[#3B0764]">
+                      Overall Review Submission ({uploadedCount} / {checkReqs.length} Slots Uploaded)
+                    </p>
+                    <p className="text-[11px] text-[#6B6370] mt-0.5">
+                      {allSubmittedOrApproved
+                        ? 'All required files have been submitted for Coordinator verification.'
+                        : allUploaded
+                          ? 'All required slot files are uploaded. Click Overall Submit to finalize.'
+                          : 'Upload all required slot files above to enable Overall Submit.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!allUploaded || allSubmittedOrApproved || submittingOverall}
+                    onClick={handleOverallSubmit}
+                    className="px-5 py-2.5 rounded-full bg-[#15803D] text-white text-label-md font-bold hover:bg-[#166534] inline-flex items-center justify-center gap-2 disabled:opacity-45 shrink-0"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {submittingOverall
+                      ? 'Submitting...'
+                      : allSubmittedOrApproved
+                        ? 'Submitted'
+                        : 'Overall Submit'}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         )}
       </Modal>
