@@ -183,7 +183,13 @@ export function ReviewsPage() {
       }
       load();
     } catch (err) {
-      toast.error('Upload Failed', err instanceof Error ? err.message : 'Could not upload PDF.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+            ? String((err as { message: unknown }).message)
+            : 'Could not upload PDF.';
+      toast.error('Upload Failed', msg);
     } finally {
       setUploading(false);
     }
@@ -285,7 +291,13 @@ export function ReviewsPage() {
       setActiveMeeting(null);
       load();
     } catch (err) {
-      toast.error('Upload Failed', err instanceof Error ? err.message : 'Could not upload document.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+            ? String((err as { message: unknown }).message)
+            : 'Could not upload document.';
+      toast.error('Upload Failed', msg);
     } finally {
       setUploadingMeetingDoc(false);
     }
