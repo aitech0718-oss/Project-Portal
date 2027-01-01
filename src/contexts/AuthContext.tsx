@@ -78,113 +78,153 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     sessionExpired: false,
   });
 
-  const loadUserContext = useCallback(async (session: Session | null, preferredRole?: PortalRole) => {
-    if (!session?.user) {
+  const loadUserContext = useCallback(
+    async (
+      session: Session | null,
+      preferredRole?: PortalRole,
+      preloadedBoot?: {
+        profile: Profile | null;
+        roles: PortalRole[];
+        student: StudentRecord | null;
+        faculty: FacultyRecord | null;
+        reviewer: ReviewerAccount | null;
+        coordinator: CoordinatorRecord | null;
+        team_id: string | null;
+        is_team_leader: boolean;
+        settings: Partial<AcademicSettings> | null;
+      } | null
+    ) => {
+      if (!session?.user) {
+        setState({
+          session: null,
+          user: null,
+          profile: null,
+          roles: [],
+          activeRole: null,
+          student: null,
+          faculty: null,
+          reviewer: null,
+          coordinator: null,
+          teamId: null,
+          isTeamLeader: false,
+          loading: false,
+          sessionExpired: false,
+        });
+        return;
+      }
+
+      let boot = preloadedBoot;
+      if (!boot) {
+        const { data: rpcBoot } = await supabase.rpc('get_login_bootstrap');
+        if (rpcBoot) {
+          boot = rpcBoot as NonNullable<typeof preloadedBoot>;
+        }
+      }
+
+      let profile: Profile | null = boot?.profile || null;
+      let roles: PortalRole[] = Array.isArray(boot?.roles) ? boot.roles : [];
+      let student: StudentRecord | null = boot?.student || null;
+      let faculty: FacultyRecord | null = boot?.faculty || null;
+      let reviewer: ReviewerAccount | null = boot?.reviewer || null;
+      let coordinator: CoordinatorRecord | null = boot?.coordinator || null;
+      let teamId: string | null = boot?.team_id || null;
+      let isTeamLeader = Boolean(boot?.is_team_leader);
+      let settingsRow: Partial<AcademicSettings> | null = boot?.settings || null;
+
+      if (!boot) {
+        const userId = session.user.id;
+        const [profileRes, rolesRes, studentRes, facultyRes, reviewerRes, coordRes, setRes] = await Promise.all([
+          supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+          supabase.from('user_roles').select('role').eq('user_id', userId).eq('is_active', true),
+          supabase.from('students').select('*').eq('user_id', userId).maybeSingle(),
+          supabase.from('faculty').select('*').eq('user_id', userId).maybeSingle(),
+          supabase.from('reviewer_accounts').select('*').eq('user_id', userId).maybeSingle(),
+          supabase.from('coordinators').select('*').eq('user_id', userId).maybeSingle(),
+          supabase
+            .from('academic_settings')
+            .select('portal_open, project_selection_open, project_selection_start, project_selection_end')
+            .order('updated_at', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        ]);
+        profile = (profileRes.data as Profile) || null;
+        roles = ((rolesRes.data || []) as Array<{ role: PortalRole }>).map((r) => r.role);
+        student = (studentRes.data as StudentRecord) || null;
+        faculty = (facultyRes.data as FacultyRecord) || null;
+        reviewer = (reviewerRes.data as ReviewerAccount) || null;
+        coordinator = (coordRes.data as CoordinatorRecord) || null;
+        settingsRow = (setRes.data as Partial<AcademicSettings> | null) || null;
+        if (student?.id) {
+          const { data: tm } = await supabase
+            .from('team_members')
+            .select('team_id, is_leader')
+            .eq('student_id', student.id)
+            .maybeSingle();
+          teamId = tm?.team_id || null;
+          isTeamLeader = Boolean(tm?.is_leader);
+        }
+      }
+
+      const selectionOpen = isSelectionWindowActiveNow(settingsRow);
+      const allowedDuringSelection = roles.includes('admin') || (roles.includes('student') && isTeamLeader);
+      if (selectionOpen && !allowedDuringSelection) {
+        localStorage.removeItem('pap_active_role');
+        localStorage.setItem(
+          'pap_forced_logout_reason',
+          'Project Selection Window is active — only Team Leaders and Admin can access the portal.'
+        );
+        await supabase.auth.signOut();
+        setState({
+          session: null,
+          user: null,
+          profile: null,
+          roles: [],
+          activeRole: null,
+          student: null,
+          faculty: null,
+          reviewer: null,
+          coordinator: null,
+          teamId: null,
+          isTeamLeader: false,
+          loading: false,
+          sessionExpired: false,
+        });
+        return;
+      }
+
+      const storedRole = localStorage.getItem('pap_active_role') as PortalRole | null;
+      const priorityOrder: PortalRole[] = ['admin', 'super_coordinator', 'coordinator', 'supervisor', 'reviewer', 'student'];
+      let activeRole: PortalRole | null = null;
+      if (preferredRole && roles.includes(preferredRole)) {
+        activeRole = preferredRole;
+      } else if (storedRole && roles.includes(storedRole)) {
+        activeRole = storedRole;
+      } else if (roles.length > 0) {
+        activeRole = priorityOrder.find((r) => roles.includes(r)) || roles[0];
+      }
+
+      if (activeRole) {
+        localStorage.setItem('pap_active_role', activeRole);
+      }
+
       setState({
-        session: null,
-        user: null,
-        profile: null,
-        roles: [],
-        activeRole: null,
-        student: null,
-        faculty: null,
-        reviewer: null,
-        coordinator: null,
-        teamId: null,
-        isTeamLeader: false,
+        session,
+        user: session.user,
+        profile,
+        roles,
+        activeRole,
+        student,
+        faculty,
+        reviewer,
+        coordinator,
+        teamId,
+        isTeamLeader,
         loading: false,
         sessionExpired: false,
       });
-      return;
-    }
-
-    const userId = session.user.id;
-    const [profileRes, rolesRes, studentRes, facultyRes, reviewerRes, coordRes, setRes] = await Promise.all([
-      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
-      supabase.from('user_roles').select('role').eq('user_id', userId).eq('is_active', true),
-      supabase.from('students').select('*').eq('user_id', userId).maybeSingle(),
-      supabase.from('faculty').select('*').eq('user_id', userId).maybeSingle(),
-      supabase.from('reviewer_accounts').select('*').eq('user_id', userId).maybeSingle(),
-      supabase.from('coordinators').select('*').eq('user_id', userId).maybeSingle(),
-      supabase
-        .from('academic_settings')
-        .select('portal_open, project_selection_open, project_selection_start, project_selection_end')
-        .order('updated_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-    ]);
-
-    const roles = ((rolesRes.data || []) as Array<{ role: PortalRole }>).map((r) => r.role);
-    let teamId: string | null = null;
-    let isTeamLeader = false;
-    if (studentRes.data?.id) {
-      const { data: tm } = await supabase
-        .from('team_members')
-        .select('team_id, is_leader')
-        .eq('student_id', studentRes.data.id)
-        .maybeSingle();
-      teamId = tm?.team_id || null;
-      isTeamLeader = Boolean(tm?.is_leader);
-    }
-
-    const selectionOpen = isSelectionWindowActiveNow((setRes.data as Partial<AcademicSettings> | null) || null);
-    const allowedDuringSelection = roles.includes('admin') || (roles.includes('student') && isTeamLeader);
-    if (selectionOpen && !allowedDuringSelection) {
-      localStorage.removeItem('pap_active_role');
-      localStorage.setItem(
-        'pap_forced_logout_reason',
-        'Project Selection Window is active — only Team Leaders and Admin can access the portal.'
-      );
-      await supabase.auth.signOut();
-      setState({
-        session: null,
-        user: null,
-        profile: null,
-        roles: [],
-        activeRole: null,
-        student: null,
-        faculty: null,
-        reviewer: null,
-        coordinator: null,
-        teamId: null,
-        isTeamLeader: false,
-        loading: false,
-        sessionExpired: false,
-      });
-      return;
-    }
-
-    const storedRole = localStorage.getItem('pap_active_role') as PortalRole | null;
-    const priorityOrder: PortalRole[] = ['admin', 'super_coordinator', 'coordinator', 'supervisor', 'reviewer', 'student'];
-    let activeRole: PortalRole | null = null;
-    if (preferredRole && roles.includes(preferredRole)) {
-      activeRole = preferredRole;
-    } else if (storedRole && roles.includes(storedRole)) {
-      activeRole = storedRole;
-    } else if (roles.length > 0) {
-      activeRole = priorityOrder.find((r) => roles.includes(r)) || roles[0];
-    }
-
-    if (activeRole) {
-      localStorage.setItem('pap_active_role', activeRole);
-    }
-
-    setState({
-      session,
-      user: session.user,
-      profile: (profileRes.data as Profile) || null,
-      roles,
-      activeRole,
-      student: (studentRes.data as StudentRecord) || null,
-      faculty: (facultyRes.data as FacultyRecord) || null,
-      reviewer: (reviewerRes.data as ReviewerAccount) || null,
-      coordinator: (coordRes.data as CoordinatorRecord) || null,
-      teamId,
-      isTeamLeader,
-      loading: false,
-      sessionExpired: false,
-    });
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     let hadSession = false;
@@ -252,38 +292,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { error: error?.message || 'Invalid email / roll number or password.' };
     }
 
-    const { data: roleRows } = await supabase
-      .from('user_roles')
-      .select('role')
-      .eq('user_id', data.user.id)
-      .eq('is_active', true);
-
-    const authorizedRoles = ((roleRows || []) as Array<{ role: PortalRole }>).map((r) => r.role);
-    if (authorizedRoles.length === 0) {
+    const { data: boot, error: bootErr } = await supabase.rpc('get_login_bootstrap');
+    const authorizedRoles: PortalRole[] = Array.isArray(boot?.roles) ? (boot.roles as PortalRole[]) : [];
+    if (bootErr || authorizedRoles.length === 0) {
       await supabase.auth.signOut();
-      return { error: 'No active portal role is assigned to this account. Contact the Coordinator.' };
+      return { error: bootErr?.message || 'No active portal role is assigned to this account. Contact the Coordinator.' };
     }
 
-    const { data: setRow } = await supabase
-      .from('academic_settings')
-      .select('portal_open, project_selection_open, project_selection_start, project_selection_end')
-      .order('updated_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (isSelectionWindowActiveNow((setRow as Partial<AcademicSettings> | null) || null) && !authorizedRoles.includes('admin')) {
-      let isLeader = false;
-      if (authorizedRoles.includes('student')) {
-        const { data: stRow } = await supabase.from('students').select('id').eq('user_id', data.user.id).maybeSingle();
-        if (stRow?.id) {
-          const { data: tmRow } = await supabase
-            .from('team_members')
-            .select('is_leader')
-            .eq('student_id', stRow.id)
-            .maybeSingle();
-          isLeader = Boolean(tmRow?.is_leader);
-        }
-      }
-      if (!isLeader) {
+    if (isSelectionWindowActiveNow((boot?.settings as Partial<AcademicSettings> | null) || null) && !authorizedRoles.includes('admin')) {
+      if (!boot?.is_team_leader) {
         await supabase.auth.signOut();
         return { error: 'Project Selection Window is active — only Team Leaders and Admin can access the portal right now.' };
       }
@@ -291,7 +308,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const priorityOrder: PortalRole[] = ['admin', 'super_coordinator', 'coordinator', 'supervisor', 'reviewer', 'student'];
     const primaryRole = priorityOrder.find((r) => authorizedRoles.includes(r)) || authorizedRoles[0];
-    await loadUserContext(data.session, primaryRole);
+    await loadUserContext(data.session, primaryRole, boot);
     void logActivity({
       actorId: data.user.id,
       actorRole: primaryRole,

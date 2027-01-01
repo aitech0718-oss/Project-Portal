@@ -5,6 +5,7 @@ import { logActivity } from '@/lib/activityLogger';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useAssignedTeamIds } from '@/hooks/useAssignedTeamIds';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { projectSchema } from '@/lib/validation';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { DataTable } from '@/components/ui/DataTable';
@@ -75,6 +76,8 @@ export function CoordinatorProjectManagementPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useRealtimeRefresh(['projects', 'project_allocations', 'supervisor_allocations'], load);
 
   const openNew = () => {
     setEditing(null);
@@ -358,6 +361,8 @@ export function CoordinatorSupervisorAllocationPage() {
     load();
   }, [load]);
 
+  useRealtimeRefresh(['projects', 'project_allocations', 'supervisor_allocations'], load);
+
   const assignSupervisor = async (fac: FacultyRecord) => {
     if (!activeTeam || !user) return;
     if (activeTeam.reviewerUserIds.includes(fac.user_id)) {
@@ -579,6 +584,8 @@ export function CoordinatorReviewerAllocationPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useRealtimeRefresh(['projects', 'project_allocations', 'supervisor_allocations'], load);
 
   const assignReviewer = async (rev: ReviewerAccount) => {
     if (!activeTeam || !user || slotType === 'verifier') return;

@@ -32,28 +32,35 @@ export function AvailableProjectsPage() {
   const [confirmProject, setConfirmProject] = useState<Project | null>(null);
   const [claiming, setClaiming] = useState(false);
 
-  const load = useCallback(async () => {
-    const [projRes, setRes, allAllocRes, prioRes, countsRes] = await Promise.all([
+  const load = useCallback(async (retryCount = 0) => {
+    const [projRes, setRes, allAllocRes, prioRes] = await Promise.all([
       supabase.from('projects').select('*').neq('status', 'archived').order('project_code'),
       supabase.from('academic_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
       supabase.from('project_allocations').select('project_id, team_id, status').in('status', ['allocated', 'locked']),
       teamId
         ? supabase.from('team_project_priorities').select('*').eq('team_id', teamId).order('rank')
         : Promise.resolve({ data: [] }),
-      supabase.rpc('get_all_project_priority_counts'),
     ]);
+    if (projRes.error && retryCount < 2) {
+      window.setTimeout(() => void load(retryCount + 1), 400 + Math.floor(Math.random() * 600));
+      return;
+    }
+    const loadedSettings = (setRes.data as AcademicSettings) || null;
     setProjects((projRes.data || []) as Project[]);
-    setSettings((setRes.data as AcademicSettings) || null);
+    setSettings(loadedSettings);
     const scopedPriorities = teamId
       ? ((prioRes.data || []) as TeamProjectPriority[]).filter((pr) => pr.team_id === teamId)
       : [];
     setPriorities(scopedPriorities);
-    const pCounts: Record<string, Record<number, number>> = {};
-    ((countsRes.data || []) as Array<{ project_id: string; rank: number; team_count: number }>).forEach((r) => {
-      if (!pCounts[r.project_id]) pCounts[r.project_id] = {};
-      pCounts[r.project_id][r.rank] = Number(r.team_count || 0);
-    });
-    setPriorityCounts(pCounts);
+    if (isPriorityWindowActiveNow(loadedSettings)) {
+      const countsRes = await supabase.rpc('get_all_project_priority_counts');
+      const pCounts: Record<string, Record<number, number>> = {};
+      ((countsRes.data || []) as Array<{ project_id: string; rank: number; team_count: number }>).forEach((r) => {
+        if (!pCounts[r.project_id]) pCounts[r.project_id] = {};
+        pCounts[r.project_id][r.rank] = Number(r.team_count || 0);
+      });
+      setPriorityCounts(pCounts);
+    }
     const map: Record<string, string> = {};
     let mine = false;
     ((allAllocRes.data || []) as Array<{ project_id: string; team_id: string }>).forEach((a) => {
@@ -74,8 +81,14 @@ export function AvailableProjectsPage() {
         if (payload.eventType === 'UPDATE' && payload.new) {
           const updated = payload.new as Project;
           setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-        } else {
-          load();
+        } else if (payload.eventType === 'INSERT' && payload.new) {
+          const inserted = payload.new as Project;
+          if (inserted.status !== 'archived') {
+            setProjects((prev) => [...prev, inserted].sort((a, b) => a.project_code.localeCompare(b.project_code)));
+          }
+        } else if (payload.eventType === 'DELETE' && payload.old) {
+          const oldId = (payload.old as { id?: string }).id;
+          if (oldId) setProjects((prev) => prev.filter((p) => p.id !== oldId));
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'project_allocations' }, (payload) => {
@@ -83,12 +96,24 @@ export function AvailableProjectsPage() {
           const ins = payload.new as { project_id: string; team_id: string };
           setAllocMap((prev) => ({ ...prev, [ins.project_id]: ins.team_id }));
           if (teamId && ins.team_id === teamId) setAlreadyClaimed(true);
+        } else if (payload.eventType === 'DELETE' && payload.old) {
+          const oldRec = payload.old as { project_id?: string; team_id?: string };
+          if (oldRec.project_id) {
+            setAllocMap((prev) => {
+              const next = { ...prev };
+              delete next[oldRec.project_id!];
+              return next;
+            });
+          }
+          if (teamId && oldRec.team_id === teamId) setAlreadyClaimed(false);
         } else {
           load();
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'team_project_priorities' }, () => {
-        load();
+        if (isPriorityWindowActiveNow(settings)) {
+          load();
+        }
       })
       .subscribe();
 

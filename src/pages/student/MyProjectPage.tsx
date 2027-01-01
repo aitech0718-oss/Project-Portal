@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FolderKanban, Compass, Lock, UserCheck, Users } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState, LoadingState } from '@/components/ui/EmptyState';
 import type { ProjectAllocation, SupervisorAllocation, TeamMemberWithStudent } from '@/types/database';
@@ -15,29 +16,31 @@ export function MyProjectPage() {
   const [supervisor, setSupervisor] = useState<SupervisorAllocation | null>(null);
   const [members, setMembers] = useState<TeamMemberWithStudent[]>([]);
 
-  useEffect(() => {
-    const load = async () => {
-      if (!teamId) {
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      const [allocRes, supRes, memRes] = await Promise.all([
-        supabase.from('project_allocations').select('*, project:projects(*), team:teams(*)').eq('team_id', teamId).maybeSingle(),
-        supabase
-          .from('supervisor_allocations')
-          .select('*, faculty:faculty(*, profile:profiles(*))')
-          .eq('team_id', teamId)
-          .maybeSingle(),
-        supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', teamId),
-      ]);
-      setAllocation((allocRes.data as ProjectAllocation) || null);
-      setSupervisor((supRes.data as SupervisorAllocation) || null);
-      setMembers((memRes.data || []) as TeamMemberWithStudent[]);
+  const load = useCallback(async () => {
+    if (!teamId) {
       setLoading(false);
-    };
-    load();
+      return;
+    }
+    const [allocRes, supRes, memRes] = await Promise.all([
+      supabase.from('project_allocations').select('*, project:projects(*), team:teams(*)').eq('team_id', teamId).maybeSingle(),
+      supabase
+        .from('supervisor_allocations')
+        .select('*, faculty:faculty(*, profile:profiles(*))')
+        .eq('team_id', teamId)
+        .maybeSingle(),
+      supabase.from('team_members').select('*, student:students(*, profile:profiles(*))').eq('team_id', teamId),
+    ]);
+    setAllocation((allocRes.data as ProjectAllocation) || null);
+    setSupervisor((supRes.data as SupervisorAllocation) || null);
+    setMembers((memRes.data || []) as TeamMemberWithStudent[]);
+    setLoading(false);
   }, [teamId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useRealtimeRefresh(['project_allocations', 'projects', 'supervisor_allocations', 'reviewer_allocations'], load);
 
   if (loading) return <LoadingState message="Loading project allocation..." />;
 
