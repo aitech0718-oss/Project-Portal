@@ -44,7 +44,10 @@ export function AvailableProjectsPage() {
     ]);
     setProjects((projRes.data || []) as Project[]);
     setSettings((setRes.data as AcademicSettings) || null);
-    setPriorities((prioRes.data || []) as TeamProjectPriority[]);
+    const scopedPriorities = teamId
+      ? ((prioRes.data || []) as TeamProjectPriority[]).filter((pr) => pr.team_id === teamId)
+      : [];
+    setPriorities(scopedPriorities);
     const pCounts: Record<string, Record<number, number>> = {};
     ((countsRes.data || []) as Array<{ project_id: string; rank: number; team_count: number }>).forEach((r) => {
       if (!pCounts[r.project_id]) pCounts[r.project_id] = {};
@@ -63,9 +66,10 @@ export function AvailableProjectsPage() {
   }, [teamId]);
 
   useEffect(() => {
+    setPriorities([]);
     load();
     const channel = supabase
-      .channel('available-projects-realtime')
+      .channel(`available-projects-realtime-${teamId || 'anon'}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, (payload) => {
         if (payload.eventType === 'UPDATE' && payload.new) {
           const updated = payload.new as Project;
@@ -82,6 +86,9 @@ export function AvailableProjectsPage() {
         } else {
           load();
         }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'team_project_priorities' }, () => {
+        load();
       })
       .subscribe();
 
