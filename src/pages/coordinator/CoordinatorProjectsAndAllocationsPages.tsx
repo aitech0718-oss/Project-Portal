@@ -14,7 +14,8 @@ import type { Project, Team, FacultyRecord, SupervisorAllocation, ReviewerAlloca
 import type { ColumnDef } from '@tanstack/react-table';
 
 export function CoordinatorProjectManagementPage() {
-  const { user } = useAuth();
+  const { user, activeRole } = useAuth();
+  const canCreateProject = activeRole === 'admin' || activeRole === 'super_coordinator';
   const toast = useToast();
   const [projects, setProjects] = useState<Project[]>([]);
   const [claimedByMap, setClaimedByMap] = useState<Record<string, string[]>>({});
@@ -168,15 +169,19 @@ export function CoordinatorProjectManagementPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="font-headline text-headline-md text-light-on-surface">Project Management</h1>
-          <p className="text-body-md text-light-on-surface-variant">Create, edit, and manage project availability in the capstone bank.</p>
+          <p className="text-body-md text-light-on-surface-variant">
+            {canCreateProject ? 'Create, edit, and manage project availability in the capstone bank.' : 'View project bank and panel assignments.'}
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="px-4 py-2.5 rounded bg-light-primary text-light-on-primary text-label-lg hover:bg-[#521373] inline-flex items-center gap-2 self-start"
-        >
-          <Plus className="w-4 h-4" /> Create Project
-        </button>
+        {canCreateProject && (
+          <button
+            type="button"
+            onClick={openNew}
+            className="px-4 py-2.5 rounded bg-light-primary text-light-on-primary text-label-lg hover:bg-[#521373] inline-flex items-center gap-2 self-start"
+          >
+            <Plus className="w-4 h-4" /> Create Project
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

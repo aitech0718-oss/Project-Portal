@@ -5,7 +5,8 @@ import { ToastProvider } from '@/contexts/ToastContext';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { PortalLayout } from '@/components/PortalLayout';
 import { TabbedHub } from '@/components/ui/TabbedHub';
-import { ADMIN_NAV, STUDENT_NAV, SUPERVISOR_NAV, REVIEWER_NAV, COORDINATOR_NAV } from '@/config/navigation';
+import { ADMIN_NAV, STUDENT_NAV, SUPERVISOR_NAV, REVIEWER_NAV, COORDINATOR_NAV, SUPER_COORDINATOR_NAV } from '@/config/navigation';
+import { ExportFieldSelectorModal } from '@/components/ExportFieldSelectorModal';
 import { PortalAttendanceOverviewPage } from '@/pages/admin/PortalAttendanceOverviewPage';
 
 // Auth Pages
@@ -50,7 +51,6 @@ import {
   SupervisorSubmissionsPage,
   SupervisorMarksPage,
   SupervisorInternalMarksPage,
-  SupervisorMarksOverviewPage,
 } from '@/pages/supervisor/SupervisorReviewPages';
 import {
   SupervisorSdgPublicationsPage,
@@ -70,7 +70,6 @@ import {
   ReviewerSubmissionsPage,
   ReviewerMarksEntryPage,
   ReviewerRemarksPage,
-  ReviewerMarksOverviewPage,
 } from '@/pages/reviewer/ReviewerEvaluationPages';
 import { ReviewerAttendancePage } from '@/pages/reviewer/ReviewerAttendancePage';
 import {
@@ -346,9 +345,49 @@ const CoordinatorCommsHub = () => (
   />
 );
 
+const SuperCoordinatorTeamsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'teams', label: 'All Teams', path: '/super-coordinator/teams', render: () => <CoordinatorTeamManagementPage /> },
+      { id: 'no-proj', label: 'Without Projects', path: '/super-coordinator/teams-without-projects', render: () => <CoordinatorTeamsWithoutProjectsPage /> },
+      { id: 'students', label: 'Students', path: '/super-coordinator/students', render: () => <CoordinatorStudentManagementPage /> },
+    ]}
+  />
+);
+
+const SuperCoordinatorReviewsHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'scheduling', label: 'Review Scheduling', path: '/super-coordinator/review-scheduling', render: () => <CoordinatorReviewSchedulingPage /> },
+      { id: 'marks', label: 'Student Marks Overview', path: '/super-coordinator/student-marks', render: () => <CoordinatorStudentMarksPage /> },
+      { id: 'audit', label: 'Marks Audit & Finalize', path: '/super-coordinator/marks-audit', render: () => <CoordinatorMarksAuditPage /> },
+    ]}
+  />
+);
+
+const SuperCoordinatorContentHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'templates', label: 'Templates', path: '/super-coordinator/templates', render: () => <CoordinatorTemplateManagementPage /> },
+      { id: 'sdg', label: 'SDG Management', path: '/super-coordinator/sdg-management', render: () => <CoordinatorSdgManagementPage /> },
+      { id: 'pubs', label: 'Publications', path: '/super-coordinator/publications', render: () => <CoordinatorPublicationManagementPage /> },
+    ]}
+  />
+);
+
+const SuperCoordinatorDataHub = () => (
+  <TabbedHub
+    tabs={[
+      { id: 'reports', label: 'Reports & Analytics', path: '/super-coordinator/reports', render: () => <CoordinatorReportsAnalyticsPage /> },
+      { id: 'export', label: 'Bulk Export', path: '/super-coordinator/bulk-export', render: () => <CoordinatorBulkExportPage /> },
+    ]}
+  />
+);
+
 export default function App() {
   return (
     <ToastProvider>
+      <ExportFieldSelectorModal />
       <AuthProvider>
         <BrowserRouter>
           <Routes>
@@ -411,7 +450,7 @@ export default function App() {
               <Route path="submissions" element={<SupervisorSubmissionsPage />} />
               <Route path="marks" element={<SupervisorMarksHub />} />
               <Route path="internal-marks" element={<Navigate to="/supervisor/marks" replace />} />
-              <Route path="marks-overview" element={<SupervisorMarksOverviewPage />} />
+              <Route path="marks-overview" element={<Navigate to="/supervisor/marks" replace />} />
               <Route path="sdg-publications" element={<SupervisorResearchHub />} />
               <Route path="reports" element={<SupervisorResearchHub />} />
               <Route path="calendar" element={<SupervisorResearchHub />} />
@@ -440,7 +479,7 @@ export default function App() {
               <Route path="evaluation/:teamId" element={<Navigate to="/reviewer/evaluation" replace />} />
               <Route path="submissions" element={<ReviewerSubmissionsPage />} />
               <Route path="marks-entry" element={<Navigate to="/reviewer/evaluation" replace />} />
-              <Route path="marks-overview" element={<ReviewerMarksOverviewPage />} />
+              <Route path="marks-overview" element={<Navigate to="/reviewer/evaluation" replace />} />
               <Route path="remarks" element={<ReviewerEvalHub />} />
               <Route path="history" element={<ReviewerRecordsHub />} />
               <Route path="sdg-publications" element={<ReviewerRecordsHub />} />
@@ -524,6 +563,39 @@ export default function App() {
               <Route path="bulk-import" element={<CoordinatorDataHub />} />
               <Route path="bulk-export" element={<CoordinatorDataHub />} />
               <Route path="reports" element={<CoordinatorDataHub />} />
+              <Route path="notifications-management" element={<CoordinatorNotificationManagementPage />} />
+              <Route path="activity-logs" element={<CoordinatorActivityLogsPage />} />
+              <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="help" element={<HelpSupportPage />} />
+            </Route>
+
+            {/* Super Coordinator Portal */}
+            <Route
+              path="/super-coordinator"
+              element={
+                <ProtectedRoute allowedRole="super_coordinator">
+                  <PortalLayout role="super_coordinator" workspaceLabel="Super Coordinator Workspace" navItems={SUPER_COORDINATOR_NAV} />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="dashboard" replace />} />
+              <Route path="dashboard" element={<CoordinatorDashboard />} />
+              <Route path="teams" element={<SuperCoordinatorTeamsHub />} />
+              <Route path="teams-without-projects" element={<SuperCoordinatorTeamsHub />} />
+              <Route path="students" element={<SuperCoordinatorTeamsHub />} />
+              <Route path="student-team-status" element={<StudentTeamStatusPage />} />
+              <Route path="projects" element={<CoordinatorProjectManagementPage />} />
+              <Route path="attendance" element={<PortalAttendanceOverviewPage />} />
+              <Route path="review-scheduling" element={<SuperCoordinatorReviewsHub />} />
+              <Route path="submissions" element={<CoordinatorSubmissionManagementPage />} />
+              <Route path="student-marks" element={<SuperCoordinatorReviewsHub />} />
+              <Route path="marks-audit" element={<SuperCoordinatorReviewsHub />} />
+              <Route path="templates" element={<SuperCoordinatorContentHub />} />
+              <Route path="sdg-management" element={<SuperCoordinatorContentHub />} />
+              <Route path="publications" element={<SuperCoordinatorContentHub />} />
+              <Route path="reports" element={<SuperCoordinatorDataHub />} />
+              <Route path="bulk-export" element={<SuperCoordinatorDataHub />} />
               <Route path="notifications-management" element={<CoordinatorNotificationManagementPage />} />
               <Route path="activity-logs" element={<CoordinatorActivityLogsPage />} />
               <Route path="notifications" element={<NotificationsPage />} />

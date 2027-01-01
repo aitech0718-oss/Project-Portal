@@ -2,9 +2,22 @@ import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
-export function exportToCsv(filename: string, rows: Array<Record<string, unknown>>) {
-  if (!rows.length) return;
-  const headers = Object.keys(rows[0]);
+export interface ExportRequest {
+  format: 'excel' | 'pdf' | 'csv';
+  title: string;
+  columns: string[];
+  rowsCount: number;
+  onConfirm: (selectedIndices: number[]) => void;
+}
+
+type ExportPromptHandler = (req: ExportRequest) => void;
+let promptHandler: ExportPromptHandler | null = null;
+
+export function registerExportPromptHandler(handler: ExportPromptHandler) {
+  promptHandler = handler;
+}
+
+function executeCsvDownload(filename: string, headers: string[], rows: Array<Record<string, unknown>>) {
   const escape = (val: unknown) => {
     const str = val === null || val === undefined ? '' : String(val);
     if (/[",\n]/.test(str)) {
@@ -28,10 +41,26 @@ export function exportToCsv(filename: string, rows: Array<Record<string, unknown
   URL.revokeObjectURL(url);
 }
 
-/**
- * Direct .xlsx Excel download with auto-fitted column widths and title header.
- */
-export function exportToExcel(
+export function exportToCsv(filename: string, rows: Array<Record<string, unknown>>) {
+  if (!rows.length) return;
+  const headers = Object.keys(rows[0]);
+  if (promptHandler) {
+    promptHandler({
+      format: 'csv',
+      title: filename,
+      columns: headers,
+      rowsCount: rows.length,
+      onConfirm: (indices) => {
+        const pickedHeaders = indices.map((i) => headers[i]);
+        executeCsvDownload(filename, pickedHeaders, rows);
+      },
+    });
+    return;
+  }
+  executeCsvDownload(filename, headers, rows);
+}
+
+function executeExcelDownload(
   filename: string,
   title: string,
   columns: string[],
@@ -61,9 +90,33 @@ export function exportToExcel(
 }
 
 /**
- * Direct .pdf download using jsPDF + autoTable (no print dialog or popup window).
+ * Opens the Select Fields modal, then downloads .xlsx Excel with auto-fitted column widths.
  */
-export function exportPrintPdf(
+export function exportToExcel(
+  filename: string,
+  title: string,
+  columns: string[],
+  rows: Array<Array<string | number>>
+) {
+  if (!columns.length) return;
+  if (promptHandler) {
+    promptHandler({
+      format: 'excel',
+      title: filename || title,
+      columns,
+      rowsCount: rows.length,
+      onConfirm: (indices) => {
+        const pickedCols = indices.map((i) => columns[i]);
+        const pickedRows = rows.map((r) => indices.map((i) => r[i] ?? ''));
+        executeExcelDownload(filename, title, pickedCols, pickedRows);
+      },
+    });
+    return;
+  }
+  executeExcelDownload(filename, title, columns, rows);
+}
+
+function executePdfDownload(
   title: string,
   subtitle: string,
   columns: string[],
@@ -135,4 +188,31 @@ export function exportPrintPdf(
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'portal-report';
   doc.save(`${slug}.pdf`);
+}
+
+/**
+ * Opens the Select Fields modal, then downloads .pdf using jsPDF + autoTable.
+ */
+export function exportPrintPdf(
+  title: string,
+  subtitle: string,
+  columns: string[],
+  rows: Array<Array<string | number>>
+) {
+  if (!columns.length) return;
+  if (promptHandler) {
+    promptHandler({
+      format: 'pdf',
+      title,
+      columns,
+      rowsCount: rows.length,
+      onConfirm: (indices) => {
+        const pickedCols = indices.map((i) => columns[i]);
+        const pickedRows = rows.map((r) => indices.map((i) => r[i] ?? ''));
+        executePdfDownload(title, subtitle, pickedCols, pickedRows);
+      },
+    });
+    return;
+  }
+  executePdfDownload(title, subtitle, columns, rows);
 }

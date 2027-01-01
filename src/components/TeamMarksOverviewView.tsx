@@ -153,16 +153,16 @@ export function TeamMarksOverviewView({ teams, title, subtitle, stages = [0, 1, 
   if (loading) return <LoadingState message="Loading team-wise member marks..." />;
 
   const headers = [
-    'TEAM',
-    'STUDENT',
-    'REG NO',
-    'SUPERVISOR',
-    'ASSIGNED REVIEWER',
-    ...criteria.map((c) => `SUP ${SHORT_COL_LABELS[c.key] || c.key.toUpperCase()}`),
-    'SUP TOT',
-    ...criteria.map((c) => `REV ${SHORT_COL_LABELS[c.key] || c.key.toUpperCase()}`),
-    'REV TOT',
-    'AVERAGE',
+    'Team ID',
+    'Student Name',
+    'Register Number',
+    'Supervisor',
+    'Assigned Reviewer',
+    ...criteria.map((c) => `Supervisor ${c.label} (${c.max})`),
+    `Supervisor Total (${maxTotal})`,
+    ...criteria.map((c) => `Reviewer ${c.label} (${c.max})`),
+    `Reviewer Total (${maxTotal})`,
+    'Average',
   ];
 
   const exportRows = rows.map((r) => [

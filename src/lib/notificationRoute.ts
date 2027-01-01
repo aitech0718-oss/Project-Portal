@@ -13,12 +13,16 @@ export function getNotificationTargetRoute(
     if (r === 'student') return '/student/reviews';
     if (r === 'supervisor') return '/supervisor/review-management';
     if (r === 'reviewer') return '/reviewer/attendance';
+    if (r === 'admin') return '/admin/dashboard';
+    if (r === 'super_coordinator') return '/super-coordinator/dashboard';
     return '/coordinator/teams';
   }
   if (text.includes('attendance')) {
     if (r === 'student') return '/student/attendance';
     if (r === 'supervisor') return '/supervisor/attendance';
     if (r === 'reviewer') return '/reviewer/attendance';
+    if (r === 'admin') return '/admin/dashboard';
+    if (r === 'super_coordinator') return '/super-coordinator/dashboard';
     return '/coordinator/teams';
   }
   if (text.includes('sdg')) {

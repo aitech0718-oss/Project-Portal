@@ -54,6 +54,8 @@ export function getRoleHomePath(role: PortalRole | null): string {
       return '/reviewer/dashboard';
     case 'coordinator':
       return '/coordinator/dashboard';
+    case 'super_coordinator':
+      return '/super-coordinator/dashboard';
     default:
       return '/login';
   }
@@ -153,7 +155,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const storedRole = localStorage.getItem('pap_active_role') as PortalRole | null;
-    const priorityOrder: PortalRole[] = ['admin', 'coordinator', 'supervisor', 'reviewer', 'student'];
+    const priorityOrder: PortalRole[] = ['admin', 'super_coordinator', 'coordinator', 'supervisor', 'reviewer', 'student'];
     let activeRole: PortalRole | null = null;
     if (preferredRole && roles.includes(preferredRole)) {
       activeRole = preferredRole;
@@ -287,7 +289,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    const priorityOrder: PortalRole[] = ['admin', 'coordinator', 'supervisor', 'reviewer', 'student'];
+    const priorityOrder: PortalRole[] = ['admin', 'super_coordinator', 'coordinator', 'supervisor', 'reviewer', 'student'];
     const primaryRole = priorityOrder.find((r) => authorizedRoles.includes(r)) || authorizedRoles[0];
     await loadUserContext(data.session, primaryRole);
     void logActivity({

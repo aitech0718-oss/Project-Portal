@@ -1,3 +1,4 @@
+
 import {
   LayoutDashboard,
   FolderKanban,
@@ -79,7 +80,6 @@ export const SUPERVISOR_NAV: NavItem[] = [
     icon: Award,
     matchPaths: ['/supervisor/marks', '/supervisor/internal-marks'],
   },
-  { label: 'Marks Overview', to: '/supervisor/marks-overview', icon: Award },
   {
     label: 'Research & Reports',
     to: '/supervisor/sdg-publications',
@@ -112,7 +112,6 @@ export const REVIEWER_NAV: NavItem[] = [
     icon: Award,
     matchPaths: ['/reviewer/evaluation', '/reviewer/remarks'],
   },
-  { label: 'Marks Overview', to: '/reviewer/marks-overview', icon: Award },
   { label: 'Uploaded Files', to: '/reviewer/submissions', icon: FileText },
   {
     label: 'History & Reports',
@@ -233,4 +232,44 @@ export const COORDINATOR_NAV: NavItem[] = [
   },
   { label: 'Profile & App', to: '/coordinator/profile', icon: User },
   { label: 'Help & Support', to: '/coordinator/help', icon: HelpCircle },
+];
+
+export const SUPER_COORDINATOR_NAV: NavItem[] = [
+  { label: 'Dashboard', to: '/super-coordinator/dashboard', icon: LayoutDashboard },
+  {
+    label: 'All Teams',
+    to: '/super-coordinator/teams',
+    icon: Users,
+    matchPaths: ['/super-coordinator/teams', '/super-coordinator/teams-without-projects', '/super-coordinator/students'],
+  },
+  { label: 'Student Team Status', to: '/super-coordinator/student-team-status', icon: GraduationCap },
+  { label: 'Projects', to: '/super-coordinator/projects', icon: FolderKanban },
+  { label: 'Attendance Monitor', to: '/super-coordinator/attendance', icon: CalendarCheck },
+  {
+    label: 'Reviews & Marks',
+    to: '/super-coordinator/review-scheduling',
+    icon: ClipboardCheck,
+    matchPaths: [
+      '/super-coordinator/review-scheduling',
+      '/super-coordinator/student-marks',
+      '/super-coordinator/marks-audit',
+    ],
+  },
+  { label: 'Review Uploads', to: '/super-coordinator/submissions', icon: UploadCloud },
+  {
+    label: 'SDG & Publications',
+    to: '/super-coordinator/sdg-management',
+    icon: Globe2,
+    matchPaths: ['/super-coordinator/sdg-management', '/super-coordinator/publications', '/super-coordinator/templates'],
+  },
+  { label: 'Announcements', to: '/super-coordinator/notifications-management', icon: Bell },
+  { label: 'Audit Logs', to: '/super-coordinator/activity-logs', icon: History },
+  {
+    label: 'Reports & Export',
+    to: '/super-coordinator/reports',
+    icon: BarChart3,
+    matchPaths: ['/super-coordinator/reports', '/super-coordinator/bulk-export'],
+  },
+  { label: 'Profile & App', to: '/super-coordinator/profile', icon: User },
+  { label: 'Help & Support', to: '/super-coordinator/help', icon: HelpCircle },
 ];

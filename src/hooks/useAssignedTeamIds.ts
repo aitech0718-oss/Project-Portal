@@ -5,7 +5,7 @@ import { useRealtimeRefresh } from '@/hooks/useRealtimeRefresh';
 
 export function useAssignedTeamIds() {
   const { user, activeRole } = useAuth();
-  const isAdmin = activeRole === 'admin';
+  const isAdmin = activeRole === 'admin' || activeRole === 'super_coordinator';
   const isCoordinatorScoped = activeRole === 'coordinator';
   const [assignedTeamIds, setAssignedTeamIds] = useState<string[] | null>(isAdmin ? null : []);
   const [assignedSections, setAssignedSections] = useState<string[]>([]);

@@ -289,18 +289,14 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
       items: navItems.slice(0, 3),
       showMore: true,
     },
+    super_coordinator: {
+      items: navItems.slice(0, 3),
+      showMore: true,
+    },
   };
   const mobileConfig = mobileNavByRole[role];
 
-  const SidebarContent = ({
-    onNavigate,
-    collapsed = false,
-    showControls = false,
-  }: {
-    onNavigate?: () => void;
-    collapsed?: boolean;
-    showControls?: boolean;
-  }) => (
+  const sidebarContentEl = (onNavigate?: () => void, collapsed = false, showControls = false) => (
     <div className={`flex flex-col h-full justify-between ${collapsed ? 'p-2.5' : 'p-4'} bg-light-surface transition-all duration-150`}>
       <div className="flex flex-col gap-4 min-h-0">
         {/* Institutional Logo + Minimize Control */}
@@ -350,7 +346,7 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
           </div>
         )}
 
-        <nav aria-label={`${workspaceLabel} navigation`} className="flex flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5">
+        <nav aria-label={`${workspaceLabel} navigation`} style={{ overflowAnchor: 'none' }} className="flex flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5">
           {navItems.map((item, idx) => {
             const Icon = item.icon;
             const prevGroup = idx > 0 ? navItems[idx - 1].group : undefined;
@@ -402,7 +398,7 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
               onClick={() => navigate('/select-role')}
               className="w-full text-left text-label-md rounded-lg border border-light-primary/30 bg-light-primary-container/40 px-3 py-2 text-light-primary hover:bg-light-primary-container transition-colors flex items-center justify-between"
             >
-              <span className="capitalize">{activeRole || role} Portal</span>
+              <span className="capitalize">{(activeRole || role).replace('_', ' ')} Portal</span>
               <span className="text-[11px] underline">Switch</span>
             </button>
           </div>
@@ -429,7 +425,7 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
         } lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 border-r border-light-outline-variant bg-light-surface overflow-hidden transition-all duration-150`}
       >
         <div className="w-full h-full">
-          <SidebarContent collapsed={sidebarCollapsed} showControls />
+          {sidebarContentEl(undefined, sidebarCollapsed, true)}
         </div>
       </aside>
 
@@ -450,7 +446,7 @@ export function PortalLayout({ role, workspaceLabel, navItems }: PortalLayoutPro
             >
               <X className="w-5 h-5" />
             </button>
-            <SidebarContent onNavigate={() => setDrawerOpen(false)} />
+            {sidebarContentEl(() => setDrawerOpen(false), false, false)}
           </div>
         </div>
       )}

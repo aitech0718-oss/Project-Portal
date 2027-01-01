@@ -661,7 +661,7 @@ export function ReviewsPage() {
                   <span className="text-label-sm font-bold text-[#3B0764] uppercase">Required Upload Slots</span>
                   <span className="text-[11px] text-[#6B6370]">Click a slot to upload or view</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {activeStageReqs.map((req) => {
                     const slotSub = submissions.find((s) => s.stage === activeStage && s.requirement_id === req.id);
                     const isSel = effectiveReqId === req.id;
@@ -669,38 +669,41 @@ export function ReviewsPage() {
                       <div
                         key={req.id}
                         onClick={() => setSelectedReqId(req.id)}
-                        className={`cursor-pointer p-3 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+                        className={`cursor-pointer p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-2 ${
                           isSel
-                            ? 'bg-[#FAF5FF] border-[#681B91] ring-2 ring-[#681B91]/15'
+                            ? 'bg-white border-[#681B91] ring-2 ring-[#681B91]/15'
                             : 'bg-white border-[#E5E0EB] hover:border-[#681B91]/50'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <p className="text-label-md font-bold text-[#3B0764] truncate">{req.title}</p>
-                          <p className="text-[11px] text-[#6B6370] truncate">
-                            {slotSub ? `${slotSub.file_name} (v${slotSub.version})` : 'Missing — click to upload'}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {req.template?.file_path && (
-                            <button
-                              type="button"
-                              onClick={async (ev) => {
-                                ev.stopPropagation();
-                                const url = await getSignedFileUrl('templates', req.template!.file_path);
-                                window.open(url, '_blank');
-                              }}
-                              className="px-2.5 py-1 rounded-full bg-[#EFE2FA] text-[#5B1682] text-[11px] font-bold hover:bg-[#D8B4FE]"
-                              title={`Download ${req.template.title}`}
-                            >
-                              Template
-                            </button>
-                          )}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-label-md font-bold text-[#3B0764] truncate">
+                              {req.title}{req.is_required ? ' (Required)' : ''}
+                            </p>
+                            <p className="text-[11px] text-[#6B6370] truncate mt-0.5">
+                              {slotSub ? slotSub.file_name : 'Missing — click to upload'}
+                            </p>
+                          </div>
                           <StatusBadge
                             status={slotSub ? slotSub.status : 'pending'}
                             label={slotSub ? (slotSub.status === 'approved' ? 'Verified' : 'Uploaded') : 'Missing'}
                           />
                         </div>
+                        {req.template?.file_path && (
+                          <button
+                            type="button"
+                            onClick={async (ev) => {
+                              ev.stopPropagation();
+                              const url = await getSignedFileUrl('templates', req.template!.file_path);
+                              setPreviewTitle(`Template — ${req.template!.title}`);
+                              setPreviewUrl(url);
+                              setPreviewOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1.5 text-[12px] font-bold text-[#681B91] hover:underline self-start"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> View Template: {req.template.title}
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -708,24 +711,37 @@ export function ReviewsPage() {
               </div>
             )}
 
-            {/* Current PDF + View Only */}
-            {activeSub && (
-              <div className="p-3.5 rounded-xl bg-[#F9F6FB] border border-light-outline-variant flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-label-md text-[#3B0764] truncate">
-                    Uploaded: {activeSub.file_name} (v{activeSub.version})
+            {/* Selected Slot Heading + Uploaded File Card */}
+            {(() => {
+              const selReq = activeStageReqs.find((r) => r.id === effectiveReqId) || null;
+              const slotLabel = selReq ? selReq.title : 'Review';
+              return (
+                <div className="flex flex-col gap-2.5">
+                  <p className="text-label-md font-bold text-[#3B0764]">
+                    Upload {slotLabel} PDF (Max 15 MB)
                   </p>
-                  <StatusBadge status={activeSub.status} />
+                  {activeSub && (
+                    <div className="p-3.5 rounded-2xl bg-white border border-[#E5E0EB] flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono text-label-md font-bold text-[#681B91] truncate">
+                          {activeSub.file_name}
+                        </p>
+                        <p className="text-[11px] text-[#6B6370] mt-0.5">
+                          {format(new Date(activeSub.updated_at), 'dd MMM yyyy, hh:mm a')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openPreview(activeSub)}
+                        className="px-4 py-1.5 rounded-full border border-[#D9D2E3] bg-white text-[#3B0764] text-label-sm font-bold hover:border-[#681B91] hover:text-[#681B91] inline-flex items-center gap-1.5 shrink-0"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> Preview
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openPreview(activeSub)}
-                  className="px-3.5 py-1.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold hover:bg-light-primary hover:text-white inline-flex items-center gap-1.5 shrink-0"
-                >
-                  <Eye className="w-3.5 h-3.5" /> View Document
-                </button>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Upload / Replace Form */}
             {!readiness.ready ? (

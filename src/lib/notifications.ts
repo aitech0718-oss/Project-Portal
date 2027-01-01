@@ -22,9 +22,9 @@ export function filterScopedNotifications(
       return Boolean(userId && n.target_user_id === userId);
     }
 
-    // 2. Role mismatch check (Admin can see all unless user-targeted)
+    // 2. Role mismatch check (Admin & Super Coordinator can see all unless user-targeted)
     const targetRole = (n.target_role || '').toLowerCase();
-    if (targetRole && targetRole !== 'all' && role && role !== 'admin' && targetRole !== role) {
+    if (targetRole && targetRole !== 'all' && role && role !== 'admin' && role !== 'super_coordinator' && targetRole !== role) {
       return false;
     }
 

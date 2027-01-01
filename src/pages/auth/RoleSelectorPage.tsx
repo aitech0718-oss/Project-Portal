@@ -30,8 +30,14 @@ const ROLE_META: Record<
   },
   coordinator: {
     title: 'Coordinator',
-    subtitle: 'Assigned Teams Management',
-    description: 'Manage your assigned teams, verify Main Review uploads, schedule team reviews, monitor attendance, and verify marks.',
+    subtitle: 'Assigned Section Management',
+    description: 'Manage your assigned section teams, verify Main Review uploads, monitor attendance, and review marks.',
+    Icon: ShieldCheck,
+  },
+  super_coordinator: {
+    title: 'Super Coordinator',
+    subtitle: 'Cross-Section Academic Coordination',
+    description: 'Oversee all teams across Sections A–E (team-wise, section-wise, roll-wise), schedule Main Reviews, and monitor marks & uploads.',
     Icon: ShieldCheck,
   },
   supervisor: {

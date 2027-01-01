@@ -64,6 +64,8 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
   const [newReqTitle, setNewReqTitle] = useState(UPLOAD_DOC_OPTIONS[0]);
   const [newReqTemplateId, setNewReqTemplateId] = useState('');
   const [addingReq, setAddingReq] = useState(false);
+  const [teamSearch, setTeamSearch] = useState('');
+  const [showAllTeams, setShowAllTeams] = useState(false);
 
   const loadHistory = useCallback(async () => {
     const tIds = teams.map((t) => t.id);
@@ -516,32 +518,81 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
         </div>
       ) : (
         <div className="flex flex-col gap-5">
-          {/* Team Card Picker (no dropdown) */}
+          {/* Team Card Picker (3 + Show More & Auto-Scroll) */}
           <div className="bg-light-surface border border-light-outline-variant rounded-xl p-4 sm:p-5 shadow-card flex flex-col gap-3">
-            <span className="text-label-md text-light-on-surface-variant uppercase">1. Select Team</span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {teams.map((t) => {
-                const active = t.id === selectedTeamId;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSelectedTeamId(t.id)}
-                    className={`p-3.5 rounded-xl border text-left transition-all ${
-                      active
-                        ? 'border-light-primary bg-light-primary-container/50 ring-2 ring-light-primary/15'
-                        : 'border-light-outline-variant bg-light-surface hover:border-light-primary/50'
-                    }`}
-                  >
-                    <span className="font-mono text-label-sm text-light-primary font-bold block">{t.team_code}</span>
-                    <span className="text-label-lg text-light-on-surface block truncate">{t.team_name}</span>
-                    <span className="text-label-sm text-light-on-surface-variant">{t.department}</span>
-                  </button>
-                );
-              })}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="text-label-md text-light-on-surface-variant uppercase">
+                1. Select Team ({teams.length})
+              </span>
+              {teams.length > 3 && (
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-4 h-4 text-[#6B6370] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={teamSearch}
+                    onChange={(e) => setTeamSearch(e.target.value)}
+                    placeholder="Search team code or name..."
+                    className="w-full pl-9 pr-3 py-1.5 rounded-full border border-[#D9D2E3] bg-white text-body-sm text-[#3B0764] focus:outline-none focus:border-[#681B91]"
+                  />
+                </div>
+              )}
             </div>
+            {(() => {
+              const tq = teamSearch.trim().toLowerCase();
+              const matchedTeams = tq
+                ? teams.filter(
+                    (t) =>
+                      t.team_code.toLowerCase().includes(tq) ||
+                      t.team_name.toLowerCase().includes(tq) ||
+                      (t.department || '').toLowerCase().includes(tq)
+                  )
+                : teams;
+              const visibleTeams = tq || showAllTeams ? matchedTeams : matchedTeams.slice(0, 3);
+              return (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {visibleTeams.map((t) => {
+                      const active = t.id === selectedTeamId;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedTeamId(t.id);
+                            window.setTimeout(() => {
+                              document
+                                .getElementById('mark-entry-target')
+                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }, 60);
+                          }}
+                          className={`p-3.5 rounded-xl border text-left transition-all ${
+                            active
+                              ? 'border-light-primary bg-light-primary-container/50 ring-2 ring-light-primary/15'
+                              : 'border-light-outline-variant bg-light-surface hover:border-light-primary/50'
+                          }`}
+                        >
+                          <span className="font-mono text-label-sm text-light-primary font-bold block">{t.team_code}</span>
+                          <span className="text-label-lg text-light-on-surface block truncate">{t.team_name}</span>
+                          <span className="text-label-sm text-light-on-surface-variant">{t.department}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {!tq && matchedTeams.length > 3 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTeams((v) => !v)}
+                      className="self-start px-3.5 py-1.5 rounded-full border border-[#D9D2E3] bg-white text-label-sm font-bold text-[#681B91] hover:bg-[#FAF5FF]"
+                    >
+                      {showAllTeams ? 'Show Less' : `Show More (${matchedTeams.length - 3} more)`}
+                    </button>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
+          <div id="mark-entry-target" className="scroll-mt-20 flex flex-col gap-5">
           {/* Stage Pill Selector — only stages at scheduled review time */}
           {schedulesLoaded && activeStages.length === 0 ? (
             <div className="bg-white border border-[#E5E0EB] rounded-xl p-6 shadow-card flex items-start gap-3">
@@ -917,6 +968,7 @@ export function MarksEntryPanel({ teams, evaluatorRole, teamRoleMap, initialTeam
               )}
             </>
           )}
+          </div>
         </div>
       )}
 

@@ -336,6 +336,8 @@ export function CoordinatorTeamManagementPage() {
   const toast = useToast();
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const [rows, setRows] = useState<Array<Team & { projectCode?: string; projectTitle?: string; statusLabel: string }>>([]);
+  const [allMembers, setAllMembers] = useState<TeamMemberWithStudent[]>([]);
+  const [teamViewBy, setTeamViewBy] = useState<'team' | 'section' | 'roll'>('team');
   const [loading, setLoading] = useState(true);
   const [editingTeam, setEditingTeam] = useState<(Team & { projectCode?: string; projectTitle?: string }) | null>(null);
   const [teamMembersList, setTeamMembersList] = useState<TeamMemberWithStudent[]>([]);
@@ -353,12 +355,14 @@ export function CoordinatorTeamManagementPage() {
     Promise.all([
       supabase.from('teams').select('*').order('team_code'),
       supabase.from('project_allocations').select('team_id, project:projects(project_code, title)'),
-    ]).then(([tRes, aRes]) => {
+      supabase.from('team_members').select('*, student:students(*, profile:profiles(*))'),
+    ]).then(([tRes, aRes, tmRes]) => {
       const allocMap: Record<string, { code: string; title?: string }> = {};
       ((aRes.data || []) as unknown as Array<{ team_id: string; project?: { project_code: string; title?: string } }>).forEach((a) => {
         if (a.project?.project_code) allocMap[a.team_id] = { code: a.project.project_code, title: a.project.title };
       });
       const allow = (tid: string) => !isCoordinatorScoped || (assignedTeamIds || []).includes(tid);
+      setAllMembers(((tmRes.data || []) as TeamMemberWithStudent[]).filter((m) => allow(m.team_id)));
       setRows(
         ((tRes.data || []) as Team[])
           .filter((t) => allow(t.id))
@@ -458,10 +462,119 @@ export function CoordinatorTeamManagementPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="font-headline text-headline-md text-[#3B0764]">Team Management</h1>
-        <p className="text-body-md text-[#6B6370]">Manage student teams, finalize or unlock rosters, and delete invalid teams safely.</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-md text-[#3B0764]">Team Management</h1>
+          <p className="text-body-md text-[#6B6370]">Manage student teams across sections in Team-wise, Section-wise, or Roll Number-wise view.</p>
+        </div>
+        <div className="inline-flex bg-[#F3ECF8] p-1 rounded-full self-start">
+          {([
+            ['team', 'Team-wise'],
+            ['section', 'Section-wise'],
+            ['roll', 'Roll No-wise'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTeamViewBy(id)}
+              className={`px-3.5 py-1.5 rounded-full text-label-sm font-bold transition-colors ${
+                teamViewBy === id ? 'bg-[#681B91] text-white' : 'text-[#5B1682]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
+
+      {teamViewBy === 'section' ? (
+        <div className="flex flex-col gap-6">
+          {['A', 'B', 'C', 'D', 'E'].map((sec) => {
+            const secTeams = rows.filter((t) => (t.section || 'A') === sec);
+            if (secTeams.length === 0) return null;
+            return (
+              <div key={sec} className="flex flex-col gap-3">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="font-headline text-title-sm text-[#3B0764] font-bold">Section {sec}</h2>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#EFE2FA] text-[#5B1682] text-label-sm font-bold">
+                    {secTeams.length} Team{secTeams.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {secTeams.map((t) => (
+                    <div key={t.id} className="bg-white border border-[#E5E0EB] rounded-2xl p-4 shadow-card flex flex-col justify-between gap-3">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-mono-sm text-[#5B1682] font-bold">{t.team_code}</span>
+                          <StatusBadge status={t.is_finalized ? 'finalized' : 'pending'} label={t.is_finalized ? 'Finalized' : 'Draft'} />
+                        </div>
+                        <p className="text-label-lg text-[#3B0764] font-bold mt-1.5">{t.team_name}</p>
+                        <p className="text-label-sm text-[#6B6370] mt-1">
+                          Project: <span className="font-mono text-[#3B0764] font-bold">{t.projectCode || 'Not Claimed'}</span>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openManage(t)}
+                        className="w-full py-2 px-3 rounded-full border border-light-primary text-light-primary text-label-sm hover:bg-light-primary hover:text-white transition-colors inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Settings2 className="w-3.5 h-3.5" /> Manage Team
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : teamViewBy === 'roll' ? (
+        <div className="bg-white border border-[#E5E0EB] rounded-2xl shadow-card overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#FAF8FC] border-b border-[#E5E0EB] text-label-sm text-[#6B6370] uppercase">
+                <th className="px-4 py-3">Register No</th>
+                <th className="px-4 py-3">Student Name</th>
+                <th className="px-4 py-3">Sec</th>
+                <th className="px-4 py-3">Team</th>
+                <th className="px-4 py-3">Project</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EFEAF4] text-body-sm">
+              {[...allMembers]
+                .sort((a, b) => (a.student?.register_number || '').localeCompare(b.student?.register_number || ''))
+                .map((m) => {
+                  const t = rows.find((r) => r.id === m.team_id);
+                  if (!t) return null;
+                  return (
+                    <tr key={m.id} className="hover:bg-[#FAF5FF]/40">
+                      <td className="px-4 py-3 font-mono text-mono-sm font-bold text-[#681B91]">{m.student?.register_number || '—'}</td>
+                      <td className="px-4 py-3 font-semibold text-[#3B0764]">
+                        {m.student?.profile?.full_name || 'Student'}
+                        {m.is_leader && <span className="ml-1.5 text-[11px] text-[#681B91]">(Leader)</span>}
+                      </td>
+                      <td className="px-4 py-3 font-bold text-[#5B1682]">{m.student?.section || t.section || 'A'}</td>
+                      <td className="px-4 py-3">
+                        <span className="font-mono font-bold text-[#681B91]">{t.team_code}</span>
+                        <span className="text-[#6B6370] ml-1.5">— {t.team_name}</span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-mono-sm text-[#3B0764]">{t.projectCode || 'Not Claimed'}</td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openManage(t)}
+                          className="px-3 py-1 rounded-full border border-light-primary text-light-primary text-label-sm hover:bg-light-primary hover:text-white inline-flex items-center gap-1"
+                        >
+                          <Settings2 className="w-3.5 h-3.5" /> Manage
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
       <DataTable
         data={rows}
         columns={columns}
@@ -491,6 +604,7 @@ export function CoordinatorTeamManagementPage() {
           </div>
         )}
       />
+      )}
 
       <Modal
         open={Boolean(editingTeam)}
@@ -624,10 +738,11 @@ interface FacultyWithRoles extends FacultyRecord {
   roles: PortalRole[];
 }
 
-const FACULTY_ROLE_PILLS: Array<{ role: 'reviewer' | 'supervisor' | 'coordinator' | 'admin'; label: string }> = [
+const FACULTY_ROLE_PILLS: Array<{ role: 'reviewer' | 'supervisor' | 'coordinator' | 'super_coordinator' | 'admin'; label: string }> = [
   { role: 'reviewer', label: 'Reviewer' },
   { role: 'supervisor', label: 'Supervisor' },
   { role: 'coordinator', label: 'Coordinator' },
+  { role: 'super_coordinator', label: 'Super Coordinator' },
   { role: 'admin', label: 'Administrator' },
 ];
 
@@ -726,7 +841,7 @@ export function CoordinatorFacultyManagementPage() {
     load();
   }, [load]);
 
-  const toggleRole = async (row: FacultyWithRoles, roleToToggle: 'reviewer' | 'supervisor' | 'coordinator' | 'admin') => {
+  const toggleRole = async (row: FacultyWithRoles, roleToToggle: 'reviewer' | 'supervisor' | 'coordinator' | 'super_coordinator' | 'admin') => {
     const hasIt = row.roles.includes(roleToToggle);
     if (roleToToggle === 'reviewer' && hasIt && row.roles.length === 1) {
       toast.warning('Base Role Required', 'Every faculty member must retain at least one active role.');

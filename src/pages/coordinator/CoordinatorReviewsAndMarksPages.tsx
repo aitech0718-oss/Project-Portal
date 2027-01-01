@@ -20,7 +20,8 @@ import { TeamMarksOverviewView } from '@/components/TeamMarksOverviewView';
 import type { ReviewSchedule, ReviewMarks, ReviewSubmission, Team, TeamMemberWithStudent, Meeting } from '@/types/database';
 
 export function CoordinatorReviewSchedulingPage() {
-  const { user } = useAuth();
+  const { user, activeRole } = useAuth();
+  const canScheduleReviews = activeRole === 'admin' || activeRole === 'super_coordinator';
   const { isCoordinatorScoped, assignedTeamIds, loading: scopeLoading } = useAssignedTeamIds();
   const toast = useToast();
   const [schedules, setSchedules] = useState<ReviewSchedule[]>([]);
@@ -305,7 +306,7 @@ export function CoordinatorReviewSchedulingPage() {
               ))}
             </select>
           )}
-          {viewTab === 'reviews' && (
+          {viewTab === 'reviews' && canScheduleReviews && (
             <button
               type="button"
               onClick={openNew}
@@ -360,6 +361,7 @@ export function CoordinatorReviewSchedulingPage() {
                     <span className="font-normal text-[#6B6370]">{s.venue || 'TBA'}</span>
                   </p>
                 </div>
+                {canScheduleReviews && (
                 <div className="pt-3 border-t border-[#E5E0EB]/70 flex flex-wrap items-center justify-end gap-2">
                   <div className="flex items-center gap-2">
                     <button
@@ -382,6 +384,7 @@ export function CoordinatorReviewSchedulingPage() {
                     </button>
                   </div>
                 </div>
+                )}
               </div>
               );
             })}

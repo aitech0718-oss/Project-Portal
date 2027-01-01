@@ -1,4 +1,4 @@
-export type PortalRole = 'admin' | 'student' | 'supervisor' | 'reviewer' | 'coordinator';
+export type PortalRole = 'admin' | 'student' | 'supervisor' | 'reviewer' | 'coordinator' | 'super_coordinator';
 
 export interface Profile {
   id: string;
